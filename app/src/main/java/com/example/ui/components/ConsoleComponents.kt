@@ -7,8 +7,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,7 +33,10 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StayPrimaryPortrait
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -42,7 +50,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
@@ -52,13 +59,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
+import com.example.core.util.KoreFormatters
 import com.example.data.local.FaceButtonLayout
 import com.example.data.local.GameEntity
+import com.example.feature.library.ConsoleFolderItem
+import com.example.model.ConsoleCatalog
 import com.example.model.ConsoleSystem
-import com.example.ui.ConsoleFolderItem
 import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
@@ -66,9 +77,16 @@ import com.example.ui.theme.ObsidianDeck
 import com.example.ui.theme.SoftcoreSky
 import com.example.ui.theme.consoleAccentColor
 import com.example.util.HapticHelper
+import com.example.util.UiSoundEffect
+import com.example.util.UiSoundEngine
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private val TightSnapSpring = spring<Float>(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 1500f
+)
 
 fun iconForConsole(slug: String): ImageVector = when (slug) {
     "nds", "3ds" -> Icons.Default.StayPrimaryPortrait
@@ -79,15 +97,7 @@ fun iconForConsole(slug: String): ImageVector = when (slug) {
     else -> Icons.Default.SportsEsports
 }
 
-fun formatBytes(bytes: Long): String {
-    if (bytes <= 0L) return "—"
-    val mb = bytes / (1024.0 * 1024.0)
-    return if (mb >= 1024.0) {
-        String.format(Locale.US, "%.2f GB", mb / 1024.0)
-    } else {
-        String.format(Locale.US, "%.1f MB", mb)
-    }
-}
+fun formatBytes(bytes: Long): String = KoreFormatters.formatBytes(bytes, zeroPlaceholder = "—")
 
 fun formatLastPlayed(timestamp: Long?): String {
     if (timestamp == null || timestamp <= 0L) return "Never played"
@@ -100,19 +110,37 @@ fun ConsoleFolderCard(
     item: ConsoleFolderItem,
     isHighlighted: Boolean,
     hapticsEnabled: Boolean,
+    modifier: Modifier = Modifier,
+    uiSoundsEnabled: Boolean = true,
     onFocused: () -> Unit,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    cardHeight: Dp = 142.dp
 ) {
     val context = LocalContext.current
     var isFocused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
     val active = isFocused || isHighlighted
     val scale by animateFloatAsState(
-        targetValue = if (active) 1.03f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        targetValue = when {
+            isPressed -> 0.97f
+            active -> 1.03f
+            else -> 1f
+        },
+        animationSpec = TightSnapSpring,
         label = "console_card_scale"
     )
     val accent = consoleAccentColor(item.system.accentColorHex)
+    val esdeFolder = ConsoleCatalog.esdeFolderNameFor(item.system.slug)
+    val coverRequest = remember(item.customCoverUri) {
+        item.customCoverUri?.takeIf { it.isNotBlank() }?.let { uri ->
+            ImageRequest.Builder(context)
+                .data(uri)
+                .size(520, 320)
+                .crossfade(120)
+                .build()
+        }
+    }
 
     Card(
         modifier = modifier
@@ -125,11 +153,14 @@ fun ConsoleFolderCard(
                 isFocused = state.isFocused
                 if (state.isFocused) {
                     HapticHelper.performFocusTick(context, hapticsEnabled)
+                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, uiSoundsEnabled)
                     onFocused()
                 }
             }
-            .focusable()
-            .clickable {
+            .focusable(interactionSource = interactionSource)
+            .clickable(interactionSource = interactionSource, indication = null) {
+                HapticHelper.performConfirmClick(context, hapticsEnabled)
+                UiSoundEngine.play(UiSoundEffect.CONFIRM, uiSoundsEnabled)
                 onFocused()
                 onClick()
             },
@@ -145,11 +176,11 @@ fun ConsoleFolderCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(142.dp)
+                .height(cardHeight)
         ) {
-            if (!item.customCoverUri.isNullOrBlank()) {
+            if (coverRequest != null) {
                 AsyncImage(
-                    model = item.customCoverUri,
+                    model = coverRequest,
                     contentDescription = item.system.displayName,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -235,19 +266,22 @@ fun ConsoleFolderCard(
                 }
 
                 Column {
-                    if (item.system.isDualScreenNative) {
-                        Text(
-                            text = "2X SCREEN NATIVE",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    } else {
-                        Text(
-                            text = item.system.manufacturer.uppercase(Locale.US),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    val subtitleLabel = when {
+                        item.system.isDualScreenNative -> "2X SCREEN • /$esdeFolder/"
+                        item.system.isVirtualAndroid -> "ANDROID APPS"
+                        else -> "${item.system.manufacturer.uppercase(Locale.US)} • /$esdeFolder/"
                     }
+                    Text(
+                        text = subtitleLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (item.system.isDualScreenNative) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = item.system.displayName,
@@ -268,20 +302,38 @@ fun GamePosterCard(
     consoleSystem: ConsoleSystem?,
     isHighlighted: Boolean,
     hapticsEnabled: Boolean,
+    modifier: Modifier = Modifier,
+    uiSoundsEnabled: Boolean = true,
+    pureArtMode: Boolean = false,
     onFocused: () -> Unit,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    onClick: () -> Unit
 ) {
     val context = LocalContext.current
     var isFocused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
     val active = isFocused || isHighlighted
     val scale by animateFloatAsState(
-        targetValue = if (active) 1.035f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        targetValue = when {
+            isPressed -> 0.97f
+            active -> 1.035f
+            else -> 1f
+        },
+        animationSpec = TightSnapSpring,
         label = "game_poster_scale"
     )
     val accent = consoleAccentColor(consoleSystem?.accentColorHex ?: 0xFF00E5FF)
     val coverModel = game.boxartUrl ?: game.titleScreenUrl
+    val renderPureArtOnly = pureArtMode && !coverModel.isNullOrBlank()
+    val posterRequest = remember(coverModel) {
+        coverModel?.takeIf { it.isNotBlank() }?.let { uri ->
+            ImageRequest.Builder(context)
+                .data(uri)
+                .size(420, 560)
+                .crossfade(120)
+                .build()
+        }
+    }
 
     Card(
         modifier = modifier
@@ -294,12 +346,12 @@ fun GamePosterCard(
                 isFocused = state.isFocused
                 if (state.isFocused) {
                     HapticHelper.performFocusTick(context, hapticsEnabled)
+                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, uiSoundsEnabled)
                     onFocused()
                 }
             }
-            .focusable()
-            .clickable {
-                onFocused()
+            .focusable(interactionSource = interactionSource)
+            .clickable(interactionSource = interactionSource, indication = null) {
                 onClick()
             },
         shape = MaterialTheme.shapes.medium,
@@ -320,10 +372,10 @@ fun GamePosterCard(
                         )
                     )
             ) {
-                if (!coverModel.isNullOrBlank()) {
+                if (posterRequest != null) {
                     AsyncImage(
-                        model = coverModel,
-                        contentDescription = game.title,
+                        model = posterRequest,
+                        contentDescription = game.displayTitle,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -343,15 +395,61 @@ fun GamePosterCard(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = game.consoleSlug.uppercase(Locale.US),
+                            text = if (pureArtMode) game.displayTitle else game.consoleSlug.uppercase(Locale.US),
                             style = MaterialTheme.typography.labelMedium,
-                            color = accent
+                            color = if (pureArtMode) MaterialTheme.colorScheme.onBackground else accent,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                // RetroAchievements Mini Badge if matched
-                if (game.raTotalAchievements > 0) {
+                // Compact corner status badges (shown in ALL modes: Single-Screen + Dual-Screen Pure Art)
+                val showTopLeftBadges = game.isFavorite ||
+                    game.hasManualEmulatorOverride ||
+                    game.isMultiDisc ||
+                    game.isHidden
+                if (showTopLeftBadges) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (game.isFavorite) {
+                            CornerBadgePill(
+                                icon = Icons.Default.Star,
+                                contentDescription = "Favorite",
+                                tint = HardcoreGold
+                            )
+                        }
+                        if (game.hasManualEmulatorOverride) {
+                            CornerBadgePill(
+                                icon = Icons.Default.Tune,
+                                contentDescription = "Custom Emulator Override",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        if (game.isMultiDisc) {
+                            CornerBadgePill(
+                                icon = Icons.Default.Album,
+                                contentDescription = "Multi-Disc Playlist",
+                                tint = SoftcoreSky
+                            )
+                        }
+                        if (game.isHidden) {
+                            CornerBadgePill(
+                                icon = Icons.Default.VisibilityOff,
+                                contentDescription = "Hidden Game",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                // RetroAchievements Mini Badge (shown in Single-Screen mode; offloaded to Companion in Dual Mode)
+                if (!renderPureArtOnly && game.raTotalAchievements > 0) {
                     Surface(
                         color = AmoledBlack.copy(alpha = 0.84f),
                         shape = RoundedCornerShape(bottomStart = 10.dp),
@@ -378,35 +476,45 @@ fun GamePosterCard(
                 }
             }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 9.dp)
-            ) {
-                Text(
-                    text = game.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            if (!renderPureArtOnly) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 9.dp)
                 ) {
                     Text(
-                        text = if (game.launchCount > 0) "${game.launchCount}x played" else formatBytes(game.fileSizeBytes),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (game.launchCount > 0) CloudEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
+                        text = game.displayTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = game.consoleSlug.uppercase(Locale.US),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accent
-                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val playTimeLabel = com.example.system.PlaytimeTracker.formatPlayTime(game.totalPlayTimeMs)
+                        val subtitleStat = when {
+                            playTimeLabel.isNotBlank() && game.launchCount > 0 -> "$playTimeLabel • ${game.launchCount}x"
+                            playTimeLabel.isNotBlank() -> playTimeLabel
+                            game.launchCount > 0 -> "${game.launchCount}x played"
+                            else -> formatBytes(game.fileSizeBytes)
+                        }
+                        Text(
+                            text = subtitleStat,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (game.launchCount > 0 || playTimeLabel.isNotBlank()) CloudEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = game.consoleSlug.uppercase(Locale.US),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent
+                        )
+                    }
                 }
             }
         }
@@ -414,38 +522,95 @@ fun GamePosterCard(
 }
 
 @Composable
+private fun CornerBadgePill(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: androidx.compose.ui.graphics.Color
+) {
+    Surface(
+        color = AmoledBlack.copy(alpha = 0.82f),
+        shape = CircleShape,
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.65f))
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier
+                .padding(4.dp)
+                .size(12.dp)
+        )
+    }
+}
+
+@Composable
 fun ControllerPromptBar(
     buttonLayout: FaceButtonLayout,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compactMode: Boolean = false,
+    extraHints: List<com.example.feature.emulator.DynamicLegendHint> = emptyList(),
+    confirmActionLabel: String? = null,
+    backActionLabel: String? = null
 ) {
-    val confirmGlyph = if (buttonLayout == FaceButtonLayout.NINTENDO) "A (East)" else "A (South)"
-    val backGlyph = if (buttonLayout == FaceButtonLayout.NINTENDO) "B (South)" else "B (East)"
-
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("controller_prompt_bar"),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val isNarrow = maxWidth < 460.dp
+            val confirmGlyph = when {
+                isNarrow -> "A"
+                buttonLayout == FaceButtonLayout.NINTENDO -> "A (East)"
+                else -> "A (South)"
+            }
+            val backGlyph = when {
+                isNarrow -> "B"
+                buttonLayout == FaceButtonLayout.NINTENDO -> "B (South)"
+                else -> "B (East)"
+            }
+
             Row(
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        horizontal = if (isNarrow) 10.dp else 16.dp,
+                        vertical = if (compactMode) 4.dp else 7.dp
+                    ),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                PromptPill(keyLabel = "L1 / R1", actionLabel = stringResource(R.string.legend_tabs))
-                PromptPill(keyLabel = confirmGlyph, actionLabel = stringResource(R.string.legend_confirm))
-                PromptPill(keyLabel = backGlyph, actionLabel = stringResource(R.string.legend_back))
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(if (isNarrow) 10.dp else 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PromptPill(keyLabel = "L1/R1", actionLabel = stringResource(R.string.legend_tabs))
+                    PromptPill(
+                        keyLabel = confirmGlyph,
+                        actionLabel = confirmActionLabel ?: stringResource(R.string.legend_confirm)
+                    )
+                    PromptPill(
+                        keyLabel = backGlyph,
+                        actionLabel = backActionLabel ?: stringResource(R.string.legend_back)
+                    )
+                    extraHints.forEach { hint ->
+                        PromptPill(keyLabel = hint.keyLabel, actionLabel = hint.actionLabel)
+                    }
+                }
+                if (!isNarrow) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (buttonLayout == FaceButtonLayout.NINTENDO) "NINTENDO ABXY" else "XBOX ABXY",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
-            Text(
-                text = if (buttonLayout == FaceButtonLayout.NINTENDO) "NINTENDO ABXY" else "XBOX ABXY",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary
-            )
         }
     }
 }
@@ -471,7 +636,8 @@ private fun PromptPill(keyLabel: String, actionLabel: String) {
         Text(
             text = actionLabel,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
         )
     }
 }

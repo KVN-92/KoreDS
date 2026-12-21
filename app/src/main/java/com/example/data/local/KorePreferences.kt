@@ -4,13 +4,23 @@ import android.content.Context
 import android.os.Environment
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.core.storage.KoreWorkspaceManager
+import com.example.system.AppRefreshRate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.io.File
 
 private val Context.koreDataStore by preferencesDataStore(name = "koreds_settings")
+
+enum class DisplayMode {
+    AUTO,
+    SINGLE_SCREEN,
+    DUAL_SCREEN
+}
 
 enum class FaceButtonLayout {
     NINTENDO,
@@ -22,9 +32,14 @@ enum class RommAuthMode {
     API_TOKEN
 }
 
+enum class GridDensity {
+    COMPACT,
+    COZY,
+    SPACIOUS
+}
+
 data class UserSettings(
     val rootRomsPath: String,
-    val splitDualScreenSimulator: Boolean,
     val buttonLayout: FaceButtonLayout,
     val focusHapticsEnabled: Boolean,
     val rommBaseUrl: String,
@@ -33,8 +48,70 @@ data class UserSettings(
     val rommAccessToken: String,
     val rommApiToken: String,
     val raUsername: String,
-    val raApiKey: String
+    val raApiKey: String,
+    val githubRepo: String = "",
+    val githubToken: String = "",
+    val includePreReleases: Boolean = true,
+    val autoCheckUpdates: Boolean = true,
+    val dismissedUpdateTag: String = "",
+    val gridDensity: GridDensity = GridDensity.COZY,
+    val displayMode: DisplayMode = DisplayMode.AUTO,
+    val swapPrimaryAndSecondaryScreens: Boolean = false,
+    val appRefreshRate: AppRefreshRate = AppRefreshRate.HZ_60,
+    val persistentSecondaryOverlay: Boolean = false,
+    val autoGamingDnd: Boolean = false,
+    val showCompanionTicker: Boolean = true,
+    val workspaceRootPath: String = "/storage/emulated/0/KoreDS",
+    val useCustomRomsPath: Boolean = false,
+    val useCustomMediaPath: Boolean = false,
+    val customMediaPath: String = "",
+    val useSecondaryRomsPath: Boolean = false,
+    val secondaryRomsPath: String = "",
+    val hideEmptyConsoles: Boolean = true,
+    val showHiddenGames: Boolean = false,
+    val companionOledDimSeconds: Int = 120,
+    val analogDeadzone: Float = 0.25f,
+    val smoothRepeatScroll: Boolean = true,
+    val uiSoundsEnabled: Boolean = true,
+    val lastRomFingerprint: String = "",
+    val lastUpdatesFingerprint: String = ""
 ) {
+    val effectiveRomsPath: String
+        get() = if (useCustomRomsPath && rootRomsPath.isNotBlank()) {
+            rootRomsPath.trim()
+        } else {
+            KoreWorkspaceManager.defaultRomsDirForRoot(workspaceRootPath).absolutePath
+        }
+
+    val allConfiguredRomsPaths: List<String>
+        get() = buildList {
+            val primary = effectiveRomsPath.trim()
+            if (primary.isNotBlank()) add(primary)
+            val secondary = secondaryRomsPath.trim()
+            if (useSecondaryRomsPath && secondary.isNotBlank() && !secondary.equals(primary, ignoreCase = true)) {
+                add(secondary)
+            }
+        }
+
+    val effectiveMediaPath: String
+        get() = if (useCustomMediaPath && customMediaPath.isNotBlank()) {
+            customMediaPath.trim()
+        } else {
+            KoreWorkspaceManager.defaultMediaDirForRoot(workspaceRootPath).absolutePath
+        }
+
+    val consoleCoversPath: String
+        get() = KoreWorkspaceManager.consoleCoversDirForRoot(workspaceRootPath).absolutePath
+
+    val updatesPath: String
+        get() = KoreWorkspaceManager.updatesDirForRoot(workspaceRootPath).absolutePath
+
+    fun isDualScreenModeActive(hardwareSecondaryConnected: Boolean): Boolean = when (displayMode) {
+        DisplayMode.AUTO -> hardwareSecondaryConnected
+        DisplayMode.SINGLE_SCREEN -> false
+        DisplayMode.DUAL_SCREEN -> true
+    }
+
     val isRommConfigured: Boolean
         get() = rommBaseUrl.isNotBlank() && (
             (rommAuthMode == RommAuthMode.OAUTH && rommAccessToken.isNotBlank()) ||
@@ -46,12 +123,16 @@ data class UserSettings(
 
     val isRaConfigured: Boolean
         get() = raUsername.isNotBlank() && raApiKey.isNotBlank()
+
+    val isGitHubUpdatesConfigured: Boolean
+        get() = githubRepo.isNotBlank()
 }
 
 class KorePreferences(private val context: Context) {
     private object Keys {
         val ROOT_ROMS_PATH = stringPreferencesKey("root_roms_path")
-        val SPLIT_SIMULATOR = booleanPreferencesKey("split_dual_screen_simulator")
+        // Legacy read-only migration key (no longer exposed in UserSettings)
+        val LEGACY_SPLIT_SIMULATOR = booleanPreferencesKey("split_dual_screen_simulator")
         val BUTTON_LAYOUT = stringPreferencesKey("button_layout")
         val FOCUS_HAPTICS = booleanPreferencesKey("focus_haptics")
         val ROMM_BASE_URL = stringPreferencesKey("romm_base_url")
@@ -61,25 +142,79 @@ class KorePreferences(private val context: Context) {
         val ROMM_API_TOKEN = stringPreferencesKey("romm_api_token")
         val RA_USERNAME = stringPreferencesKey("ra_username")
         val RA_API_KEY = stringPreferencesKey("ra_api_key")
+        val GITHUB_REPO = stringPreferencesKey("github_repo")
+        val GITHUB_TOKEN = stringPreferencesKey("github_token")
+        val INCLUDE_PRE_RELEASES = booleanPreferencesKey("include_pre_releases")
+        val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val DISMISSED_UPDATE_TAG = stringPreferencesKey("dismissed_update_tag")
+        val GRID_DENSITY = stringPreferencesKey("grid_density")
+        val DISPLAY_MODE = stringPreferencesKey("display_mode")
+        val SWAP_PRIMARY_SECONDARY = booleanPreferencesKey("swap_primary_secondary_screens")
+        val APP_REFRESH_RATE = stringPreferencesKey("app_refresh_rate")
+        val PERSISTENT_SECONDARY_OVERLAY = booleanPreferencesKey("persistent_secondary_overlay")
+        val AUTO_GAMING_DND = booleanPreferencesKey("auto_gaming_dnd")
+        val SHOW_COMPANION_TICKER = booleanPreferencesKey("show_companion_ticker")
+        val WORKSPACE_ROOT_PATH = stringPreferencesKey("workspace_root_path")
+        val USE_CUSTOM_ROMS_PATH = booleanPreferencesKey("use_custom_roms_path")
+        val USE_CUSTOM_MEDIA_PATH = booleanPreferencesKey("use_custom_media_path")
+        val CUSTOM_MEDIA_PATH = stringPreferencesKey("custom_media_path")
+        val USE_SECONDARY_ROMS_PATH = booleanPreferencesKey("use_secondary_roms_path")
+        val SECONDARY_ROMS_PATH = stringPreferencesKey("secondary_roms_path")
+        val HIDE_EMPTY_CONSOLES = booleanPreferencesKey("hide_empty_consoles")
+        val SHOW_HIDDEN_GAMES = booleanPreferencesKey("show_hidden_games")
+        val COMPANION_OLED_DIM_SECONDS = intPreferencesKey("companion_oled_dim_seconds")
+        val ANALOG_DEADZONE = floatPreferencesKey("analog_deadzone")
+        val SMOOTH_REPEAT_SCROLL = booleanPreferencesKey("smooth_repeat_scroll")
+        val UI_SOUNDS_ENABLED = booleanPreferencesKey("ui_sounds_enabled")
+        val LAST_ROM_FINGERPRINT = stringPreferencesKey("last_rom_fingerprint")
+        val LAST_UPDATES_FINGERPRINT = stringPreferencesKey("last_updates_fingerprint")
     }
 
-    private fun defaultRomsPath(): String {
+    private fun defaultWorkspaceRootPath(): String {
         val externalRoot = runCatching {
             Environment.getExternalStorageDirectory()?.absolutePath
         }.getOrNull()
         return if (!externalRoot.isNullOrBlank()) {
-            File(externalRoot, "ROMs").absolutePath
+            File(externalRoot, KoreWorkspaceManager.DEFAULT_ROOT_FOLDER_NAME).absolutePath
         } else {
-            File(context.getExternalFilesDir(null) ?: context.filesDir, "ROMs").absolutePath
+            File(
+                context.getExternalFilesDir(null) ?: context.filesDir,
+                KoreWorkspaceManager.DEFAULT_ROOT_FOLDER_NAME
+            ).absolutePath
         }
     }
 
     val settingsFlow: Flow<UserSettings> = context.koreDataStore.data.map { prefs ->
         val layoutRaw = prefs[Keys.BUTTON_LAYOUT] ?: FaceButtonLayout.NINTENDO.name
         val authModeRaw = prefs[Keys.ROMM_AUTH_MODE] ?: RommAuthMode.OAUTH.name
+        val densityRaw = prefs[Keys.GRID_DENSITY] ?: GridDensity.COZY.name
+        val legacySplit = prefs[Keys.LEGACY_SPLIT_SIMULATOR] ?: false
+        val displayModeRaw = prefs[Keys.DISPLAY_MODE]
+        val resolvedDisplayMode = if (displayModeRaw != null) {
+            runCatching { DisplayMode.valueOf(displayModeRaw) }.getOrDefault(DisplayMode.AUTO)
+        } else if (legacySplit) {
+            DisplayMode.DUAL_SCREEN
+        } else {
+            DisplayMode.AUTO
+        }
+        val refreshRateRaw = prefs[Keys.APP_REFRESH_RATE] ?: AppRefreshRate.HZ_60.name
+        val workspaceRoot = prefs[Keys.WORKSPACE_ROOT_PATH]
+            ?.takeIf { it.isNotBlank() }
+            ?: defaultWorkspaceRootPath()
+        val defaultWorkspaceRoms = KoreWorkspaceManager.defaultRomsDirForRoot(workspaceRoot).absolutePath
+        val defaultWorkspaceMedia = KoreWorkspaceManager.defaultMediaDirForRoot(workspaceRoot).absolutePath
+
+        val savedRoms = prefs[Keys.ROOT_ROMS_PATH]?.takeIf { it.isNotBlank() }
+        val resolvedUseCustomRoms = prefs[Keys.USE_CUSTOM_ROMS_PATH]
+            ?: (savedRoms != null && savedRoms != defaultWorkspaceRoms)
+        val resolvedRomsPath = savedRoms ?: defaultWorkspaceRoms
+
+        val savedMedia = prefs[Keys.CUSTOM_MEDIA_PATH]?.takeIf { it.isNotBlank() }
+        val resolvedUseCustomMedia = prefs[Keys.USE_CUSTOM_MEDIA_PATH] ?: false
+        val resolvedCustomMedia = savedMedia ?: defaultWorkspaceMedia
+
         UserSettings(
-            rootRomsPath = prefs[Keys.ROOT_ROMS_PATH] ?: defaultRomsPath(),
-            splitDualScreenSimulator = prefs[Keys.SPLIT_SIMULATOR] ?: false,
+            rootRomsPath = resolvedRomsPath,
             buttonLayout = runCatching { FaceButtonLayout.valueOf(layoutRaw) }
                 .getOrDefault(FaceButtonLayout.NINTENDO),
             focusHapticsEnabled = prefs[Keys.FOCUS_HAPTICS] ?: true,
@@ -90,7 +225,35 @@ class KorePreferences(private val context: Context) {
             rommAccessToken = prefs[Keys.ROMM_ACCESS_TOKEN] ?: "",
             rommApiToken = prefs[Keys.ROMM_API_TOKEN] ?: "",
             raUsername = prefs[Keys.RA_USERNAME] ?: "",
-            raApiKey = prefs[Keys.RA_API_KEY] ?: ""
+            raApiKey = prefs[Keys.RA_API_KEY] ?: "",
+            githubRepo = prefs[Keys.GITHUB_REPO] ?: "",
+            githubToken = prefs[Keys.GITHUB_TOKEN] ?: "",
+            includePreReleases = prefs[Keys.INCLUDE_PRE_RELEASES] ?: true,
+            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
+            dismissedUpdateTag = prefs[Keys.DISMISSED_UPDATE_TAG] ?: "",
+            gridDensity = runCatching { GridDensity.valueOf(densityRaw) }
+                .getOrDefault(GridDensity.COZY),
+            displayMode = resolvedDisplayMode,
+            swapPrimaryAndSecondaryScreens = prefs[Keys.SWAP_PRIMARY_SECONDARY] ?: false,
+            appRefreshRate = runCatching { AppRefreshRate.valueOf(refreshRateRaw) }
+                .getOrDefault(AppRefreshRate.HZ_60),
+            persistentSecondaryOverlay = prefs[Keys.PERSISTENT_SECONDARY_OVERLAY] ?: false,
+            autoGamingDnd = prefs[Keys.AUTO_GAMING_DND] ?: false,
+            showCompanionTicker = prefs[Keys.SHOW_COMPANION_TICKER] ?: true,
+            workspaceRootPath = workspaceRoot,
+            useCustomRomsPath = resolvedUseCustomRoms,
+            useCustomMediaPath = resolvedUseCustomMedia,
+            customMediaPath = resolvedCustomMedia,
+            useSecondaryRomsPath = prefs[Keys.USE_SECONDARY_ROMS_PATH] ?: false,
+            secondaryRomsPath = prefs[Keys.SECONDARY_ROMS_PATH] ?: "",
+            hideEmptyConsoles = prefs[Keys.HIDE_EMPTY_CONSOLES] ?: true,
+            showHiddenGames = prefs[Keys.SHOW_HIDDEN_GAMES] ?: false,
+            companionOledDimSeconds = (prefs[Keys.COMPANION_OLED_DIM_SECONDS] ?: 120).coerceIn(0, 600),
+            analogDeadzone = (prefs[Keys.ANALOG_DEADZONE] ?: 0.25f).coerceIn(0.10f, 0.45f),
+            smoothRepeatScroll = prefs[Keys.SMOOTH_REPEAT_SCROLL] ?: true,
+            uiSoundsEnabled = prefs[Keys.UI_SOUNDS_ENABLED] ?: true,
+            lastRomFingerprint = prefs[Keys.LAST_ROM_FINGERPRINT] ?: "",
+            lastUpdatesFingerprint = prefs[Keys.LAST_UPDATES_FINGERPRINT] ?: ""
         )
     }
 
@@ -98,8 +261,31 @@ class KorePreferences(private val context: Context) {
         context.koreDataStore.edit { it[Keys.ROOT_ROMS_PATH] = path.trim() }
     }
 
-    suspend fun setSplitSimulator(enabled: Boolean) {
-        context.koreDataStore.edit { it[Keys.SPLIT_SIMULATOR] = enabled }
+    suspend fun saveWorkspaceSettings(
+        workspaceRootPath: String,
+        useCustomRomsPath: Boolean,
+        customRomsPath: String,
+        useCustomMediaPath: Boolean,
+        customMediaPath: String,
+        useSecondaryRomsPath: Boolean = false,
+        secondaryRomsPath: String = ""
+    ) {
+        val cleanRoot = workspaceRootPath.trim().ifBlank { defaultWorkspaceRootPath() }
+        val cleanRoms = customRomsPath.trim().ifBlank {
+            KoreWorkspaceManager.defaultRomsDirForRoot(cleanRoot).absolutePath
+        }
+        val cleanMedia = customMediaPath.trim().ifBlank {
+            KoreWorkspaceManager.defaultMediaDirForRoot(cleanRoot).absolutePath
+        }
+        context.koreDataStore.edit { prefs ->
+            prefs[Keys.WORKSPACE_ROOT_PATH] = cleanRoot
+            prefs[Keys.USE_CUSTOM_ROMS_PATH] = useCustomRomsPath
+            prefs[Keys.ROOT_ROMS_PATH] = cleanRoms
+            prefs[Keys.USE_CUSTOM_MEDIA_PATH] = useCustomMediaPath
+            prefs[Keys.CUSTOM_MEDIA_PATH] = cleanMedia
+            prefs[Keys.USE_SECONDARY_ROMS_PATH] = useSecondaryRomsPath && secondaryRomsPath.isNotBlank()
+            prefs[Keys.SECONDARY_ROMS_PATH] = secondaryRomsPath.trim()
+        }
     }
 
     suspend fun setButtonLayout(layout: FaceButtonLayout) {
@@ -108,6 +294,120 @@ class KorePreferences(private val context: Context) {
 
     suspend fun setFocusHaptics(enabled: Boolean) {
         context.koreDataStore.edit { it[Keys.FOCUS_HAPTICS] = enabled }
+    }
+
+    suspend fun setGridDensity(density: GridDensity) {
+        context.koreDataStore.edit { it[Keys.GRID_DENSITY] = density.name }
+    }
+
+    suspend fun setDisplayMode(mode: DisplayMode) {
+        context.koreDataStore.edit { prefs ->
+            prefs[Keys.DISPLAY_MODE] = mode.name
+            prefs.remove(Keys.LEGACY_SPLIT_SIMULATOR)
+        }
+    }
+
+    suspend fun setSwapPrimaryAndSecondaryScreens(enabled: Boolean) {
+        context.koreDataStore.edit { it[Keys.SWAP_PRIMARY_SECONDARY] = enabled }
+    }
+
+    suspend fun setAppRefreshRate(rate: AppRefreshRate) {
+        context.koreDataStore.edit { it[Keys.APP_REFRESH_RATE] = rate.name }
+    }
+
+    suspend fun setPersistentSecondaryOverlay(enabled: Boolean) {
+        context.koreDataStore.edit { it[Keys.PERSISTENT_SECONDARY_OVERLAY] = enabled }
+    }
+
+    suspend fun setAutoGamingDnd(enabled: Boolean) {
+        context.koreDataStore.edit { it[Keys.AUTO_GAMING_DND] = enabled }
+    }
+
+    suspend fun setShowCompanionTicker(enabled: Boolean) {
+        context.koreDataStore.edit { it[Keys.SHOW_COMPANION_TICKER] = enabled }
+    }
+
+    suspend fun setHideEmptyConsoles(enabled: Boolean) {
+        context.koreDataStore.edit { it[Keys.HIDE_EMPTY_CONSOLES] = enabled }
+    }
+
+    suspend fun setShowHiddenGames(enabled: Boolean) {
+        context.koreDataStore.edit { it[Keys.SHOW_HIDDEN_GAMES] = enabled }
+    }
+
+    suspend fun setCompanionOledDimSeconds(seconds: Int) {
+        context.koreDataStore.edit { it[Keys.COMPANION_OLED_DIM_SECONDS] = seconds.coerceIn(0, 600) }
+    }
+
+    suspend fun setAnalogDeadzone(deadzone: Float) {
+        context.koreDataStore.edit { it[Keys.ANALOG_DEADZONE] = deadzone.coerceIn(0.10f, 0.45f) }
+    }
+
+    suspend fun setSmoothRepeatScroll(enabled: Boolean) {
+        context.koreDataStore.edit { it[Keys.SMOOTH_REPEAT_SCROLL] = enabled }
+    }
+
+    suspend fun setUiSoundsEnabled(enabled: Boolean) {
+        context.koreDataStore.edit { it[Keys.UI_SOUNDS_ENABLED] = enabled }
+    }
+
+    suspend fun setLastRomFingerprint(fingerprint: String) {
+        context.koreDataStore.edit { it[Keys.LAST_ROM_FINGERPRINT] = fingerprint }
+    }
+
+    suspend fun setLastUpdatesFingerprint(fingerprint: String) {
+        context.koreDataStore.edit { it[Keys.LAST_UPDATES_FINGERPRINT] = fingerprint }
+    }
+
+    suspend fun applyRestoredNonSecretSettings(
+        displayMode: DisplayMode,
+        swapScreens: Boolean,
+        appRefreshRate: AppRefreshRate,
+        gridDensity: GridDensity,
+        buttonLayout: FaceButtonLayout,
+        focusHaptics: Boolean,
+        persistentOverlay: Boolean,
+        autoGamingDnd: Boolean,
+        showCompanionTicker: Boolean,
+        hideEmptyConsoles: Boolean,
+        showHiddenGames: Boolean,
+        companionOledDimSeconds: Int,
+        analogDeadzone: Float,
+        smoothRepeatScroll: Boolean,
+        uiSoundsEnabled: Boolean,
+        workspaceRootPath: String?,
+        useCustomRomsPath: Boolean?,
+        customRomsPath: String?,
+        useCustomMediaPath: Boolean?,
+        customMediaPath: String?,
+        useSecondaryRomsPath: Boolean?,
+        secondaryRomsPath: String?
+    ) {
+        context.koreDataStore.edit { prefs ->
+            prefs[Keys.DISPLAY_MODE] = displayMode.name
+            prefs.remove(Keys.LEGACY_SPLIT_SIMULATOR)
+            prefs[Keys.SWAP_PRIMARY_SECONDARY] = swapScreens
+            prefs[Keys.APP_REFRESH_RATE] = appRefreshRate.name
+            prefs[Keys.GRID_DENSITY] = gridDensity.name
+            prefs[Keys.BUTTON_LAYOUT] = buttonLayout.name
+            prefs[Keys.FOCUS_HAPTICS] = focusHaptics
+            prefs[Keys.PERSISTENT_SECONDARY_OVERLAY] = persistentOverlay
+            prefs[Keys.AUTO_GAMING_DND] = autoGamingDnd
+            prefs[Keys.SHOW_COMPANION_TICKER] = showCompanionTicker
+            prefs[Keys.HIDE_EMPTY_CONSOLES] = hideEmptyConsoles
+            prefs[Keys.SHOW_HIDDEN_GAMES] = showHiddenGames
+            prefs[Keys.COMPANION_OLED_DIM_SECONDS] = companionOledDimSeconds.coerceIn(0, 600)
+            prefs[Keys.ANALOG_DEADZONE] = analogDeadzone.coerceIn(0.10f, 0.45f)
+            prefs[Keys.SMOOTH_REPEAT_SCROLL] = smoothRepeatScroll
+            prefs[Keys.UI_SOUNDS_ENABLED] = uiSoundsEnabled
+            if (!workspaceRootPath.isNullOrBlank()) prefs[Keys.WORKSPACE_ROOT_PATH] = workspaceRootPath.trim()
+            if (useCustomRomsPath != null) prefs[Keys.USE_CUSTOM_ROMS_PATH] = useCustomRomsPath
+            if (!customRomsPath.isNullOrBlank()) prefs[Keys.ROOT_ROMS_PATH] = customRomsPath.trim()
+            if (useCustomMediaPath != null) prefs[Keys.USE_CUSTOM_MEDIA_PATH] = useCustomMediaPath
+            if (!customMediaPath.isNullOrBlank()) prefs[Keys.CUSTOM_MEDIA_PATH] = customMediaPath.trim()
+            if (useSecondaryRomsPath != null) prefs[Keys.USE_SECONDARY_ROMS_PATH] = useSecondaryRomsPath
+            if (secondaryRomsPath != null) prefs[Keys.SECONDARY_ROMS_PATH] = secondaryRomsPath.trim()
+        }
     }
 
     suspend fun saveRommSession(
@@ -134,6 +434,32 @@ class KorePreferences(private val context: Context) {
         }
     }
 
+    suspend fun saveGitHubUpdateSettings(
+        repo: String,
+        token: String,
+        includePreReleases: Boolean,
+        autoCheckUpdates: Boolean
+    ) {
+        context.koreDataStore.edit { prefs ->
+            prefs[Keys.GITHUB_REPO] = repo.trim()
+            prefs[Keys.GITHUB_TOKEN] = token.trim()
+            prefs[Keys.INCLUDE_PRE_RELEASES] = includePreReleases
+            prefs[Keys.AUTO_CHECK_UPDATES] = autoCheckUpdates
+        }
+    }
+
+    suspend fun setIncludePreReleases(enabled: Boolean) {
+        context.koreDataStore.edit { it[Keys.INCLUDE_PRE_RELEASES] = enabled }
+    }
+
+    suspend fun setAutoCheckUpdates(enabled: Boolean) {
+        context.koreDataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
+    }
+
+    suspend fun setDismissedUpdateTag(tag: String) {
+        context.koreDataStore.edit { it[Keys.DISMISSED_UPDATE_TAG] = tag.trim() }
+    }
+
     suspend fun clearAllCredentials() {
         context.koreDataStore.edit { prefs ->
             prefs.remove(Keys.ROMM_ACCESS_TOKEN)
@@ -141,6 +467,7 @@ class KorePreferences(private val context: Context) {
             prefs.remove(Keys.ROMM_USERNAME)
             prefs.remove(Keys.RA_USERNAME)
             prefs.remove(Keys.RA_API_KEY)
+            prefs.remove(Keys.GITHUB_TOKEN)
         }
     }
 }

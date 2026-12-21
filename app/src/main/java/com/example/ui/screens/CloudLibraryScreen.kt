@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -61,6 +62,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
@@ -70,6 +72,7 @@ import com.example.data.remote.RommDownloadTask
 import com.example.data.remote.RommPlatform
 import com.example.data.remote.RommRomItem
 import com.example.model.ConsoleCatalog
+import com.example.ui.adaptive.KoreAdaptiveLayout
 import com.example.ui.components.formatBytes
 import com.example.ui.components.iconForConsole
 import com.example.ui.theme.AmoledBlack
@@ -93,13 +96,19 @@ fun CloudLibraryScreen(
     isLoading: Boolean,
     errorMessage: String?,
     hapticsEnabled: Boolean,
+    modifier: Modifier = Modifier,
+    isDualCompanionVisible: Boolean = false,
+    highlightedPlatformId: Int? = null,
+    highlightedRomId: Int? = null,
+    adaptiveLayout: KoreAdaptiveLayout,
+    onPlatformFocused: (RommPlatform) -> Unit = {},
+    onRomFocused: (RommRomItem) -> Unit = {},
     onRefreshPlatforms: () -> Unit,
     onOpenPlatform: (RommPlatform) -> Unit,
     onClosePlatform: () -> Unit,
     onDownloadRom: (RommRomItem) -> Unit,
     onNavigateToSettings: () -> Unit,
-    onNavigateHome: () -> Unit,
-    modifier: Modifier = Modifier
+    onNavigateHome: () -> Unit
 ) {
     BackHandler {
         if (selectedPlatform != null) {
@@ -119,20 +128,22 @@ fun CloudLibraryScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = adaptiveLayout.screenHorizontalPadding)
     ) {
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(if (adaptiveLayout.isCompactHeight) 6.dp else 10.dp))
 
         if (!isRommConfigured) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(bottom = 16.dp)
+                    .padding(bottom = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .widthIn(max = 680.dp)
                         .padding(top = 8.dp),
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -230,8 +241,8 @@ fun CloudLibraryScreen(
             }
         }
 
-        // Active Download Queue Banner
-        if (downloads.isNotEmpty()) {
+        // Active Download Queue Banner (restored in Single-Screen mode; solely on Companion in Dual Mode)
+        if (!isDualCompanionVisible && downloads.isNotEmpty()) {
             Spacer(modifier = Modifier.height(10.dp))
             DownloadQueuePanel(downloads = downloads.takeLast(3))
         }
@@ -262,9 +273,9 @@ fun CloudLibraryScreen(
         } else if (selectedPlatform == null) {
             // RomM Platforms Grid (mirroring Local Library Console Grid)
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 158.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                columns = GridCells.Adaptive(minSize = adaptiveLayout.consoleMinCellWidth),
+                verticalArrangement = Arrangement.spacedBy(adaptiveLayout.gridSpacing),
+                horizontalArrangement = Arrangement.spacedBy(adaptiveLayout.gridSpacing),
                 contentPadding = PaddingValues(bottom = 20.dp),
                 modifier = Modifier
                     .fillMaxSize()
@@ -273,17 +284,23 @@ fun CloudLibraryScreen(
                 items(platforms, key = { it.id }) { platform ->
                     RommPlatformCard(
                         platform = platform,
+                        isHighlighted = highlightedPlatformId == platform.id,
                         hapticsEnabled = hapticsEnabled,
-                        onClick = { onOpenPlatform(platform) }
+                        cardHeight = adaptiveLayout.consoleCardHeight,
+                        onFocused = { onPlatformFocused(platform) },
+                        onClick = {
+                            onPlatformFocused(platform)
+                            onOpenPlatform(platform)
+                        }
                     )
                 }
             }
         } else {
             // RomM Games Grid with Downloaded Status Badges
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 148.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                columns = GridCells.Adaptive(minSize = adaptiveLayout.gameMinCellWidth),
+                verticalArrangement = Arrangement.spacedBy(adaptiveLayout.gridSpacing),
+                horizontalArrangement = Arrangement.spacedBy(adaptiveLayout.gridSpacing),
                 contentPadding = PaddingValues(bottom = 20.dp),
                 modifier = Modifier
                     .fillMaxSize()
@@ -297,10 +314,18 @@ fun CloudLibraryScreen(
 
                     RommGameCard(
                         rom = rom,
+                        isHighlighted = highlightedRomId == rom.id,
                         isDownloaded = isDownloaded,
                         downloadTask = activeTask,
                         hapticsEnabled = hapticsEnabled,
-                        onDownload = { onDownloadRom(rom) }
+                        onFocused = { onRomFocused(rom) },
+                        onClick = {
+                            if (isDualCompanionVisible && highlightedRomId != rom.id) {
+                                onRomFocused(rom)
+                            } else {
+                                onDownloadRom(rom)
+                            }
+                        }
                     )
                 }
             }
@@ -378,15 +403,19 @@ private fun DownloadQueuePanel(downloads: List<RommDownloadTask>) {
 @Composable
 private fun RommPlatformCard(
     platform: RommPlatform,
+    isHighlighted: Boolean,
     hapticsEnabled: Boolean,
+    cardHeight: Dp = 132.dp,
+    onFocused: () -> Unit,
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
     var isFocused by remember { mutableStateOf(false) }
+    val active = isFocused || isHighlighted
     val system = ConsoleCatalog.getBySlug(platform.mappedLocalSlug)
     val accent = consoleAccentColor(system?.accentColorHex ?: 0xFF10B981)
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.03f else 1f,
+        targetValue = if (active) 1.03f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "romm_platform_scale"
     )
@@ -399,21 +428,24 @@ private fun RommPlatformCard(
             }
             .onFocusChanged { state ->
                 isFocused = state.isFocused
-                if (state.isFocused) HapticHelper.performFocusTick(context, hapticsEnabled)
+                if (state.isFocused) {
+                    HapticHelper.performFocusTick(context, hapticsEnabled)
+                    onFocused()
+                }
             }
             .focusable()
             .clickable(onClick = onClick),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         border = BorderStroke(
-            width = if (isFocused) 2.5.dp else 1.dp,
-            color = if (isFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+            width = if (active) 2.5.dp else 1.dp,
+            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
         )
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(132.dp)
+                .height(cardHeight)
                 .background(
                     Brush.linearGradient(listOf(accent.copy(alpha = 0.24f), ObsidianDeck))
                 )
@@ -464,13 +496,16 @@ private fun RommPlatformCard(
 @Composable
 private fun RommGameCard(
     rom: RommRomItem,
+    isHighlighted: Boolean,
     isDownloaded: Boolean,
     downloadTask: RommDownloadTask?,
     hapticsEnabled: Boolean,
-    onDownload: () -> Unit
+    onFocused: () -> Unit,
+    onClick: () -> Unit
 ) {
     val context = LocalContext.current
     var isFocused by remember { mutableStateOf(false) }
+    val active = isFocused || isHighlighted
     val system = ConsoleCatalog.getBySlug(rom.mappedLocalSlug)
     val accent = consoleAccentColor(system?.accentColorHex ?: 0xFF10B981)
 
@@ -478,15 +513,18 @@ private fun RommGameCard(
         modifier = Modifier
             .onFocusChanged { state ->
                 isFocused = state.isFocused
-                if (state.isFocused) HapticHelper.performFocusTick(context, hapticsEnabled)
+                if (state.isFocused) {
+                    HapticHelper.performFocusTick(context, hapticsEnabled)
+                    onFocused()
+                }
             }
             .focusable()
-            .clickable(onClick = onDownload),
+            .clickable(onClick = onClick),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         border = BorderStroke(
-            width = if (isFocused) 2.5.dp else 1.dp,
-            color = if (isFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+            width = if (active) 2.5.dp else 1.dp,
+            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
         )
     ) {
         Column {

@@ -71,6 +71,14 @@ data class RaGameProgressDetail(
     val achievements: List<RaAchievementItem>
 )
 
+data class RaMd5VerificationResult(
+    val md5Hex: String?,
+    val methodNote: String,
+    val matchedRaGameId: Int?,
+    val matchedTitle: String?,
+    val matchedByHash: Boolean
+)
+
 class RetroAchievementsClient(
     private val dao: KoreDao,
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
@@ -80,6 +88,7 @@ class RetroAchievementsClient(
 ) {
     private val apiRoot = "https://retroachievements.org/API"
     private val mediaRoot = "https://media.retroachievements.org"
+    private val gameDetailCache = com.example.core.network.BoundedLruCache<Int, RaGameProgressDetail>(maxEntries = 64)
 
     suspend fun fetchUserProfileAndProgress(
         username: String,
@@ -188,7 +197,200 @@ class RetroAchievementsClient(
                 unlockedSoftcore = softCount,
                 unlockedHardcore = hardCount,
                 achievements = sorted
+            ).also { gameDetailCache[resolvedId] = it }
+        }
+    }
+
+    suspend fun fetchGameProgressById(
+        raGameId: Int,
+        fallbackTitle: String,
+        fallbackConsole: String,
+        username: String,
+        apiKey: String
+    ): Result<RaGameProgressDetail?> = withContext(Dispatchers.IO) {
+        if (raGameId <= 0 || username.isBlank() || apiKey.isBlank()) {
+            return@withContext Result.success(null)
+        }
+        gameDetailCache[raGameId]?.let { return@withContext Result.success(it) }
+        runCatching {
+            val u = Uri.encode(username.trim())
+            val y = Uri.encode(apiKey.trim())
+            val url = "$apiRoot/API_GetGameInfoAndUserProgress.php?z=$u&y=$y&u=$u&g=$raGameId"
+            val obj = executeGetJson(url)
+
+            val achContainer = obj.optJSONObject("Achievements")
+            val items = mutableListOf<RaAchievementItem>()
+            if (achContainer != null) {
+                val keys = achContainer.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val ach = achContainer.optJSONObject(key) ?: continue
+                    val id = ach.optInt("ID", key.toIntOrNull() ?: 0)
+                    val badgeName = ach.optString("BadgeName")
+                    val dateEarned = ach.optString("DateEarned")
+                    val dateHardcore = ach.optString("DateEarnedHardcore")
+                    val isHardcore = dateHardcore.isNotBlank() && dateHardcore != "null"
+                    val isSoftcore = isHardcore || (dateEarned.isNotBlank() && dateEarned != "null")
+                    val badgeSuffix = if (isSoftcore) ".png" else "_lock.png"
+
+                    items += RaAchievementItem(
+                        id = id,
+                        title = ach.optString("Title"),
+                        description = ach.optString("Description"),
+                        points = ach.optInt("Points", 0),
+                        badgeUrl = "$mediaRoot/Badge/$badgeName$badgeSuffix",
+                        unlockedSoftcore = isSoftcore,
+                        unlockedHardcore = isHardcore,
+                        displayOrder = ach.optInt("DisplayOrder", 999)
+                    )
+                }
+            }
+
+            val sorted = items.sortedWith(
+                compareByDescending<RaAchievementItem> { it.unlockedHardcore }
+                    .thenByDescending { it.unlockedSoftcore }
+                    .thenBy { it.displayOrder }
             )
+            val total = obj.optInt("NumAchievements", sorted.size)
+            val softCount = sorted.count { it.unlockedSoftcore }
+            val hardCount = sorted.count { it.unlockedHardcore }
+            val iconPath = obj.optString("ImageIcon")
+
+            RaGameProgressDetail(
+                raGameId = raGameId,
+                title = obj.optString("Title").ifBlank { fallbackTitle },
+                consoleName = obj.optString("ConsoleName").ifBlank { fallbackConsole },
+                iconUrl = iconPath.takeIf { it.isNotBlank() }?.let { "$mediaRoot$it" },
+                totalAchievements = total,
+                unlockedSoftcore = softCount,
+                unlockedHardcore = hardCount,
+                achievements = sorted
+            ).also { gameDetailCache[raGameId] = it }
+        }
+    }
+
+    /**
+     * Explicit on-demand ROM MD5 calculation + RetroAchievements catalog verification invoked
+     * from the Per-Game Metadata Editor.
+     */
+    suspend fun verifyAndMatchGameByMd5(
+        game: GameEntity,
+        username: String,
+        apiKey: String
+    ): Result<RaMd5VerificationResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val hashRes = com.example.util.RomHasher.computeRaMd5(game.filePath, game.consoleSlug)
+            val md5 = hashRes?.md5Hex?.lowercase()
+            val method = hashRes?.methodNote ?: "File too large or unreadable for cartridge MD5"
+
+            val raConsoleId = ConsoleCatalog.getBySlug(game.consoleSlug)?.raConsoleId
+            if (raConsoleId == null || username.isBlank() || apiKey.isBlank()) {
+                dao.updateGameMd5AndRaId(game.id, md5, game.raGameId)
+                return@runCatching RaMd5VerificationResult(
+                    md5Hex = md5,
+                    methodNote = method,
+                    matchedRaGameId = game.raGameId,
+                    matchedTitle = null,
+                    matchedByHash = false
+                )
+            }
+
+            ensureConsoleCatalogLoaded(
+                raConsoleId = raConsoleId,
+                username = username,
+                apiKey = apiKey,
+                requireHashes = md5 != null
+            )
+
+            val catalog = dao.getRaGamesForConsole(raConsoleId)
+            val hashHit = if (md5 != null) {
+                catalog.firstOrNull { entry ->
+                    entry.hashesCsv.isNotBlank() &&
+                        entry.hashesCsv.split(',').any { it.equals(md5, ignoreCase = true) }
+                }
+            } else {
+                null
+            }
+
+            if (hashHit != null) {
+                dao.updateGameMd5AndRaId(game.id, md5, hashHit.raGameId)
+                return@runCatching RaMd5VerificationResult(
+                    md5Hex = md5,
+                    methodNote = method,
+                    matchedRaGameId = hashHit.raGameId,
+                    matchedTitle = hashHit.title,
+                    matchedByHash = true
+                )
+            }
+
+            val titleHitId = matchCatalogByTitle(game, catalog)
+            val titleHit = catalog.firstOrNull { it.raGameId == titleHitId }
+            dao.updateGameMd5AndRaId(game.id, md5, titleHit?.raGameId ?: game.raGameId)
+
+            RaMd5VerificationResult(
+                md5Hex = md5,
+                methodNote = method,
+                matchedRaGameId = titleHit?.raGameId,
+                matchedTitle = titleHit?.title,
+                matchedByHash = false
+            )
+        }
+    }
+
+    private suspend fun ensureConsoleCatalogLoaded(
+        raConsoleId: Int,
+        username: String,
+        apiKey: String,
+        requireHashes: Boolean
+    ) {
+        val existingCount = dao.countRaGamesForConsole(raConsoleId)
+        val hasHashes = if (requireHashes) {
+            dao.countRaGamesWithHashesForConsole(raConsoleId) > 0
+        } else {
+            true
+        }
+        if (existingCount > 0 && hasHashes) return
+
+        val u = Uri.encode(username.trim())
+        val y = Uri.encode(apiKey.trim())
+        val listUrl = "$apiRoot/API_GetGameList.php?z=$u&y=$y&i=$raConsoleId&f=1&h=1"
+        val arr = runCatching { executeGetArray(listUrl) }.getOrNull() ?: return
+        val entities = buildList {
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val id = item.optInt("ID", 0)
+                val title = item.optString("Title")
+                if (id <= 0 || title.isBlank()) continue
+                val hashesArr = item.optJSONArray("Hashes")
+                val hashesCsv = buildString {
+                    if (hashesArr != null) {
+                        for (h in 0 until hashesArr.length()) {
+                            val hash = hashesArr.optString(h).trim().lowercase()
+                            if (hash.isNotBlank()) {
+                                if (isNotEmpty()) append(',')
+                                append(hash)
+                            }
+                        }
+                    }
+                }
+                add(
+                    RaConsoleGameEntity(
+                        raGameId = id,
+                        raConsoleId = raConsoleId,
+                        title = title,
+                        normalizedTitle = TitleNormalizer.normalizeForMatch(title),
+                        imageIcon = item.optString("ImageIcon"),
+                        numAchievements = item.optInt("NumAchievements", 0),
+                        points = item.optInt("Points", 0),
+                        hashesCsv = hashesCsv
+                    )
+                )
+            }
+        }
+        if (entities.isNotEmpty()) {
+            entities.chunked(500).forEach { batch ->
+                dao.upsertRaConsoleGames(batch)
+            }
         }
     }
 
@@ -198,43 +400,53 @@ class RetroAchievementsClient(
         username: String,
         apiKey: String
     ): Int? {
-        if (dao.countRaGamesForConsole(raConsoleId) == 0) {
-            val u = Uri.encode(username.trim())
-            val y = Uri.encode(apiKey.trim())
-            val listUrl = "$apiRoot/API_GetGameList.php?z=$u&y=$y&i=$raConsoleId&f=1"
-            val arr = runCatching { executeGetArray(listUrl) }.getOrNull() ?: return null
-            val entities = buildList {
-                for (i in 0 until arr.length()) {
-                    val item = arr.optJSONObject(i) ?: continue
-                    val id = item.optInt("ID", 0)
-                    val title = item.optString("Title")
-                    if (id <= 0 || title.isBlank()) continue
-                    add(
-                        RaConsoleGameEntity(
-                            raGameId = id,
-                            raConsoleId = raConsoleId,
-                            title = title,
-                            normalizedTitle = TitleNormalizer.normalizeForMatch(title),
-                            imageIcon = item.optString("ImageIcon"),
-                            numAchievements = item.optInt("NumAchievements", 0),
-                            points = item.optInt("Points", 0)
-                        )
-                    )
-                }
-            }
-            if (entities.isNotEmpty()) {
-                dao.upsertRaConsoleGames(entities)
-            }
-        }
+        val cachedMd5 = game.romMd5Hash?.takeIf { it.isNotBlank() }?.lowercase()
+        val resolvedMd5 = cachedMd5 ?: com.example.util.RomHasher
+            .computeRaMd5(game.filePath, game.consoleSlug)
+            ?.md5Hex
+            ?.lowercase()
+
+        ensureConsoleCatalogLoaded(
+            raConsoleId = raConsoleId,
+            username = username,
+            apiKey = apiKey,
+            requireHashes = resolvedMd5 != null
+        )
 
         val catalog = dao.getRaGamesForConsole(raConsoleId)
         if (catalog.isEmpty()) return null
 
-        val exact = catalog.firstOrNull { it.normalizedTitle == game.cleanSearchTitle }
+        // 1. Exact ROM MD5 hash match (highest accuracy)
+        if (resolvedMd5 != null) {
+            val hashMatch = catalog.firstOrNull { entry ->
+                entry.hashesCsv.isNotBlank() &&
+                    entry.hashesCsv.split(',').any { it.equals(resolvedMd5, ignoreCase = true) }
+            }
+            if (hashMatch != null) {
+                dao.updateGameMd5AndRaId(game.id, resolvedMd5, hashMatch.raGameId)
+                return hashMatch.raGameId
+            }
+            if (cachedMd5 == null) {
+                dao.updateGameMd5AndRaId(game.id, resolvedMd5, game.raGameId)
+            }
+        }
+
+        // 2. Normalized & fuzzy title fallback
+        return matchCatalogByTitle(game, catalog)
+    }
+
+    private fun matchCatalogByTitle(
+        game: GameEntity,
+        catalog: List<RaConsoleGameEntity>
+    ): Int? {
+        val searchNorm = TitleNormalizer.normalizeForMatch(game.displayTitle)
+        val exact = catalog.firstOrNull {
+            it.normalizedTitle == searchNorm || it.normalizedTitle == game.cleanSearchTitle
+        }
         if (exact != null) return exact.raGameId
 
         val matchedTitle = TitleNormalizer.bestFuzzyMatch(
-            queryTitle = game.title,
+            queryTitle = game.displayTitle,
             candidates = catalog.map { it.title },
             minScore = 0.68
         ) ?: return null

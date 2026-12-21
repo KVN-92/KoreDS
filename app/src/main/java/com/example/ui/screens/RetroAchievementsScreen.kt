@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -34,11 +35,19 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,9 +57,12 @@ import com.example.R
 import com.example.data.remote.RaPlayedGameProgress
 import com.example.data.remote.RaRecentUnlock
 import com.example.data.remote.RaUserProfile
+import com.example.ui.adaptive.KoreAdaptiveLayout
+import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.HardcoreGoldContainer
 import com.example.ui.theme.SoftcoreSky
+import com.example.util.HapticHelper
 
 @Composable
 fun RetroAchievementsScreen(
@@ -58,10 +70,15 @@ fun RetroAchievementsScreen(
     profile: RaUserProfile?,
     isLoading: Boolean,
     errorMessage: String?,
+    modifier: Modifier = Modifier,
+    isDualCompanionVisible: Boolean = false,
+    highlightedGameId: Int? = null,
+    hapticsEnabled: Boolean = true,
+    adaptiveLayout: KoreAdaptiveLayout,
+    onPlayedGameFocused: (RaPlayedGameProgress) -> Unit = {},
     onRefresh: () -> Unit,
     onNavigateToSettings: () -> Unit,
-    onNavigateHome: () -> Unit,
-    modifier: Modifier = Modifier
+    onNavigateHome: () -> Unit
 ) {
     BackHandler { onNavigateHome() }
 
@@ -70,11 +87,13 @@ fun RetroAchievementsScreen(
             modifier = modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp)
+                .padding(adaptiveLayout.screenHorizontalPadding),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .widthIn(max = 680.dp)
                     .padding(top = 8.dp),
                 shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.surfaceVariant,
@@ -118,7 +137,7 @@ fun RetroAchievementsScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = adaptiveLayout.screenHorizontalPadding)
             .testTag("ra_dashboard_list"),
         contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -178,8 +197,11 @@ fun RetroAchievementsScreen(
         }
 
         profile?.let { user ->
-            item {
-                RaProfileHeroCard(user)
+            // Profile Hero lives on Companion in Dual Mode; automatically restored in Single-Screen mode
+            if (!isDualCompanionVisible) {
+                item {
+                    RaProfileHeroCard(user)
+                }
             }
 
             if (user.recentUnlocks.isNotEmpty()) {
@@ -206,8 +228,45 @@ fun RetroAchievementsScreen(
                         style = MaterialTheme.typography.titleLarge
                     )
                 }
-                items(user.playedGames, key = { it.gameId }) { gameProgress ->
-                    PlayedGameCompletionCard(gameProgress)
+                if (adaptiveLayout.useTwoColumnRaGrid) {
+                    val pairs = user.playedGames.chunked(2)
+                    items(pairs, key = { pair -> pair.joinToString("_") { it.gameId.toString() } }) { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            PlayedGameCompletionCard(
+                                item = pair[0],
+                                compactDualRow = isDualCompanionVisible,
+                                isHighlighted = highlightedGameId == pair[0].gameId,
+                                hapticsEnabled = hapticsEnabled,
+                                onSelect = { onPlayedGameFocused(pair[0]) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (pair.size > 1) {
+                                PlayedGameCompletionCard(
+                                    item = pair[1],
+                                    compactDualRow = isDualCompanionVisible,
+                                    isHighlighted = highlightedGameId == pair[1].gameId,
+                                    hapticsEnabled = hapticsEnabled,
+                                    onSelect = { onPlayedGameFocused(pair[1]) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                } else {
+                    items(user.playedGames, key = { it.gameId }) { gameProgress ->
+                        PlayedGameCompletionCard(
+                            item = gameProgress,
+                            compactDualRow = isDualCompanionVisible,
+                            isHighlighted = highlightedGameId == gameProgress.gameId,
+                            hapticsEnabled = hapticsEnabled,
+                            onSelect = { onPlayedGameFocused(gameProgress) }
+                        )
+                    }
                 }
             }
         }
@@ -378,7 +437,18 @@ private fun RecentUnlockCard(unlock: RaRecentUnlock) {
 }
 
 @Composable
-private fun PlayedGameCompletionCard(item: RaPlayedGameProgress) {
+private fun PlayedGameCompletionCard(
+    item: RaPlayedGameProgress,
+    compactDualRow: Boolean,
+    isHighlighted: Boolean,
+    hapticsEnabled: Boolean,
+    onSelect: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var isFocused by remember { mutableStateOf(false) }
+    val active = isFocused || (compactDualRow && isHighlighted)
+
     val hcFrac = if (item.numPossible > 0) {
         (item.unlockedHardcore.toFloat() / item.numPossible.toFloat()).coerceIn(0f, 1f)
     } else {
@@ -389,12 +459,26 @@ private fun PlayedGameCompletionCard(item: RaPlayedGameProgress) {
     } else {
         0f
     }
+    val bestPct = (maxOf(hcFrac, scFrac) * 100f).toInt().coerceIn(0, 100)
 
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        modifier = Modifier.fillMaxWidth()
+        border = BorderStroke(
+            width = if (active) 2.dp else 1.dp,
+            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .onFocusChanged { state ->
+                isFocused = state.isFocused
+                if (state.isFocused) {
+                    HapticHelper.performFocusTick(context, hapticsEnabled)
+                    onSelect()
+                }
+            }
+            .focusable()
+            .clickable { onSelect() }
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -405,16 +489,17 @@ private fun PlayedGameCompletionCard(item: RaPlayedGameProgress) {
                 model = item.iconUrl,
                 contentDescription = item.title,
                 modifier = Modifier
-                    .size(52.dp)
+                    .size(if (compactDualRow) 44.dp else 52.dp)
                     .clip(RoundedCornerShape(10.dp))
             )
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
+                verticalArrangement = Arrangement.spacedBy(if (compactDualRow) 2.dp else 5.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = item.title,
@@ -423,47 +508,76 @@ private fun PlayedGameCompletionCard(item: RaPlayedGameProgress) {
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
+                    if (compactDualRow) {
+                        val pillColor = when {
+                            item.numPossible > 0 && item.unlockedHardcore >= item.numPossible -> HardcoreGold
+                            bestPct > 0 -> CloudEmerald
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        Surface(
+                            color = pillColor.copy(alpha = 0.16f),
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, pillColor.copy(alpha = 0.5f))
+                        ) {
+                            Text(
+                                text = "$bestPct%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = pillColor,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = item.consoleName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                if (compactDualRow) {
                     Text(
                         text = item.consoleName,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
                     )
-                }
+                } else {
+                    // Hardcore Gold Bar (Single-Screen mode)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "HC ${item.unlockedHardcore}/${item.numPossible}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = HardcoreGold,
+                            modifier = Modifier.width(74.dp)
+                        )
+                        LinearProgressIndicator(
+                            progress = { hcFrac },
+                            color = HardcoreGold,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
 
-                // Hardcore Gold Bar
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "HC ${item.unlockedHardcore}/${item.numPossible}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = HardcoreGold,
-                        modifier = Modifier.width(74.dp)
-                    )
-                    LinearProgressIndicator(
-                        progress = { hcFrac },
-                        color = HardcoreGold,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                // Softcore Sky Bar
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "SC ${item.unlockedSoftcore}/${item.numPossible}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = SoftcoreSky,
-                        modifier = Modifier.width(74.dp)
-                    )
-                    LinearProgressIndicator(
-                        progress = { scFrac },
-                        color = SoftcoreSky,
-                        modifier = Modifier.weight(1f)
-                    )
+                    // Softcore Sky Bar (Single-Screen mode)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "SC ${item.unlockedSoftcore}/${item.numPossible}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SoftcoreSky,
+                            modifier = Modifier.width(74.dp)
+                        )
+                        LinearProgressIndicator(
+                            progress = { scFrac },
+                            color = SoftcoreSky,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }

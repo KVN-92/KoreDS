@@ -1,0 +1,232 @@
+name: Build & Publish KoreDS Pre-Release
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "README.md"
+  workflow_dispatch:
+    inputs:
+      release_summary:
+        description: "Optional custom summary of what changed in this pre-release"
+        required: false
+        default: ""
+      version_override:
+        description: "Optional custom tag (e.g. v0.2.0-pre.1). Leave blank to auto-version."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-prerelease:
+    name: Build APK & Publish Pre-Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout KoreDS repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.3.1
+
+      - name: Determine release tag & build version
+        id: version
+        shell: bash
+        run: |
+          BASE_VERSION=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          BASE_VERSION=${BASE_VERSION:-1.0}
+          INPUT_TAG="${{ github.event.inputs.version_override }}"
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="v${BASE_VERSION}-pre.${{ github.run_number }}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "base_version=$BASE_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Configure APK signing (GitHub Secret keystore with debug fallback)
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "${{ github.workspace }}/my-upload-key.jks"
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+            echo "gradle_task=assembleRelease" >> "$GITHUB_OUTPUT"
+            echo "signing_note=Signed with repository Release Keystore" >> "$GITHUB_OUTPUT"
+          else
+            if [ ! -f "${{ github.workspace }}/debug.keystore" ]; then
+              keytool -genkeypair -v \
+                -keystore "${{ github.workspace }}/debug.keystore" \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=KoreDS Debug,O=KoreDS,C=US"
+            fi
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
+            echo "gradle_task=assembleDebug" >> "$GITHUB_OUTPUT"
+            echo "signing_note=Signed with CI Debug Fallback Keystore (add KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD secrets for release signing)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build KoreDS APK
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -x "./gradlew" ]; then
+            ./gradlew :app:${{ steps.signing.outputs.gradle_task }} --no-daemon
+          else
+            gradle :app:${{ steps.signing.outputs.gradle_task }} --no-daemon
+          fi
+
+      - name: Package named Pre-Release APK
+        id: apk
+        shell: bash
+        run: |
+          MODE="${{ steps.signing.outputs.mode }}"
+          TAG="${{ steps.version.outputs.tag }}"
+          SRC_APK=$(find app/build/outputs/apk/"$MODE" -name "*.apk" | head -n1)
+          if [ -z "$SRC_APK" ]; then
+            echo "No APK artifact found under app/build/outputs/apk/$MODE" >&2
+            exit 1
+          fi
+          OUT_APK="KoreDS-${TAG}-${MODE}.apk"
+          cp "$SRC_APK" "$OUT_APK"
+          echo "apk_file=$OUT_APK" >> "$GITHUB_OUTPUT"
+
+      - name: Generate summarized changelog for this update
+        id: notes
+        shell: bash
+        env:
+          CUSTOM_SUMMARY: ${{ github.event.inputs.release_summary }}
+          CURRENT_TAG: ${{ steps.version.outputs.tag }}
+          SIGNING_NOTE: ${{ steps.signing.outputs.signing_note }}
+          APK_FILE: ${{ steps.apk.outputs.apk_file }}
+          REPO: ${{ github.repository }}
+        run: |
+          PREV_TAG=$(git tag --sort=-creatordate | head -n1 || true)
+          export PREV_TAG
+          if [ -n "$PREV_TAG" ]; then
+            export COMMIT_RANGE="${PREV_TAG}..HEAD"
+            export DIFF_LINK="https://github.com/${REPO}/compare/${PREV_TAG}...${CURRENT_TAG}"
+          else
+            if git rev-parse --verify HEAD~15 >/dev/null 2>&1; then
+              export COMMIT_RANGE="HEAD~15..HEAD"
+            else
+              export COMMIT_RANGE="HEAD"
+            fi
+            export DIFF_LINK=""
+          fi
+
+          python3 - <<'PY' > release_notes.md
+          import os, re, subprocess
+
+          custom = os.environ.get("CUSTOM_SUMMARY", "").strip()
+          tag = os.environ["CURRENT_TAG"]
+          signing_note = os.environ["SIGNING_NOTE"]
+          apk_file = os.environ["APK_FILE"]
+          prev_tag = os.environ.get("PREV_TAG", "").strip()
+          commit_range = os.environ.get("COMMIT_RANGE", "HEAD")
+          diff_link = os.environ.get("DIFF_LINK", "")
+
+          raw = subprocess.check_output(
+              ["git", "log", commit_range, "--no-merges", "--pretty=format:%s"],
+              text=True,
+              stderr=subprocess.DEVNULL
+          ).splitlines()
+
+          features, fixes, other = [], [], []
+          for line in raw:
+              msg = line.strip()
+              if not msg:
+                  continue
+              lower = msg.lower()
+              if re.match(r"^(feat|add|implement|create|build|support|introduce)\b", lower):
+                  features.append(msg)
+              elif re.match(r"^(fix|bug|resolve|patch|correct|guard|repair)\b", lower):
+                  fixes.append(msg)
+              else:
+                  other.append(msg)
+
+          curated_unreleased = ""
+          if not prev_tag and os.path.exists("CHANGELOG.md"):
+              with open("CHANGELOG.md", "r", encoding="utf-8") as fh:
+                  changelog_text = fh.read()
+              m = re.search(r"## \[Unreleased\](.*?)(?:\n## |\Z)", changelog_text, re.S)
+              if m and m.group(1).strip():
+                  curated_unreleased = m.group(1).strip()
+
+          lines = [
+              f"## KoreDS `{tag}` — Pre-Release Summary",
+              "",
+              "### What Changed in This Update",
+          ]
+
+          if custom:
+              lines.append(custom)
+              lines.append("")
+
+          if curated_unreleased:
+              lines.append(curated_unreleased)
+              lines.append("")
+
+          if features:
+              lines.append("#### Highlights & Features")
+              for item in features[:12]:
+                  lines.append(f"- {item}")
+              lines.append("")
+
+          if fixes:
+              lines.append("#### Fixes & Stability")
+              for item in fixes[:12]:
+                  lines.append(f"- {item}")
+              lines.append("")
+
+          if other:
+              lines.append("#### Updates & Maintenance")
+              for item in other[:10]:
+                  lines.append(f"- {item}")
+              lines.append("")
+
+          if not (custom or curated_unreleased or features or fixes or other):
+              lines.append("- Pre-release test build generated from `main`.")
+              lines.append("")
+
+          lines.append("### Build & Install Notes")
+          lines.append(f"- **APK Asset**: `{apk_file}`")
+          lines.append(f"- **Signing**: {signing_note}")
+          if diff_link:
+              lines.append(f"- **Full Commit Comparison**: {diff_link}")
+
+          print("\n".join(lines))
+          PY
+
+      - name: Publish GitHub Pre-Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: "KoreDS ${{ steps.version.outputs.tag }} (Pre-Release)"
+          prerelease: true
+          draft: false
+          body_path: release_notes.md
+          files: ${{ steps.apk.outputs.apk_file }}

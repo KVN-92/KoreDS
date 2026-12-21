@@ -1,83 +1,292 @@
 package com.example
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.os.Bundle
+import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.widget.EditText
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SportsEsports
-import androidx.compose.material.icons.filled.VerticalSplit
-import androidx.compose.material.icons.outlined.Cloud
-import androidx.compose.material.icons.outlined.EmojiEvents
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.SportsEsports
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.data.local.FaceButtonLayout
-import com.example.ui.KoreTab
-import com.example.ui.KoreViewModel
-import com.example.ui.components.ControllerPromptBar
-import com.example.ui.dualscreen.BottomCompanionDeck
+import androidx.lifecycle.lifecycleScope
+import com.example.core.di.AppContainer
+import com.example.core.di.KoreViewModelFactory
+import com.example.core.plugins.KoreTab
+import com.example.data.local.DisplayMode
+import com.example.feature.cloud.CloudLibraryViewModel
+import com.example.feature.companion.CompanionDeckHost
+import com.example.feature.emulator.EmulatorManagerShortcut
+import com.example.feature.library.LibraryShelf
+import com.example.feature.library.LocalLibraryViewModel
+import com.example.feature.retroachievements.RetroAchievementsViewModel
+import com.example.feature.settings.SettingsViewModel
+import com.example.feature.shell.ControllerInputRouter
+import com.example.feature.shell.ControllerMotionEngine
+import com.example.feature.shell.ControllerRouteDecision
+import com.example.feature.shell.GridNavEvent
+import com.example.feature.shell.NavDirection
+import com.example.feature.shell.PrimaryDisplayHost
+import com.example.feature.shell.SecondaryDisplayHost
+import com.example.feature.shell.ShellViewModel
+import com.example.system.RefreshRateController
 import com.example.ui.dualscreen.DualScreenController
-import com.example.ui.screens.CloudLibraryScreen
-import com.example.ui.screens.LocalLibraryScreen
-import com.example.ui.screens.RetroAchievementsScreen
-import com.example.ui.screens.SettingsScreen
-import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.KoreDSTheme
+import com.example.util.HapticHelper
+import com.example.util.UiSoundEffect
+import com.example.util.UiSoundEngine
+import kotlinx.coroutines.delay
 
+/**
+ * Slim Android Activity entry point for KoreDS.
+ * Wires the application-scoped [AppContainer] into the 5 dedicated feature ViewModels,
+ * manages dual-screen hardware presentation, OLED manual sleep & refresh rate, and delegates
+ * hardware gamepad keys and analog axes through [ControllerInputRouter] and [ControllerMotionEngine].
+ */
 class MainActivity : ComponentActivity() {
-    private val viewModel: KoreViewModel by viewModels {
-        KoreViewModel.factory(applicationContext)
+
+    private val appContainer: AppContainer by lazy {
+        AppContainer.getInstance(applicationContext)
     }
 
+    private val viewModelFactory: KoreViewModelFactory by lazy {
+        KoreViewModelFactory(appContainer)
+    }
+
+    private val shellViewModel: ShellViewModel by viewModels { viewModelFactory }
+    private val libraryViewModel: LocalLibraryViewModel by viewModels { viewModelFactory }
+    private val cloudViewModel: CloudLibraryViewModel by viewModels { viewModelFactory }
+    private val raViewModel: RetroAchievementsViewModel by viewModels { viewModelFactory }
+    private val settingsViewModel: SettingsViewModel by viewModels { viewModelFactory }
+
     private var dualScreenController: DualScreenController? = null
+
+    private val controllerMotionEngine: ControllerMotionEngine by lazy {
+        ControllerMotionEngine(
+            scope = lifecycleScope,
+            onDirectionalStep = { dir ->
+                val gridEvent = when (dir) {
+                    NavDirection.UP -> GridNavEvent.MOVE_UP
+                    NavDirection.DOWN -> GridNavEvent.MOVE_DOWN
+                    NavDirection.LEFT -> GridNavEvent.MOVE_LEFT
+                    NavDirection.RIGHT -> GridNavEvent.MOVE_RIGHT
+                }
+                if (isLocalLibraryGridLocked()) {
+                    shellViewModel.emitGridNavEvent(gridEvent)
+                } else {
+                    synthesizeDpadKey(dir)
+                }
+            },
+            onTriggerL2 = { handleTriggerL2() },
+            onTriggerR2 = { handleTriggerR2() },
+            onRightStickCompanionScroll = { deltaPx ->
+                shellViewModel.emitCompanionScrollDelta(deltaPx)
+            },
+            onRightStickPage = { deltaPages ->
+                if (isLocalLibraryGridLocked()) {
+                    shellViewModel.emitGridNavEvent(
+                        if (deltaPages < 0) GridNavEvent.PAGE_UP else GridNavEvent.PAGE_DOWN
+                    )
+                }
+            }
+        )
+    }
+
+    private fun prepareSecondaryForLaunch(
+        consoleSlug: String,
+        allowPersistentOverlay: Boolean,
+        forceReleaseSecondScreen: Boolean? = null
+    ) {
+        dualScreenController?.prepareForGameLaunch(
+            consoleSlug = consoleSlug,
+            allowPersistentOverlay = allowPersistentOverlay,
+            forceReleaseSecondScreen = forceReleaseSecondScreen
+        )
+    }
+
+    private fun toggleSecondaryManualSleep() {
+        dualScreenController?.toggleManualSleep()
+    }
+
+    private fun hasActiveModal(): Boolean {
+        val dialogs = shellViewModel.dialogs.value
+        return dialogs.hasAnyModalOpen ||
+            libraryViewModel.missingEmulatorPrompt.value != null ||
+            settingsViewModel.showUpdateDialog.value ||
+            settingsViewModel.pendingFullBackupRestore.value != null
+    }
+
+    private fun isLocalLibraryGridLocked(): Boolean {
+        if (currentFocus is EditText) return false
+        if (hasActiveModal()) return false
+        if (shellViewModel.currentTab.value != KoreTab.LOCAL_LIBRARY) return false
+        if (shellViewModel.isCompanionSearchEditing.value) return false
+        // When typing a root search query that shows both consoles + global games, let native focus walk cleanly
+        val isRootSearching = libraryViewModel.selectedConsoleSlug.value == null &&
+            libraryViewModel.activeShelf.value == LibraryShelf.AllConsoles &&
+            libraryViewModel.searchQuery.value.isNotBlank()
+        return !isRootSearching
+    }
+
+    private fun isGameGridActive(): Boolean {
+        if (hasActiveModal()) return false
+        if (shellViewModel.currentTab.value != KoreTab.LOCAL_LIBRARY) return false
+        return libraryViewModel.selectedConsoleSlug.value != null ||
+            libraryViewModel.activeShelf.value != LibraryShelf.AllConsoles
+    }
+
+    private fun isEmulatorManagerOpen(): Boolean {
+        return shellViewModel.currentTab.value == KoreTab.SETTINGS &&
+            shellViewModel.showEmulatorManager.value &&
+            !hasActiveModal()
+    }
+
+    private fun isSettingsTabOpen(): Boolean {
+        return shellViewModel.currentTab.value == KoreTab.SETTINGS &&
+            !shellViewModel.showEmulatorManager.value &&
+            !hasActiveModal()
+    }
+
+    private fun handleTriggerL2() {
+        val s = settingsViewModel.settings.value
+        when {
+            isEmulatorManagerOpen() -> {
+                HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
+                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
+                shellViewModel.cycleEmulatorManagerFilter(-1)
+            }
+            isGameGridActive() -> {
+                HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
+                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
+                shellViewModel.emitLetterJump(-1)
+            }
+            isSettingsTabOpen() -> {
+                HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
+                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
+                shellViewModel.cycleSettingsCategory(-1)
+            }
+        }
+    }
+
+    private fun handleTriggerR2() {
+        val s = settingsViewModel.settings.value
+        when {
+            isEmulatorManagerOpen() -> {
+                HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
+                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
+                shellViewModel.cycleEmulatorManagerFilter(1)
+            }
+            isGameGridActive() -> {
+                HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
+                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
+                shellViewModel.emitLetterJump(1)
+            }
+            isSettingsTabOpen() -> {
+                HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
+                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
+                shellViewModel.cycleSettingsCategory(1)
+            }
+        }
+    }
+
+    @SuppressLint("RestrictedApi")
+    private fun synthesizeDpadKey(direction: NavDirection) {
+        val keyCode = when (direction) {
+            NavDirection.UP -> KeyEvent.KEYCODE_DPAD_UP
+            NavDirection.DOWN -> KeyEvent.KEYCODE_DPAD_DOWN
+            NavDirection.LEFT -> KeyEvent.KEYCODE_DPAD_LEFT
+            NavDirection.RIGHT -> KeyEvent.KEYCODE_DPAD_RIGHT
+        }
+        val now = android.os.SystemClock.uptimeMillis()
+        super.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+        super.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+    }
+
+    private fun onHostResumedRefresh() {
+        settingsViewModel.refreshPermissions()
+        settingsViewModel.restoreGamingDndOnResume()
+        shellViewModel.refreshQuickStatus()
+        libraryViewModel.recordForegroundPlaytimeOnResume()
+        libraryViewModel.rescanEmulators(silent = true, respectCooldown = true)
+        libraryViewModel.checkForPendingLibraryChanges()
+        settingsViewModel.refreshHardwareTelemetry()
+    }
+
+    private fun handleUnifiedBackAction(): Boolean {
+        val s = settingsViewModel.settings.value
+        if (settingsViewModel.controllerTesterState.value.isCapturing) {
+            settingsViewModel.setControllerTestCapturing(false)
+            return true
+        }
+        if (settingsViewModel.pendingFullBackupRestore.value != null) {
+            settingsViewModel.cancelFullBackupRestore()
+            UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
+            return true
+        }
+        if (settingsViewModel.showUpdateDialog.value) {
+            settingsViewModel.closeUpdateDialog()
+            UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
+            return true
+        }
+        if (libraryViewModel.missingEmulatorPrompt.value != null) {
+            libraryViewModel.dismissMissingEmulatorPrompt()
+            UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
+            return true
+        }
+        if (shellViewModel.handleShellLevelBack()) {
+            UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
+            return true
+        }
+        return when (shellViewModel.currentTab.value) {
+            KoreTab.LOCAL_LIBRARY -> {
+                if (libraryViewModel.selectedConsoleSlug.value != null ||
+                    libraryViewModel.activeShelf.value != LibraryShelf.AllConsoles
+                ) {
+                    UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
+                    libraryViewModel.closeConsoleFolder(raViewModel::clearLocalGamePreview)
+                }
+                // Root Back Guard: never allow Back / B button to exit KoreDS from the root screen
+                true
+            }
+            KoreTab.CLOUD_LIBRARY -> {
+                UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
+                if (cloudViewModel.selectedPlatform.value != null) {
+                    cloudViewModel.closePlatform()
+                } else {
+                    shellViewModel.selectTab(
+                        tab = KoreTab.LOCAL_LIBRARY,
+                        onLeavingSettings = { settingsViewModel.setControllerTestCapturing(false) }
+                    )
+                }
+                true
+            }
+            KoreTab.RETRO_ACHIEVEMENTS,
+            KoreTab.SETTINGS -> {
+                UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
+                shellViewModel.selectTab(
+                    tab = KoreTab.LOCAL_LIBRARY,
+                    onLeavingSettings = { settingsViewModel.setControllerTestCapturing(false) }
+                )
+                true
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        RefreshRateController.applyToWindow(window, settingsViewModel.settings.value.appRefreshRate)
 
         dualScreenController = DualScreenController(
             context = this,
@@ -85,536 +294,314 @@ class MainActivity : ComponentActivity() {
             viewModelStoreOwner = this,
             savedStateRegistryOwner = this,
             onSecondaryConnectionChanged = { connected ->
-                viewModel.setHardwareSecondaryConnected(connected)
+                shellViewModel.setHardwareSecondaryConnected(connected)
+            },
+            onOverlayActiveChanged = { overlayActive ->
+                shellViewModel.setSecondaryOverlayActive(overlayActive)
+            },
+            onManualSleepChanged = { sleeping ->
+                shellViewModel.setSecondaryManuallySleeping(sleeping)
             },
             secondaryContent = {
+                CompositionLocalProvider(
+                    LocalActivityResultRegistryOwner provides this@MainActivity,
+                    LocalOnBackPressedDispatcherOwner provides this@MainActivity
+                ) {
+                    KoreDSTheme {
+                        SecondaryDisplayHost(
+                            shellViewModel = shellViewModel,
+                            libraryViewModel = libraryViewModel,
+                            cloudViewModel = cloudViewModel,
+                            raViewModel = raViewModel,
+                            settingsViewModel = settingsViewModel,
+                            onPrepareSecondaryDisplay = ::prepareSecondaryForLaunch,
+                            onToggleSecondaryManualSleep = ::toggleSecondaryManualSleep
+                        )
+                    }
+                }
+            },
+            overlayContent = {
                 KoreDSTheme {
-                    SecondaryPresentationRoot(
-                        viewModel = viewModel,
-                        onReleaseSecondary = { dualScreenController?.releasePresentation() }
+                    CompanionDeckHost(
+                        shellViewModel = shellViewModel,
+                        libraryViewModel = libraryViewModel,
+                        cloudViewModel = cloudViewModel,
+                        raViewModel = raViewModel,
+                        settingsViewModel = settingsViewModel,
+                        onPrepareSecondaryDisplay = ::prepareSecondaryForLaunch,
+                        onToggleSecondaryManualSleep = ::toggleSecondaryManualSleep,
+                        isSidePane = false,
+                        allowRuntimePermissionLaunchers = false,
+                        forceLocalGameOverlay = true,
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
             }
         )
 
         setContent {
+            val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
+            val hardwareSecondary by shellViewModel.hardwareSecondaryConnected.collectAsStateWithLifecycle()
+            val isCompanionSearchEditing by shellViewModel.isCompanionSearchEditing.collectAsStateWithLifecycle()
+            val currentTab by shellViewModel.currentTab.collectAsStateWithLifecycle()
+
+            val isDualScreenActive = settings.isDualScreenModeActive(hardwareSecondary)
+            val useHardwareDualScreen = isDualScreenActive && hardwareSecondary
+            val swapHardwareScreens = useHardwareDualScreen && settings.swapPrimaryAndSecondaryScreens
+
+            LaunchedEffect(settings.appRefreshRate) {
+                RefreshRateController.applyToWindow(window, settings.appRefreshRate)
+                dualScreenController?.setTargetRefreshRate(settings.appRefreshRate)
+            }
+
+            LaunchedEffect(settings.displayMode, swapHardwareScreens, isCompanionSearchEditing) {
+                dualScreenController?.setDualScreenPresentationAllowed(
+                    settings.displayMode != DisplayMode.SINGLE_SCREEN
+                )
+                // Strictly touch-only on Companion unless swapped (Main Shell is there) or actively typing in touch Search
+                dualScreenController?.setSecondaryFocusable(swapHardwareScreens || isCompanionSearchEditing)
+            }
+
+            // Refresh battery/thermal/storage telemetry & workspace status on startup & while Settings is open
+            LaunchedEffect(
+                currentTab,
+                settings.workspaceRootPath,
+                settings.effectiveRomsPath,
+                settings.effectiveMediaPath,
+                settings.appRefreshRate
+            ) {
+                settingsViewModel.refreshHardwareTelemetry()
+                settingsViewModel.refreshWorkspaceStatus(settings)
+                if (currentTab == KoreTab.SETTINGS) {
+                    settingsViewModel.refreshStorageMaintenance(settings)
+                    while (true) {
+                        delay(2500L)
+                        settingsViewModel.refreshHardwareTelemetry()
+                    }
+                }
+            }
+
             KoreDSTheme {
-                KoreDSAppShell(
-                    viewModel = viewModel,
-                    onReleaseSecondaryDisplay = { dualScreenController?.releasePresentation() }
+                PrimaryDisplayHost(
+                    shellViewModel = shellViewModel,
+                    libraryViewModel = libraryViewModel,
+                    cloudViewModel = cloudViewModel,
+                    raViewModel = raViewModel,
+                    settingsViewModel = settingsViewModel,
+                    onPrepareSecondaryDisplay = ::prepareSecondaryForLaunch,
+                    onToggleSecondaryManualSleep = ::toggleSecondaryManualSleep
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        onHostResumedRefresh()
+        RefreshRateController.applyToWindow(window, settingsViewModel.settings.value.appRefreshRate)
+        dualScreenController?.reclaimSecondaryDisplay()
     }
 
     override fun onResume() {
         super.onResume()
-        viewModel.refreshStoragePermissionState()
+        onHostResumedRefresh()
+        val current = settingsViewModel.settings.value
+        RefreshRateController.applyToWindow(window, current.appRefreshRate)
+        dualScreenController?.setTargetRefreshRate(current.appRefreshRate)
+        dualScreenController?.setDualScreenPresentationAllowed(
+            current.displayMode != DisplayMode.SINGLE_SCREEN
+        )
         dualScreenController?.start()
     }
 
+    override fun onPause() {
+        controllerMotionEngine.reset()
+        settingsViewModel.setControllerTestCapturing(false)
+        super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            dualScreenController?.reclaimSecondaryDisplay()
+        }
+    }
+
     override fun onStop() {
-        // Release secondary Presentation whenever leaving KoreDS so DS/3DS emulators can claim 2nd screen
-        dualScreenController?.releasePresentation()
+        controllerMotionEngine.reset()
+        dualScreenController?.onHostStopped()
         super.onStop()
     }
 
     override fun onDestroy() {
+        controllerMotionEngine.reset()
         dualScreenController?.stop()
         super.onDestroy()
     }
 
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        val isJoystick = (ev.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
+            (ev.source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+        if (isJoystick && ev.action == MotionEvent.ACTION_MOVE && currentFocus !is EditText) {
+            if (settingsViewModel.controllerTesterState.value.isCapturing) {
+                return super.dispatchGenericMotionEvent(ev)
+            }
+            val s = settingsViewModel.settings.value
+            val leftX = ev.getAxisValue(MotionEvent.AXIS_X)
+            val leftY = ev.getAxisValue(MotionEvent.AXIS_Y)
+            val hatX = ev.getAxisValue(MotionEvent.AXIS_HAT_X)
+            val hatY = ev.getAxisValue(MotionEvent.AXIS_HAT_Y)
+            val lTrigger = maxOf(
+                ev.getAxisValue(MotionEvent.AXIS_LTRIGGER),
+                ev.getAxisValue(MotionEvent.AXIS_BRAKE)
+            )
+            val rTrigger = maxOf(
+                ev.getAxisValue(MotionEvent.AXIS_RTRIGGER),
+                ev.getAxisValue(MotionEvent.AXIS_GAS)
+            )
+            val rightX = ev.getAxisValue(MotionEvent.AXIS_Z)
+            val rightY = ev.getAxisValue(MotionEvent.AXIS_RZ)
+            val isDualVisible = s.isDualScreenModeActive(shellViewModel.hardwareSecondaryConnected.value)
+
+            val handled = controllerMotionEngine.onAxesChanged(
+                leftX = leftX,
+                leftY = leftY,
+                hatX = hatX,
+                hatY = hatY,
+                lTrigger = lTrigger,
+                rTrigger = rTrigger,
+                rightX = rightX,
+                rightY = rightY,
+                deadzone = s.analogDeadzone,
+                smoothRampEnabled = s.smoothRepeatScroll,
+                isDualScreenCompanionVisible = isDualVisible,
+                isGameGridActive = isGameGridActive()
+            )
+            if (handled) return true
+        }
+        return super.dispatchGenericMotionEvent(ev)
+    }
+
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val currentFocusView = currentFocus
-        val isTextEditing = currentFocusView is EditText
+        val currentTab = shellViewModel.currentTab.value
+        val s = settingsViewModel.settings.value
+        val emuManagerOpen = isEmulatorManagerOpen()
+        val gameGridOpen = isGameGridActive()
+        val settingsTabOpen = isSettingsTabOpen()
+        val gridNavLocked = isLocalLibraryGridLocked()
 
-        if (!isTextEditing && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_BUTTON_L1 -> {
-                    viewModel.cycleTab(-1)
-                    return true
-                }
-                KeyEvent.KEYCODE_BUTTON_R1 -> {
-                    viewModel.cycleTab(1)
-                    return true
-                }
-                KeyEvent.KEYCODE_BUTTON_B -> {
-                    val layout = viewModel.settings.value.buttonLayout
-                    if (layout == FaceButtonLayout.XBOX) {
-                        if (viewModel.handleBackAction()) return true
-                    } else {
-                        // Nintendo layout: physical East button (often KEYCODE_BUTTON_B) acts as Confirm
-                        val syntheticConfirm = KeyEvent(event.downTime, event.eventTime, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 0)
-                        super.dispatchKeyEvent(syntheticConfirm)
-                        super.dispatchKeyEvent(KeyEvent(event.downTime, event.eventTime, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER, 0))
-                        return true
+        val decision = ControllerInputRouter.routeKeyEvent(
+            keyCode = event.keyCode,
+            action = event.action,
+            repeatCount = event.repeatCount,
+            currentTab = currentTab,
+            isPadTestCapturing = settingsViewModel.controllerTesterState.value.isCapturing,
+            isTextEditing = currentFocus is EditText,
+            buttonLayout = s.buttonLayout,
+            onPadTestKey = settingsViewModel::onControllerTestKeyEvent,
+            onCycleTab = { delta ->
+                HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
+                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
+                shellViewModel.cycleTab(
+                    delta = delta,
+                    onLeavingSettings = { settingsViewModel.setControllerTestCapturing(false) },
+                    onEnteringSettings = { settingsViewModel.refreshHardwareTelemetry() }
+                )
+            },
+            onBackAction = ::handleUnifiedBackAction,
+            isEmulatorManagerOpen = emuManagerOpen,
+            isGameGridOpen = gameGridOpen,
+            isSettingsTabOpen = settingsTabOpen,
+            isGridNavLocked = gridNavLocked,
+            onGridDpadDown = { dir ->
+                controllerMotionEngine.onDigitalDpadDown(dir, s.smoothRepeatScroll)
+            },
+            onGridDpadUp = { dir ->
+                controllerMotionEngine.onDigitalDpadUp(dir)
+            },
+            onGridConfirm = {
+                HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
+                UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
+                shellViewModel.emitGridNavEvent(GridNavEvent.CONFIRM)
+            },
+            onTriggerL2 = ::handleTriggerL2,
+            onTriggerR2 = ::handleTriggerR2,
+            onButtonX = {
+                if (emuManagerOpen) {
+                    HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
+                    UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
+                    shellViewModel.dispatchEmulatorManagerShortcut(
+                        EmulatorManagerShortcut.RESET_FOCUSED_TO_AUTO
+                    )
+                } else if (gameGridOpen) {
+                    libraryViewModel.highlightedGame.value?.let { game ->
+                        HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
+                        shellViewModel.openQuickActionSheet(game.id)
                     }
                 }
-                KeyEvent.KEYCODE_BUTTON_A -> {
-                    val layout = viewModel.settings.value.buttonLayout
-                    if (layout == FaceButtonLayout.NINTENDO) {
-                        // Nintendo layout: physical South button acts as Back
-                        if (viewModel.handleBackAction()) return true
+            },
+            onButtonY = {
+                if (emuManagerOpen) {
+                    HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
+                    UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
+                    shellViewModel.dispatchEmulatorManagerShortcut(
+                        EmulatorManagerShortcut.SECONDARY_ACTION_Y
+                    )
+                } else if (gameGridOpen) {
+                    libraryViewModel.highlightedGame.value?.let { game ->
+                        HapticHelper.performFavoritePulse(this, s.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.FAVORITE, s.uiSoundsEnabled)
+                        libraryViewModel.toggleGameFavorite(game)
                     }
                 }
-            }
-        }
-        return super.dispatchKeyEvent(event)
-    }
-}
-
-@Composable
-private fun SecondaryPresentationRoot(
-    viewModel: KoreViewModel,
-    onReleaseSecondary: () -> Unit
-) {
-    val highlightedGame by viewModel.highlightedGame.collectAsStateWithLifecycle()
-    val highlightedConsoleSlug by viewModel.highlightedConsoleSlug.collectAsStateWithLifecycle()
-    val consoleFolders by viewModel.consoleFolders.collectAsStateWithLifecycle()
-    val raDetail by viewModel.highlightedRaDetail.collectAsStateWithLifecycle()
-    val isLoadingRa by viewModel.isLoadingHighlightedRa.collectAsStateWithLifecycle()
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
-    val scrapeProgress by viewModel.scrapeProgress.collectAsStateWithLifecycle()
-
-    val highlightedFolder = consoleFolders.firstOrNull { it.system.slug == highlightedConsoleSlug }
-
-    BottomCompanionDeck(
-        highlightedGame = highlightedGame,
-        highlightedConsole = highlightedFolder,
-        raDetail = raDetail,
-        isLoadingRa = isLoadingRa,
-        isRaConfigured = settings.isRaConfigured,
-        downloads = downloads,
-        scrapeProgress = scrapeProgress,
-        onLaunchGame = { game -> viewModel.launchGame(game, onReleaseSecondary) },
-        onScrapeGame = { game -> viewModel.scrapeSingleGame(game) },
-        onPickEmulator = { game ->
-            viewModel.openEmulatorPickerForGame(game)
-        },
-        onOpenConsole = { slug ->
-            viewModel.selectTab(KoreTab.LOCAL_LIBRARY)
-            viewModel.openConsoleFolder(slug)
-        },
-        modifier = Modifier.fillMaxSize()
-    )
-}
-
-@Composable
-fun KoreDSAppShell(
-    viewModel: KoreViewModel,
-    onReleaseSecondaryDisplay: () -> Unit
-) {
-    val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val hardwareSecondary by viewModel.hardwareSecondaryConnected.collectAsStateWithLifecycle()
-    val consoleFolders by viewModel.consoleFolders.collectAsStateWithLifecycle()
-    val selectedConsoleSlug by viewModel.selectedConsoleSlug.collectAsStateWithLifecycle()
-    val activeConsoleGames by viewModel.activeConsoleGames.collectAsStateWithLifecycle()
-    val allGames by viewModel.allGames.collectAsStateWithLifecycle()
-    val highlightedConsoleSlug by viewModel.highlightedConsoleSlug.collectAsStateWithLifecycle()
-    val highlightedGame by viewModel.highlightedGame.collectAsStateWithLifecycle()
-    val highlightedRaDetail by viewModel.highlightedRaDetail.collectAsStateWithLifecycle()
-    val isLoadingHighlightedRa by viewModel.isLoadingHighlightedRa.collectAsStateWithLifecycle()
-    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
-    val sortOrder by viewModel.sortOrder.collectAsStateWithLifecycle()
-    val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
-    val hasAllFilesAccess by viewModel.hasAllFilesAccess.collectAsStateWithLifecycle()
-    val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
-    val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
-    val missingEmulatorPrompt by viewModel.missingEmulatorPrompt.collectAsStateWithLifecycle()
-    val scrapeProgress by viewModel.scrapeProgress.collectAsStateWithLifecycle()
-    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
-
-    val rommPlatforms by viewModel.rommPlatforms.collectAsStateWithLifecycle()
-    val selectedCloudPlatform by viewModel.selectedCloudPlatform.collectAsStateWithLifecycle()
-    val cloudRoms by viewModel.cloudRoms.collectAsStateWithLifecycle()
-    val isCloudLoading by viewModel.isCloudLoading.collectAsStateWithLifecycle()
-    val cloudError by viewModel.cloudError.collectAsStateWithLifecycle()
-
-    val raProfile by viewModel.raProfile.collectAsStateWithLifecycle()
-    val isRaLoading by viewModel.isRaLoading.collectAsStateWithLifecycle()
-    val raError by viewModel.raError.collectAsStateWithLifecycle()
-
-    val showSplitPreview = !hardwareSecondary && settings.splitDualScreenSimulator
-    val isAnyDualCompanionVisible = hardwareSecondary || showSplitPreview
-
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets.safeDrawing,
-        topBar = {
-            KoreTopDeckHeader(
-                hardwareSecondaryConnected = hardwareSecondary,
-                splitSimulatorActive = showSplitPreview,
-                onToggleSplitSimulator = { viewModel.toggleSplitSimulator() }
-            )
-        },
-        bottomBar = {
-            Column {
-                ControllerPromptBar(buttonLayout = settings.buttonLayout)
-                KoreBottomNavigationBar(
-                    currentTab = currentTab,
-                    onSelectTab = { viewModel.selectTab(it) }
-                )
-            }
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            // Non-blocking Status Banner
-            AnimatedVisibility(visible = statusBanner != null) {
-                statusBanner?.let { msg ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = msg,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(onClick = { viewModel.clearStatusBanner() }) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Dismiss notification",
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
+            },
+            onButtonStart = {
+                HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
+                UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
+                if (emuManagerOpen) {
+                    shellViewModel.dispatchEmulatorManagerShortcut(
+                        EmulatorManagerShortcut.JUMP_TO_ACTION_BAR
+                    )
+                } else {
+                    shellViewModel.requestQuickActionBar()
                 }
+            },
+            onButtonSelect = {
+                HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
+                UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
+                shellViewModel.requestSearchFocus()
             }
+        )
 
-            // Upper Deck Main Content (6.0" Top Screen on AYN Thor)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(if (showSplitPreview) 0.57f else 1f)
-            ) {
-                when (currentTab) {
-                    KoreTab.LOCAL_LIBRARY -> LocalLibraryScreen(
-                        consoleFolders = consoleFolders,
-                        selectedConsoleSlug = selectedConsoleSlug,
-                        activeConsoleGames = activeConsoleGames,
-                        allGames = allGames,
-                        highlightedConsoleSlug = highlightedConsoleSlug,
-                        highlightedGame = highlightedGame,
-                        searchQuery = searchQuery,
-                        sortOrder = sortOrder,
-                        isScanning = isScanning,
-                        hasAllFilesAccess = hasAllFilesAccess,
-                        hapticsEnabled = settings.focusHapticsEnabled,
-                        isDualCompanionVisible = isAnyDualCompanionVisible,
-                        scrapeProgress = scrapeProgress,
-                        installedApps = installedApps,
-                        missingEmulatorPrompt = missingEmulatorPrompt,
-                        onSearchQueryChanged = viewModel::setSearchQuery,
-                        onSortOrderChanged = viewModel::setSortOrder,
-                        onConsoleFocused = viewModel::onConsoleHighlighted,
-                        onOpenConsole = viewModel::openConsoleFolder,
-                        onCloseConsole = viewModel::closeConsoleFolder,
-                        onGameFocused = viewModel::onGameHighlighted,
-                        onLaunchGame = { game -> viewModel.launchGame(game, onReleaseSecondaryDisplay) },
-                        onScrapeSingleGame = viewModel::scrapeSingleGame,
-                        onScrapeConsoleOrAll = { slug -> viewModel.scrapeAllGames(onlyMissing = true, consoleSlugFilter = slug) },
-                        onScanFolders = { viewModel.scanLibrary(silent = false) },
-                        onGenerateSlugFolders = { viewModel.createConsoleFoldersInRoot() },
-                        onToggleAndroidApp = viewModel::toggleInstalledAndroidGame,
-                        onSetCustomConsoleCover = viewModel::setCustomConsoleCover,
-                        onAssignConsoleEmulator = viewModel::assignEmulatorForConsole,
-                        onAssignGameEmulatorAndLaunch = { game, pkg ->
-                            viewModel.assignEmulatorForGameAndLaunch(game, pkg, onReleaseSecondaryDisplay)
-                        },
-                        onDismissMissingEmulator = viewModel::dismissMissingEmulatorPrompt,
-                        onNavigateToSettings = { viewModel.selectTab(KoreTab.SETTINGS) },
-                        onRefreshStoragePermission = viewModel::refreshStoragePermissionState
+        return when (decision) {
+            ControllerRouteDecision.Consumed -> true
+            ControllerRouteDecision.SynthesizeConfirm -> {
+                HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
+                UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
+                super.dispatchKeyEvent(
+                    KeyEvent(
+                        event.downTime,
+                        event.eventTime,
+                        KeyEvent.ACTION_DOWN,
+                        KeyEvent.KEYCODE_DPAD_CENTER,
+                        0
                     )
-
-                    KoreTab.CLOUD_LIBRARY -> CloudLibraryScreen(
-                        isRommConfigured = settings.isRommConfigured,
-                        rommServerUrl = settings.rommBaseUrl,
-                        platforms = rommPlatforms,
-                        selectedPlatform = selectedCloudPlatform,
-                        cloudRoms = cloudRoms,
-                        localGames = allGames,
-                        downloads = downloads,
-                        isLoading = isCloudLoading,
-                        errorMessage = cloudError,
-                        hapticsEnabled = settings.focusHapticsEnabled,
-                        onRefreshPlatforms = { viewModel.refreshRommPlatforms() },
-                        onOpenPlatform = viewModel::openCloudPlatform,
-                        onClosePlatform = viewModel::closeCloudPlatform,
-                        onDownloadRom = viewModel::downloadRommItem,
-                        onNavigateToSettings = { viewModel.selectTab(KoreTab.SETTINGS) },
-                        onNavigateHome = { viewModel.selectTab(KoreTab.LOCAL_LIBRARY) }
-                    )
-
-                    KoreTab.RETRO_ACHIEVEMENTS -> RetroAchievementsScreen(
-                        isConfigured = settings.isRaConfigured,
-                        profile = raProfile,
-                        isLoading = isRaLoading,
-                        errorMessage = raError,
-                        onRefresh = { viewModel.refreshRetroAchievementsProfile() },
-                        onNavigateToSettings = { viewModel.selectTab(KoreTab.SETTINGS) },
-                        onNavigateHome = { viewModel.selectTab(KoreTab.LOCAL_LIBRARY) }
-                    )
-
-                    KoreTab.SETTINGS -> SettingsScreen(
-                        settings = settings,
-                        hasAllFilesAccess = hasAllFilesAccess,
-                        hardwareSecondaryConnected = hardwareSecondary,
-                        scrapeProgress = scrapeProgress,
-                        onToggleSplitSimulator = viewModel::toggleSplitSimulator,
-                        onSetButtonLayout = viewModel::setButtonLayout,
-                        onSetFocusHaptics = viewModel::setFocusHaptics,
-                        onSaveRootPathAndScan = viewModel::updateRootPathAndScan,
-                        onGenerateSlugFolders = { path -> viewModel.createConsoleFoldersInRoot(path) },
-                        onScrapeMissing = { viewModel.scrapeAllGames(onlyMissing = true) },
-                        onRescrapeAll = { viewModel.scrapeAllGames(onlyMissing = false) },
-                        onConnectRomm = viewModel::loginToRomm,
-                        onSaveRaAccount = viewModel::saveAndSyncRetroAchievements,
-                        onClearCredentials = viewModel::clearSavedCredentials,
-                        onRefreshStoragePermission = viewModel::refreshStoragePermissionState,
-                        onNavigateHome = { viewModel.selectTab(KoreTab.LOCAL_LIBRARY) }
-                    )
-                }
-            }
-
-            // In-App Dual-Screen Split Simulator Lower Deck (when physical 2nd screen is absent & toggle enabled)
-            if (showSplitPreview) {
-                // Clamshell Hinge Visual Separator
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .background(MaterialTheme.colorScheme.outline)
                 )
-                val highlightedFolder = consoleFolders.firstOrNull { it.system.slug == highlightedConsoleSlug }
-                BottomCompanionDeck(
-                    highlightedGame = highlightedGame,
-                    highlightedConsole = highlightedFolder,
-                    raDetail = highlightedRaDetail,
-                    isLoadingRa = isLoadingHighlightedRa,
-                    isRaConfigured = settings.isRaConfigured,
-                    downloads = downloads,
-                    scrapeProgress = scrapeProgress,
-                    onLaunchGame = { game -> viewModel.launchGame(game, onReleaseSecondaryDisplay) },
-                    onScrapeGame = viewModel::scrapeSingleGame,
-                    onPickEmulator = { game -> viewModel.openEmulatorPickerForGame(game) },
-                    onOpenConsole = { slug ->
-                        viewModel.selectTab(KoreTab.LOCAL_LIBRARY)
-                        viewModel.openConsoleFolder(slug)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(0.43f)
+                super.dispatchKeyEvent(
+                    KeyEvent(
+                        event.downTime,
+                        event.eventTime,
+                        KeyEvent.ACTION_UP,
+                        KeyEvent.KEYCODE_DPAD_CENTER,
+                        0
+                    )
                 )
+                true
             }
+            ControllerRouteDecision.PassThrough -> super.dispatchKeyEvent(event)
         }
     }
 }
-
-@Composable
-private fun KoreTopDeckHeader(
-    hardwareSecondaryConnected: Boolean,
-    splitSimulatorActive: Boolean,
-    onToggleSplitSimulator: () -> Unit
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.background,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .background(MaterialTheme.colorScheme.primary, CircleShape)
-                )
-                Column {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.headlineMedium
-                    )
-                    Text(
-                        text = stringResource(R.string.app_subtitle),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val badgeText = when {
-                    hardwareSecondaryConnected -> stringResource(R.string.dual_screen_hardware_active)
-                    splitSimulatorActive -> stringResource(R.string.dual_screen_sim_active)
-                    else -> stringResource(R.string.dual_screen_single_mode)
-                }
-                val badgeColor = when {
-                    hardwareSecondaryConnected -> CloudEmerald
-                    splitSimulatorActive -> MaterialTheme.colorScheme.primary
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                }
-
-                Surface(
-                    color = badgeColor.copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.5f))
-                ) {
-                    Text(
-                        text = badgeText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = badgeColor,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                    )
-                }
-
-                if (!hardwareSecondaryConnected) {
-                    IconButton(
-                        onClick = onToggleSplitSimulator,
-                        modifier = Modifier.testTag("split_simulator_toggle")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.VerticalSplit,
-                            contentDescription = stringResource(R.string.toggle_split_preview_cd),
-                            tint = if (splitSimulatorActive) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun KoreBottomNavigationBar(
-    currentTab: KoreTab,
-    onSelectTab: (KoreTab) -> Unit
-) {
-    NavigationBar(
-        containerColor = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp
-    ) {
-        NavigationBarItem(
-            selected = currentTab == KoreTab.LOCAL_LIBRARY,
-            onClick = { onSelectTab(KoreTab.LOCAL_LIBRARY) },
-            icon = {
-                Icon(
-                    imageVector = if (currentTab == KoreTab.LOCAL_LIBRARY) {
-                        Icons.Filled.SportsEsports
-                    } else {
-                        Icons.Outlined.SportsEsports
-                    },
-                    contentDescription = stringResource(R.string.tab_local_library)
-                )
-            },
-            label = { Text(stringResource(R.string.tab_local_library), maxLines = 1) },
-            colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                selectedTextColor = MaterialTheme.colorScheme.primary,
-                indicatorColor = MaterialTheme.colorScheme.primary
-            ),
-            modifier = Modifier.testTag("tab_local_library")
-        )
-
-        NavigationBarItem(
-            selected = currentTab == KoreTab.CLOUD_LIBRARY,
-            onClick = { onSelectTab(KoreTab.CLOUD_LIBRARY) },
-            icon = {
-                Icon(
-                    imageVector = if (currentTab == KoreTab.CLOUD_LIBRARY) {
-                        Icons.Filled.Cloud
-                    } else {
-                        Icons.Outlined.Cloud
-                    },
-                    contentDescription = stringResource(R.string.tab_cloud_library)
-                )
-            },
-            label = { Text(stringResource(R.string.tab_cloud_library), maxLines = 1) },
-            colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                selectedTextColor = MaterialTheme.colorScheme.primary,
-                indicatorColor = MaterialTheme.colorScheme.primary
-            ),
-            modifier = Modifier.testTag("tab_cloud_library")
-        )
-
-        NavigationBarItem(
-            selected = currentTab == KoreTab.RETRO_ACHIEVEMENTS,
-            onClick = { onSelectTab(KoreTab.RETRO_ACHIEVEMENTS) },
-            icon = {
-                Icon(
-                    imageVector = if (currentTab == KoreTab.RETRO_ACHIEVEMENTS) {
-                        Icons.Filled.EmojiEvents
-                    } else {
-                        Icons.Outlined.EmojiEvents
-                    },
-                    contentDescription = stringResource(R.string.tab_retro_achievements)
-                )
-            },
-            label = { Text(stringResource(R.string.tab_retro_achievements), maxLines = 1) },
-            colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                selectedTextColor = MaterialTheme.colorScheme.primary,
-                indicatorColor = MaterialTheme.colorScheme.primary
-            ),
-            modifier = Modifier.testTag("tab_retro_achievements")
-        )
-
-        NavigationBarItem(
-            selected = currentTab == KoreTab.SETTINGS,
-            onClick = { onSelectTab(KoreTab.SETTINGS) },
-            icon = {
-                Icon(
-                    imageVector = if (currentTab == KoreTab.SETTINGS) {
-                        Icons.Filled.Settings
-                    } else {
-                        Icons.Outlined.Settings
-                    },
-                    contentDescription = stringResource(R.string.tab_settings)
-                )
-            },
-            label = { Text(stringResource(R.string.tab_settings), maxLines = 1) },
-            colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                selectedTextColor = MaterialTheme.colorScheme.primary,
-                indicatorColor = MaterialTheme.colorScheme.primary
-            ),
-            modifier = Modifier.testTag("tab_settings")
-        )
-    }
-}
-

@@ -1,6 +1,7 @@
 package com.example.data.remote
 
 import android.net.Uri
+import com.example.core.storage.KoreWorkspaceManager
 import com.example.model.ConsoleCatalog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +40,14 @@ data class RommRomItem(
     val name: String,
     val fileName: String,
     val fileSizeBytes: Long,
-    val coverUrl: String?
+    val coverUrl: String?,
+    val summary: String = "",
+    val genres: List<String> = emptyList(),
+    val regions: List<String> = emptyList(),
+    val releaseYear: String? = null,
+    val publisher: String? = null,
+    val screenshotUrls: List<String> = emptyList(),
+    val detailLoaded: Boolean = false
 )
 
 enum class DownloadStatus {
@@ -80,6 +88,8 @@ class RommClient(
 
     private val _downloads = MutableStateFlow<List<RommDownloadTask>>(emptyList())
     val downloads: StateFlow<List<RommDownloadTask>> = _downloads.asStateFlow()
+
+    private val romDetailCache = com.example.core.network.BoundedLruCache<Int, RommRomItem>(maxEntries = 128)
 
     suspend fun authenticateOAuthOrBasic(
         rawBaseUrl: String,
@@ -214,34 +224,165 @@ class RommClient(
                 buildList {
                     for (i in 0 until arr.length()) {
                         val obj = arr.optJSONObject(i) ?: continue
-                        val id = obj.optInt("id", -1)
-                        if (id < 0) continue
-                        val fileName = obj.optString("fs_name")
-                            .ifBlank { obj.optString("file_name") }
-                            .ifBlank { "${obj.optString("name", "rom_$id")}.zip" }
-                        val title = obj.optString("name").ifBlank { fileName.substringBeforeLast('.') }
-                        val size = obj.optLong("fs_size_bytes", obj.optLong("file_size_bytes", 0L))
-                        val rawCover = obj.optString("url_cover").ifBlank { obj.optString("path_cover_l") }
-                        val coverUrl = when {
-                            rawCover.startsWith("http://") || rawCover.startsWith("https://") -> rawCover
-                            rawCover.startsWith("/") -> "$baseUrl$rawCover"
-                            else -> null
-                        }
-
-                        add(
-                            RommRomItem(
-                                id = id,
-                                platformId = platform.id,
-                                platformSlug = platform.slug,
-                                mappedLocalSlug = platform.mappedLocalSlug,
-                                name = title,
-                                fileName = fileName,
-                                fileSizeBytes = size,
-                                coverUrl = coverUrl
-                            )
-                        )
+                        val parsed = parseRomJson(
+                            obj = obj,
+                            baseUrl = baseUrl,
+                            platformId = platform.id,
+                            platformSlug = platform.slug,
+                            mappedLocalSlug = platform.mappedLocalSlug,
+                            markDetailLoaded = false
+                        ) ?: continue
+                        add(romDetailCache[parsed.id] ?: parsed)
                     }
                 }
+            }
+        }
+    }
+
+    suspend fun fetchRomDetail(
+        rawBaseUrl: String,
+        authToken: String,
+        baseRom: RommRomItem
+    ): Result<RommRomItem> = withContext(Dispatchers.IO) {
+        romDetailCache[baseRom.id]?.let { return@withContext Result.success(it) }
+        runCatching {
+            val baseUrl = normalizeBaseUrl(rawBaseUrl)
+            val req = Request.Builder()
+                .url("$baseUrl/api/roms/${baseRom.id}")
+                .header("Authorization", formatAuthHeader(authToken))
+                .get()
+                .build()
+
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    return@runCatching baseRom.copy(detailLoaded = true)
+                }
+                val obj = JSONObject(resp.body?.string().orEmpty())
+                val enriched = parseRomJson(
+                    obj = obj,
+                    baseUrl = baseUrl,
+                    platformId = baseRom.platformId,
+                    platformSlug = baseRom.platformSlug,
+                    mappedLocalSlug = baseRom.mappedLocalSlug,
+                    markDetailLoaded = true
+                ) ?: baseRom.copy(detailLoaded = true)
+                val merged = enriched.copy(
+                    coverUrl = enriched.coverUrl ?: baseRom.coverUrl,
+                    fileSizeBytes = enriched.fileSizeBytes.takeIf { it > 0L } ?: baseRom.fileSizeBytes,
+                    summary = enriched.summary.ifBlank { baseRom.summary },
+                    genres = enriched.genres.ifEmpty { baseRom.genres },
+                    regions = enriched.regions.ifEmpty { baseRom.regions },
+                    releaseYear = enriched.releaseYear ?: baseRom.releaseYear,
+                    publisher = enriched.publisher ?: baseRom.publisher,
+                    screenshotUrls = enriched.screenshotUrls.ifEmpty { baseRom.screenshotUrls },
+                    detailLoaded = true
+                )
+                romDetailCache[baseRom.id] = merged
+                merged
+            }
+        }
+    }
+
+    private fun parseRomJson(
+        obj: JSONObject,
+        baseUrl: String,
+        platformId: Int,
+        platformSlug: String,
+        mappedLocalSlug: String,
+        markDetailLoaded: Boolean
+    ): RommRomItem? {
+        val id = obj.optInt("id", -1)
+        if (id < 0) return null
+        val fileName = obj.optString("fs_name")
+            .ifBlank { obj.optString("file_name") }
+            .ifBlank { "${obj.optString("name", "rom_$id")}.zip" }
+        val title = obj.optString("name").ifBlank { fileName.substringBeforeLast('.') }
+        val size = obj.optLong("fs_size_bytes", obj.optLong("file_size_bytes", 0L))
+        val rawCover = obj.optString("url_cover")
+            .ifBlank { obj.optString("path_cover_large") }
+            .ifBlank { obj.optString("path_cover_l") }
+            .ifBlank { obj.optString("path_cover_small") }
+        val coverUrl = resolveMediaUrl(baseUrl, rawCover)
+
+        val meta = obj.optJSONObject("metadatum")
+            ?: obj.optJSONObject("igdb_metadata")
+            ?: obj.optJSONObject("moby_metadata")
+        val summary = obj.optString("summary")
+            .ifBlank { meta?.optString("summary").orEmpty() }
+            .ifBlank { obj.optString("description") }
+            .trim()
+            .takeIf { it != "null" }
+            .orEmpty()
+
+        val genres = parseStringList(obj.optJSONArray("genres"))
+            .ifEmpty { parseStringList(meta?.optJSONArray("genres")) }
+        val regions = parseStringList(obj.optJSONArray("regions"))
+            .ifEmpty { parseStringList(obj.optJSONArray("languages")) }
+        val companies = parseStringList(obj.optJSONArray("companies"))
+            .ifEmpty { parseStringList(meta?.optJSONArray("companies")) }
+        val publisher = companies.firstOrNull()
+
+        val rawReleaseEpoch = meta?.optLong("first_release_date", 0L)
+            ?.takeIf { it > 0L }
+            ?: obj.optLong("first_release_date", 0L).takeIf { it > 0L }
+        val releaseYear = when {
+            rawReleaseEpoch != null -> {
+                val millis = if (rawReleaseEpoch > 10_000_000_000L) rawReleaseEpoch else rawReleaseEpoch * 1000L
+                val cal = java.util.Calendar.getInstance().apply { timeInMillis = millis }
+                cal.get(java.util.Calendar.YEAR).takeIf { it in 1970..2035 }?.toString()
+            }
+            else -> obj.optString("release_year").takeIf { it.length == 4 && it.all(Char::isDigit) }
+        }
+
+        val screenshots = (
+            parseStringList(obj.optJSONArray("url_screenshots")) +
+                parseStringList(obj.optJSONArray("path_screenshots")) +
+                parseStringList(meta?.optJSONArray("screenshots"))
+            )
+            .mapNotNull { resolveMediaUrl(baseUrl, it) }
+            .distinct()
+            .take(6)
+
+        return RommRomItem(
+            id = id,
+            platformId = platformId,
+            platformSlug = platformSlug,
+            mappedLocalSlug = mappedLocalSlug,
+            name = title,
+            fileName = fileName,
+            fileSizeBytes = size,
+            coverUrl = coverUrl,
+            summary = summary,
+            genres = genres,
+            regions = regions,
+            releaseYear = releaseYear,
+            publisher = publisher,
+            screenshotUrls = screenshots,
+            detailLoaded = markDetailLoaded || summary.isNotBlank()
+        )
+    }
+
+    private fun resolveMediaUrl(baseUrl: String, raw: String): String? {
+        val clean = raw.trim()
+        if (clean.isBlank() || clean == "null") return null
+        return when {
+            clean.startsWith("http://") || clean.startsWith("https://") -> clean
+            clean.startsWith("/") -> "$baseUrl$clean"
+            else -> "$baseUrl/$clean"
+        }
+    }
+
+    private fun parseStringList(array: JSONArray?): List<String> {
+        if (array == null) return emptyList()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val raw = array.opt(i)
+                val value = when (raw) {
+                    is String -> raw
+                    is JSONObject -> raw.optString("name").ifBlank { raw.optString("url") }
+                    else -> ""
+                }.trim()
+                if (value.isNotBlank() && value != "null") add(value)
             }
         }
     }
@@ -256,13 +397,15 @@ class RommClient(
         val existing = _downloads.value.firstOrNull { it.romId == rom.id && it.status == DownloadStatus.DOWNLOADING }
         if (existing != null) return
 
-        val consoleDir = File(rootRomsPath, rom.mappedLocalSlug)
-        val targetFile = File(consoleDir, rom.fileName)
+        val consoleDir = KoreWorkspaceManager.resolveRomConsoleDir(rootRomsPath, rom.mappedLocalSlug)
+        val safeFileName = sanitizeRomFileName(rom.fileName, fallbackId = rom.id)
+        val targetFile = File(consoleDir, safeFileName)
+        val tempFile = File(consoleDir, "$safeFileName.part")
 
         val initialTask = RommDownloadTask(
             romId = rom.id,
             title = rom.name,
-            fileName = rom.fileName,
+            fileName = safeFileName,
             consoleSlug = rom.mappedLocalSlug,
             totalBytes = rom.fileSizeBytes,
             status = DownloadStatus.QUEUED,
@@ -280,6 +423,13 @@ class RommClient(
                     if (!consoleDir.exists() && !consoleDir.mkdirs()) {
                         error("Cannot write to ${consoleDir.absolutePath}. Grant storage access in Settings.")
                     }
+                    val canonicalDir = consoleDir.canonicalFile.path.trimEnd(File.separatorChar) + File.separator
+                    if (!targetFile.canonicalFile.path.startsWith(canonicalDir) ||
+                        !tempFile.canonicalFile.path.startsWith(canonicalDir)
+                    ) {
+                        error("Blocked unsafe destination path for downloaded ROM.")
+                    }
+
                     val baseUrl = normalizeBaseUrl(rawBaseUrl)
                     val encodedFile = Uri.encode(rom.fileName)
                     val downloadUrl = "$baseUrl/api/roms/${rom.id}/content/$encodedFile"
@@ -290,7 +440,6 @@ class RommClient(
                         .get()
                         .build()
 
-                    val tempFile = File(consoleDir, "${rom.fileName}.part")
                     httpClient.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) {
                             error("HTTP ${resp.code} while downloading ${rom.fileName}")
@@ -339,6 +488,7 @@ class RommClient(
                     updateTask(rom.id) { it.copy(status = DownloadStatus.COMPLETED) }
                     onDownloadCompleted(targetFile, rom)
                 }.onFailure { err ->
+                    runCatching { if (tempFile.exists()) tempFile.delete() }
                     updateTask(rom.id) {
                         it.copy(
                             status = DownloadStatus.FAILED,
@@ -347,6 +497,23 @@ class RommClient(
                     }
                 }
             }
+        }
+    }
+
+    internal fun sanitizeRomFileName(rawFileName: String, fallbackId: Int = 0): String {
+        val baseSegment = rawFileName
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .replace("\u0000", "")
+            .trim()
+        val cleaned = baseSegment
+            .replace(Regex("[/\\\\:*?\"<>|]"), "_")
+            .trimStart('.')
+            .trim()
+        return if (cleaned.isBlank() || cleaned == "." || cleaned == "..") {
+            "rom_$fallbackId.bin"
+        } else {
+            cleaned
         }
     }
 

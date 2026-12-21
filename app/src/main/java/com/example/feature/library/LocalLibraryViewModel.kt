@@ -1,0 +1,1546 @@
+package com.example.feature.library
+
+import androidx.compose.runtime.Immutable
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.core.di.AppContainer
+import com.example.core.storage.KoreWorkspaceManager
+import com.example.data.launcher.EmulatorAssignment
+import com.example.data.launcher.EmulatorConfigJsonCodec
+import com.example.data.launcher.EmulatorInventorySnapshot
+import com.example.data.launcher.LaunchOutcome
+import com.example.data.local.CollectionEntity
+import com.example.data.local.CollectionGameCrossRef
+import com.example.data.local.ConsoleOverrideEntity
+import com.example.data.local.GameEntity
+import com.example.data.local.UserSettings
+import com.example.data.remote.RommRomItem
+import com.example.data.remote.ScrapeProgress
+import com.example.data.scanner.InstalledAppInfo
+import com.example.model.ConsoleCatalog
+import com.example.model.ConsoleSystem
+import com.example.model.EmulatorPreset
+import com.example.model.SecondScreenLaunchPolicy
+import com.example.system.ActiveGameSession
+import com.example.util.TitleNormalizer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+enum class GameSortOrder {
+    TITLE,
+    RECENTLY_PLAYED,
+    MOST_PLAYED
+}
+
+@Immutable
+sealed class LibraryShelf {
+    data object AllConsoles : LibraryShelf()
+    data object Favorites : LibraryShelf()
+    data class CustomCollection(val collectionId: String) : LibraryShelf()
+}
+
+@Immutable
+data class ConsoleScrollMemory(
+    val firstVisibleItemIndex: Int = 0,
+    val firstVisibleItemScrollOffset: Int = 0,
+    val focusedItemId: String? = null
+)
+
+@Immutable
+sealed class PendingLibraryChangePrompt {
+    data class NewRomsDetected(val fingerprint: String) : PendingLibraryChangePrompt()
+    data class NewUpdateApkDetected(val apkFilePath: String, val apkFileName: String, val fingerprint: String) : PendingLibraryChangePrompt()
+}
+
+@Immutable
+data class ConsoleFolderItem(
+    val system: ConsoleSystem,
+    val gameCount: Int,
+    val customCoverUri: String?,
+    val preferredPresetId: String?,
+    val customEmulatorPackage: String?
+)
+
+@Immutable
+data class MissingEmulatorPrompt(
+    val game: GameEntity,
+    val recommendedPresets: List<EmulatorPreset>,
+    val installedApps: List<InstalledAppInfo>,
+    val isMissingAlert: Boolean = true
+)
+
+@Immutable
+data class LocalLibraryStats(
+    val totalGames: Int = 0,
+    val populatedConsoles: Int = 0,
+    val totalRomBytes: Long = 0L,
+    val totalPlayTimeMs: Long = 0L,
+    val recentGames: List<GameEntity> = emptyList(),
+    val favoritesCount: Int = 0,
+    val hiddenCount: Int = 0
+)
+
+@Immutable
+data class LocalLibraryUiState(
+    val allGames: List<GameEntity> = emptyList(),
+    val consoleFolders: List<ConsoleFolderItem> = emptyList(),
+    val hiddenEmptyConsoleCount: Int = 0,
+    val globalSearchGames: List<GameEntity> = emptyList(),
+    val consoleOverrides: Map<String, ConsoleOverrideEntity> = emptyMap(),
+    val activeConsoleGames: List<GameEntity> = emptyList(),
+    val activeShelf: LibraryShelf = LibraryShelf.AllConsoles,
+    val collections: List<CollectionEntity> = emptyList(),
+    val collectionGameRefs: List<CollectionGameCrossRef> = emptyList(),
+    val selectedConsoleSlug: String? = null,
+    val highlightedConsoleSlug: String? = "nds",
+    val highlightedGame: GameEntity? = null,
+    val libraryStats: LocalLibraryStats = LocalLibraryStats(),
+    val searchQuery: String = "",
+    val sortOrder: GameSortOrder = GameSortOrder.TITLE,
+    val isScanning: Boolean = false,
+    val isScanningEmulators: Boolean = false,
+    val installedApps: List<InstalledAppInfo> = emptyList(),
+    val emulatorInventory: EmulatorInventorySnapshot = EmulatorInventorySnapshot(),
+    val missingEmulatorPrompt: MissingEmulatorPrompt? = null,
+    val scrapeProgress: ScrapeProgress = ScrapeProgress(),
+    val pendingChangePrompt: PendingLibraryChangePrompt? = null
+)
+
+/**
+ * Pure domain helpers for Local Library filtering, sorting, global search, empty-console hiding,
+ * Favorites/Custom Collections shelves, and statistics—isolated for fast JVM unit testing.
+ */
+object LocalLibraryDomain {
+
+    fun computeStats(games: List<GameEntity>): LocalLibraryStats {
+        val visible = games.filterNot { it.isHidden }
+        val populated = visible.map { it.consoleSlug }.distinct().size
+        val totalBytes = visible.sumOf { it.fileSizeBytes.coerceAtLeast(0L) }
+        val totalPlay = games.sumOf { it.totalPlayTimeMs.coerceAtLeast(0L) }
+        val recent = visible
+            .filter { it.lastPlayedAt != null }
+            .sortedByDescending { it.lastPlayedAt ?: 0L }
+            .take(8)
+        return LocalLibraryStats(
+            totalGames = visible.size,
+            populatedConsoles = populated,
+            totalRomBytes = totalBytes,
+            totalPlayTimeMs = totalPlay,
+            recentGames = recent,
+            favoritesCount = visible.count { it.isFavorite },
+            hiddenCount = games.count { it.isHidden }
+        )
+    }
+
+    fun buildConsoleFolders(
+        games: List<GameEntity>,
+        overrides: Map<String, ConsoleOverrideEntity>,
+        query: String,
+        hideEmptyConsoles: Boolean = false,
+        showHidden: Boolean = false
+    ): List<ConsoleFolderItem> {
+        val visibleGames = if (showHidden) games else games.filterNot { it.isHidden }
+        val counts = visibleGames.groupingBy { it.consoleSlug }.eachCount()
+        val hasAnyIndexedGames = visibleGames.isNotEmpty()
+        val items = ConsoleCatalog.systems.map { sys ->
+            val ov = overrides[sys.slug]
+            ConsoleFolderItem(
+                system = sys,
+                gameCount = counts[sys.slug] ?: 0,
+                customCoverUri = ov?.customCoverUri,
+                preferredPresetId = ov?.preferredPresetId,
+                customEmulatorPackage = ov?.customEmulatorPackage
+            )
+        }
+        val queryFiltered = if (query.isBlank()) {
+            items
+        } else {
+            items.filter {
+                it.system.displayName.contains(query, ignoreCase = true) ||
+                    it.system.slug.contains(query, ignoreCase = true) ||
+                    it.system.shortBadge.contains(query, ignoreCase = true) ||
+                    ConsoleCatalog.esdeFolderNameFor(it.system.slug).contains(query, ignoreCase = true)
+            }
+        }
+        val visibilityFiltered = if (hideEmptyConsoles && hasAnyIndexedGames && query.isBlank()) {
+            queryFiltered.filter { it.gameCount > 0 }
+        } else {
+            queryFiltered
+        }
+        return visibilityFiltered.sortedByDescending { it.gameCount > 0 }
+    }
+
+    fun countHiddenEmptyConsoles(
+        games: List<GameEntity>,
+        hideEmptyConsoles: Boolean,
+        showHidden: Boolean
+    ): Int {
+        if (!hideEmptyConsoles) return 0
+        val visibleGames = if (showHidden) games else games.filterNot { it.isHidden }
+        if (visibleGames.isEmpty()) return 0
+        val populatedSlugs = visibleGames.mapTo(HashSet()) { it.consoleSlug }
+        return ConsoleCatalog.systems.count { it.slug !in populatedSlugs }
+    }
+
+    /**
+     * Global Home Search: matches game titles, custom titles, filenames, or console badges
+     * across ALL consoles whenever the user types/voice-searches from the main Library screen.
+     */
+    fun filterGlobalSearchGames(
+        games: List<GameEntity>,
+        query: String,
+        showHidden: Boolean = false
+    ): List<GameEntity> {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return emptyList()
+        val pool = if (showHidden) games else games.filterNot { it.isHidden }
+        return pool
+            .filter { g ->
+                g.displayTitle.contains(trimmed, ignoreCase = true) ||
+                    g.title.contains(trimmed, ignoreCase = true) ||
+                    g.fileName.contains(trimmed, ignoreCase = true) ||
+                    g.consoleSlug.contains(trimmed, ignoreCase = true)
+            }
+            .sortedWith(
+                compareByDescending<GameEntity> { it.displayTitle.startsWith(trimmed, ignoreCase = true) }
+                    .thenBy { it.displayTitle.lowercase() }
+            )
+            .take(60)
+    }
+
+    fun filterAndSortGames(
+        games: List<GameEntity>,
+        consoleSlug: String?,
+        query: String,
+        sort: GameSortOrder,
+        showHidden: Boolean = false,
+        shelf: LibraryShelf = LibraryShelf.AllConsoles,
+        collectionGameIds: Set<String> = emptySet()
+    ): List<GameEntity> {
+        val visibilityPool = if (showHidden) games else games.filterNot { it.isHidden }
+        val basePool = when {
+            consoleSlug != null -> visibilityPool.filter { it.consoleSlug == consoleSlug }
+            shelf is LibraryShelf.Favorites -> visibilityPool.filter { it.isFavorite }
+            shelf is LibraryShelf.CustomCollection -> visibilityPool.filter { it.id in collectionGameIds }
+            else -> return emptyList()
+        }
+        val filtered = if (query.isBlank()) {
+            basePool
+        } else {
+            basePool.filter {
+                it.displayTitle.contains(query, ignoreCase = true) ||
+                    it.title.contains(query, ignoreCase = true) ||
+                    it.fileName.contains(query, ignoreCase = true)
+            }
+        }
+        return when (sort) {
+            GameSortOrder.TITLE -> filtered.sortedBy { it.displayTitle.lowercase() }
+            GameSortOrder.RECENTLY_PLAYED -> filtered.sortedWith(
+                compareByDescending<GameEntity> { it.lastPlayedAt ?: 0L }
+                    .thenBy { it.displayTitle.lowercase() }
+            )
+            GameSortOrder.MOST_PLAYED -> filtered.sortedWith(
+                compareByDescending<GameEntity> { it.launchCount }
+                    .thenBy { it.displayTitle.lowercase() }
+            )
+        }
+    }
+}
+
+/**
+ * Owns the Local Library feature: dual-root ES-DE ROM folder scanning, multi-disc folding,
+ * curated Android apps, Favorites & Custom Collections, per-game metadata/covers,
+ * cancellable parallel Libretro scraping, 15s debounced emulator detection, per-console scroll
+ * memory, lightweight startup change detection, and Usage Access playtime logging.
+ */
+class LocalLibraryViewModel(
+    private val container: AppContainer
+) : ViewModel() {
+
+    companion object {
+        const val EMULATOR_RESCAN_COOLDOWN_MS = 15_000L
+    }
+
+    private val dao = container.dao
+    private val preferences = container.preferences
+    private val scanner = container.scanner
+    private val emulatorScanner = container.emulatorScanner
+    private val launcher = container.launcher
+    private val scraper = container.scraper
+    private val permissionsManager = container.permissionsManager
+    private val playtimeTracker = container.playtimeTracker
+    private val statusBus = container.statusBus
+
+    // Lifecycle-independent scope so AYN Thor lid closure keeps artwork scraping alive
+    private val backgroundJobsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var activeGameSession: ActiveGameSession? = null
+
+    @Volatile
+    private var lastEmulatorScanMs: Long = 0L
+
+    @Volatile
+    private var activeScrapeJob: Job? = null
+
+    private val scrollMemoryMap = ConcurrentHashMap<String, ConsoleScrollMemory>()
+
+    private val _selectedConsoleSlug = MutableStateFlow<String?>(null)
+    val selectedConsoleSlug: StateFlow<String?> = _selectedConsoleSlug.asStateFlow()
+
+    private val _activeShelf = MutableStateFlow<LibraryShelf>(LibraryShelf.AllConsoles)
+    val activeShelf: StateFlow<LibraryShelf> = _activeShelf.asStateFlow()
+
+    private val _highlightedConsoleSlug = MutableStateFlow<String?>("nds")
+    val highlightedConsoleSlug: StateFlow<String?> = _highlightedConsoleSlug.asStateFlow()
+
+    private val _highlightedGame = MutableStateFlow<GameEntity?>(null)
+    val highlightedGame: StateFlow<GameEntity?> = _highlightedGame.asStateFlow()
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _sortOrder = MutableStateFlow(GameSortOrder.TITLE)
+    val sortOrder: StateFlow<GameSortOrder> = _sortOrder.asStateFlow()
+
+    private val _isScanning = MutableStateFlow(false)
+    val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
+
+    private val _isScanningEmulators = MutableStateFlow(false)
+    val isScanningEmulators: StateFlow<Boolean> = _isScanningEmulators.asStateFlow()
+
+    private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
+    val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps.asStateFlow()
+
+    private val _emulatorInventory = MutableStateFlow(EmulatorInventorySnapshot())
+    val emulatorInventory: StateFlow<EmulatorInventorySnapshot> = _emulatorInventory.asStateFlow()
+
+    private val _missingEmulatorPrompt = MutableStateFlow<MissingEmulatorPrompt?>(null)
+    val missingEmulatorPrompt: StateFlow<MissingEmulatorPrompt?> = _missingEmulatorPrompt.asStateFlow()
+
+    private val _pendingChangePrompt = MutableStateFlow<PendingLibraryChangePrompt?>(null)
+    val pendingChangePrompt: StateFlow<PendingLibraryChangePrompt?> = _pendingChangePrompt.asStateFlow()
+
+    val scrapeProgress: StateFlow<ScrapeProgress> = scraper.progress
+
+    val allGames: StateFlow<List<GameEntity>> = dao.observeAllGames().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val collections: StateFlow<List<CollectionEntity>> = dao.observeCollections().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val collectionGameRefs: StateFlow<List<CollectionGameCrossRef>> = dao.observeCollectionGameRefs().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val libraryStats: StateFlow<LocalLibraryStats> = allGames
+        .map { LocalLibraryDomain.computeStats(it) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = LocalLibraryStats()
+        )
+
+    val consoleOverrides: StateFlow<Map<String, ConsoleOverrideEntity>> =
+        dao.observeConsoleOverrides()
+            .map { list -> list.associateBy { it.consoleSlug } }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = emptyMap()
+            )
+
+    private val libraryPrefsSlice = preferences.settingsFlow
+        .map { it.hideEmptyConsoles to it.showHiddenGames }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = true to false
+        )
+
+    val consoleFolders: StateFlow<List<ConsoleFolderItem>> = combine(
+        allGames,
+        consoleOverrides,
+        _searchQuery,
+        libraryPrefsSlice
+    ) { games, overrides, query, (hideEmpty, showHidden) ->
+        LocalLibraryDomain.buildConsoleFolders(
+            games = games,
+            overrides = overrides,
+            query = query,
+            hideEmptyConsoles = hideEmpty,
+            showHidden = showHidden
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    private val hiddenEmptyConsoleCount: StateFlow<Int> = combine(
+        allGames,
+        libraryPrefsSlice
+    ) { games, (hideEmpty, showHidden) ->
+        LocalLibraryDomain.countHiddenEmptyConsoles(games, hideEmpty, showHidden)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = 0
+    )
+
+    private val globalSearchGames: StateFlow<List<GameEntity>> = combine(
+        allGames,
+        _searchQuery,
+        _selectedConsoleSlug,
+        libraryPrefsSlice
+    ) { games, query, selectedSlug, (_, showHidden) ->
+        if (selectedSlug != null || query.isBlank()) {
+            emptyList()
+        } else {
+            LocalLibraryDomain.filterGlobalSearchGames(games, query, showHidden)
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val activeConsoleGames: StateFlow<List<GameEntity>> = combine(
+        allGames,
+        combine(_selectedConsoleSlug, _activeShelf, collectionGameRefs) { slug, shelf, refs ->
+            Triple(slug, shelf, refs)
+        },
+        _searchQuery,
+        _sortOrder,
+        libraryPrefsSlice
+    ) { games, (slug, shelf, refs), query, sort, (_, showHidden) ->
+        val collIds = if (shelf is LibraryShelf.CustomCollection) {
+            refs.filter { it.collectionId == shelf.collectionId }.mapTo(HashSet()) { it.gameId }
+        } else {
+            emptySet()
+        }
+        LocalLibraryDomain.filterAndSortGames(
+            games = games,
+            consoleSlug = slug,
+            query = query,
+            sort = sort,
+            showHidden = showHidden,
+            shelf = shelf,
+            collectionGameIds = collIds
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    private val dataSlice = combine(
+        allGames,
+        consoleFolders,
+        consoleOverrides,
+        activeConsoleGames,
+        libraryStats
+    ) { games, folders, overrides, active, stats ->
+        LibraryDataSlice(games, folders, overrides, active, stats)
+    }
+
+    private val extraDataSlice = combine(
+        hiddenEmptyConsoleCount,
+        globalSearchGames,
+        _activeShelf,
+        collections,
+        collectionGameRefs
+    ) { hiddenEmpty, globalSearch, shelf, colls, refs ->
+        LibraryExtraDataSlice(hiddenEmpty, globalSearch, shelf, colls, refs)
+    }
+
+    private val selectionSlice = combine(
+        _selectedConsoleSlug,
+        _highlightedConsoleSlug,
+        _highlightedGame,
+        _searchQuery,
+        _sortOrder
+    ) { sel, hlConsole, hlGame, q, sort ->
+        LibrarySelectionSlice(sel, hlConsole, hlGame, q, sort)
+    }
+
+    private val toolsSlice = combine(
+        _isScanning,
+        _installedApps,
+        _missingEmulatorPrompt,
+        scrapeProgress,
+        _pendingChangePrompt
+    ) { scanning, apps, prompt, scrape, pendingChange ->
+        LibraryToolsSlice(scanning, apps, prompt, scrape, pendingChange)
+    }
+
+    val uiState: StateFlow<LocalLibraryUiState> = combine(
+        dataSlice,
+        extraDataSlice,
+        selectionSlice,
+        toolsSlice,
+        combine(_isScanningEmulators, _emulatorInventory) { scanningEmus, inv -> scanningEmus to inv }
+    ) { data, extra, selection, tools, emuPair ->
+        LocalLibraryUiState(
+            allGames = data.allGames,
+            consoleFolders = data.consoleFolders,
+            hiddenEmptyConsoleCount = extra.hiddenEmptyConsoleCount,
+            globalSearchGames = extra.globalSearchGames,
+            consoleOverrides = data.consoleOverrides,
+            activeConsoleGames = data.activeConsoleGames,
+            activeShelf = extra.activeShelf,
+            collections = extra.collections,
+            collectionGameRefs = extra.collectionGameRefs,
+            selectedConsoleSlug = selection.selectedConsoleSlug,
+            highlightedConsoleSlug = selection.highlightedConsoleSlug,
+            highlightedGame = selection.highlightedGame,
+            libraryStats = data.libraryStats,
+            searchQuery = selection.searchQuery,
+            sortOrder = selection.sortOrder,
+            isScanning = tools.isScanning,
+            isScanningEmulators = emuPair.first,
+            installedApps = tools.installedApps,
+            emulatorInventory = emuPair.second,
+            missingEmulatorPrompt = tools.missingEmulatorPrompt,
+            scrapeProgress = tools.scrapeProgress,
+            pendingChangePrompt = tools.pendingChangePrompt
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = LocalLibraryUiState()
+    )
+
+    init {
+        viewModelScope.launch {
+            rescanEmulators(silent = true, respectCooldown = false)
+            val currentSettings = preferences.settingsFlow.first()
+            val existingCount = dao.getAllGamesOnce().size
+            if (existingCount == 0 && currentSettings.allConfiguredRomsPaths.any { File(it).exists() }) {
+                scanLibrary(
+                    silent = true,
+                    explicitPath = currentSettings.effectiveRomsPath,
+                    explicitMediaPath = currentSettings.effectiveMediaPath
+                )
+            } else {
+                checkForPendingLibraryChanges()
+            }
+        }
+    }
+
+    fun rescanEmulators(silent: Boolean = false, respectCooldown: Boolean = false) {
+        if (_isScanningEmulators.value) return
+        val now = System.currentTimeMillis()
+        if (respectCooldown && lastEmulatorScanMs > 0L && (now - lastEmulatorScanMs) < EMULATOR_RESCAN_COOLDOWN_MS) {
+            return
+        }
+        viewModelScope.launch {
+            _isScanningEmulators.value = true
+            val snapshot = emulatorScanner.scanAll()
+            lastEmulatorScanMs = System.currentTimeMillis()
+            _emulatorInventory.value = snapshot
+            if (snapshot.allInstalledApps.isNotEmpty()) {
+                _installedApps.value = snapshot.allInstalledApps
+            } else if (_installedApps.value.isEmpty()) {
+                _installedApps.value = scanner.queryLaunchableInstalledApps()
+            }
+            _isScanningEmulators.value = false
+            if (!silent) {
+                val emuCount = snapshot.installedStandalone.size + snapshot.installedRetroArch.size
+                val coreCount = snapshot.detectedCores.size
+                statusBus.post(
+                    "Auto-Scan complete: $emuCount emulator app(s) & $coreCount RetroArch core(s) detected. Manual overrides preserved."
+                )
+            }
+        }
+    }
+
+    /**
+     * Lightweight startup/resume fingerprint check that detects newly dropped ROMs or update APKs
+     * and surfaces a one-time prompt instead of running heavy background rescans on every resume.
+     */
+    fun checkForPendingLibraryChanges() {
+        if (_isScanning.value) return
+        viewModelScope.launch {
+            val current = preferences.settingsFlow.first()
+            val romRoots = current.allConfiguredRomsPaths
+            val romFingerprint = scanner.computeRomsFingerprint(romRoots)
+            if (romFingerprint.isNotBlank() &&
+                current.lastRomFingerprint.isNotBlank() &&
+                romFingerprint != current.lastRomFingerprint
+            ) {
+                _pendingChangePrompt.value = PendingLibraryChangePrompt.NewRomsDetected(romFingerprint)
+                return@launch
+            } else if (romFingerprint.isNotBlank() && current.lastRomFingerprint.isBlank()) {
+                preferences.setLastRomFingerprint(romFingerprint)
+            }
+
+            val updatesDir = KoreWorkspaceManager.updatesDirForRoot(current.workspaceRootPath)
+            val apkFingerprint = scanner.computeUpdatesApkFingerprint(updatesDir.absolutePath)
+            if (apkFingerprint.isNotBlank() &&
+                apkFingerprint != current.lastUpdatesFingerprint
+            ) {
+                val latestApk = withContext(Dispatchers.IO) {
+                    scanner.findUpdateApks(updatesDir.absolutePath).firstOrNull()
+                }
+                if (latestApk != null) {
+                    _pendingChangePrompt.value = PendingLibraryChangePrompt.NewUpdateApkDetected(
+                        apkFilePath = latestApk.absolutePath,
+                        apkFileName = latestApk.name,
+                        fingerprint = apkFingerprint
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissPendingLibraryChangePrompt() {
+        val currentPrompt = _pendingChangePrompt.value ?: return
+        _pendingChangePrompt.value = null
+        viewModelScope.launch {
+            when (currentPrompt) {
+                is PendingLibraryChangePrompt.NewRomsDetected ->
+                    preferences.setLastRomFingerprint(currentPrompt.fingerprint)
+                is PendingLibraryChangePrompt.NewUpdateApkDetected ->
+                    preferences.setLastUpdatesFingerprint(currentPrompt.fingerprint)
+            }
+        }
+    }
+
+    fun ensureInstalledAppsLoaded() {
+        if (_installedApps.value.isNotEmpty()) return
+        viewModelScope.launch {
+            _installedApps.value = scanner.queryLaunchableInstalledApps()
+        }
+    }
+
+    fun recordForegroundPlaytimeOnResume() {
+        val session = activeGameSession ?: return
+        activeGameSession = null
+        viewModelScope.launch(Dispatchers.IO) {
+            if (permissionsManager.hasUsageStatsPermission()) {
+                val now = System.currentTimeMillis()
+                val deltaMs = playtimeTracker.measureForegroundDurationMs(
+                    targetPackage = session.targetPackage,
+                    startMs = session.startedAtMs,
+                    endMs = now
+                )
+                if (deltaMs >= 10_000L) {
+                    dao.addPlayTime(session.gameId, deltaMs)
+                    val refreshed = dao.getGameById(session.gameId)
+                    if (refreshed != null && _highlightedGame.value?.id == session.gameId) {
+                        _highlightedGame.value = refreshed
+                    }
+                }
+            }
+        }
+    }
+
+    fun saveScrollMemory(key: String, firstVisibleIndex: Int, firstVisibleOffset: Int, focusedItemId: String?) {
+        scrollMemoryMap[key] = ConsoleScrollMemory(
+            firstVisibleItemIndex = firstVisibleIndex.coerceAtLeast(0),
+            firstVisibleItemScrollOffset = firstVisibleOffset.coerceAtLeast(0),
+            focusedItemId = focusedItemId
+        )
+    }
+
+    fun getScrollMemory(key: String): ConsoleScrollMemory? = scrollMemoryMap[key]
+
+    fun openConsoleFolder(slug: String, onGameHighlightedCallback: (GameEntity?) -> Unit = {}) {
+        _activeShelf.value = LibraryShelf.AllConsoles
+        _selectedConsoleSlug.value = slug
+        _highlightedConsoleSlug.value = slug
+        _searchQuery.value = ""
+        val rememberedId = scrollMemoryMap["console::$slug"]?.focusedItemId
+        val consoleGames = allGames.value.filter { it.consoleSlug == slug && !it.isHidden }
+        val targetGame = rememberedId?.let { id -> consoleGames.firstOrNull { it.id == id } }
+            ?: consoleGames.firstOrNull()
+        setHighlightedGame(targetGame, onGameHighlightedCallback)
+    }
+
+    fun selectShelf(shelf: LibraryShelf, onGameHighlightedCallback: (GameEntity?) -> Unit = {}) {
+        _selectedConsoleSlug.value = null
+        _activeShelf.value = shelf
+        _searchQuery.value = ""
+        when (shelf) {
+            LibraryShelf.AllConsoles -> setHighlightedGame(null, onGameHighlightedCallback)
+            LibraryShelf.Favorites -> {
+                val firstFav = allGames.value.firstOrNull { it.isFavorite && !it.isHidden }
+                setHighlightedGame(firstFav, onGameHighlightedCallback)
+            }
+            is LibraryShelf.CustomCollection -> {
+                val ids = collectionGameRefs.value
+                    .filter { it.collectionId == shelf.collectionId }
+                    .mapTo(HashSet()) { it.gameId }
+                val firstInColl = allGames.value.firstOrNull { it.id in ids && !it.isHidden }
+                setHighlightedGame(firstInColl, onGameHighlightedCallback)
+            }
+        }
+    }
+
+    fun closeConsoleFolder(onClearedHighlight: () -> Unit = {}) {
+        _selectedConsoleSlug.value = null
+        _activeShelf.value = LibraryShelf.AllConsoles
+        _highlightedGame.value = null
+        _searchQuery.value = ""
+        onClearedHighlight()
+    }
+
+    fun onConsoleHighlighted(slug: String) {
+        _highlightedConsoleSlug.value = slug
+    }
+
+    fun setHighlightedGame(game: GameEntity?, onGameHighlightedCallback: (GameEntity?) -> Unit = {}) {
+        _highlightedGame.value = game
+        onGameHighlightedCallback(game)
+    }
+
+    fun setSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
+    fun setSortOrder(order: GameSortOrder) {
+        _sortOrder.value = order
+    }
+
+    fun toggleGameFavorite(game: GameEntity): Boolean {
+        val nextFav = !game.isFavorite
+        viewModelScope.launch {
+            dao.setGameFavorite(game.id, nextFav)
+            if (_highlightedGame.value?.id == game.id) {
+                _highlightedGame.value = game.copy(isFavorite = nextFav)
+            }
+            statusBus.post(
+                if (nextFav) "Added ${game.displayTitle} to Favorites"
+                else "Removed ${game.displayTitle} from Favorites"
+            )
+        }
+        return nextFav
+    }
+
+    fun setGameHidden(game: GameEntity, hidden: Boolean) {
+        viewModelScope.launch {
+            dao.setGameHidden(game.id, hidden)
+            if (_highlightedGame.value?.id == game.id) {
+                _highlightedGame.value = if (hidden) null else game.copy(isHidden = false)
+            }
+            statusBus.post(
+                if (hidden) "Hidden ${game.displayTitle} (enable Show Hidden in Settings to view)"
+                else "Restored ${game.displayTitle} to library"
+            )
+        }
+    }
+
+    fun saveGameMetadata(
+        game: GameEntity,
+        customTitle: String?,
+        customCoverSourceUri: String?,
+        clearCustomCover: Boolean,
+        isFavorite: Boolean,
+        isHidden: Boolean,
+        secondScreenPolicy: SecondScreenLaunchPolicy,
+        selectedCollectionIds: Set<String>
+    ) {
+        viewModelScope.launch {
+            val currentSettings = preferences.settingsFlow.first()
+            val normalizedCustomTitle = customTitle?.trim()?.takeIf { it.isNotBlank() && it != game.title }
+            val nextSecondScreen = if (secondScreenPolicy == SecondScreenLaunchPolicy.AUTO) {
+                null
+            } else {
+                secondScreenPolicy.storageKey
+            }
+            val nextBoxartUrl = when {
+                clearCustomCover -> null
+                !customCoverSourceUri.isNullOrBlank() -> {
+                    KoreWorkspaceManager.persistGameCustomCover(
+                        context = container.appContext,
+                        sourceUriString = customCoverSourceUri,
+                        mediaRootPath = currentSettings.effectiveMediaPath,
+                        consoleSlug = game.consoleSlug,
+                        romFileName = game.fileName
+                    ) ?: game.boxartUrl
+                }
+                else -> game.boxartUrl
+            }
+
+            dao.updateGameMetadata(
+                gameId = game.id,
+                customTitle = normalizedCustomTitle,
+                isFavorite = isFavorite,
+                isHidden = isHidden,
+                secondScreenMode = nextSecondScreen,
+                boxartUrl = nextBoxartUrl
+            )
+            dao.clearCollectionsForGame(game.id)
+            selectedCollectionIds.forEach { collId ->
+                dao.upsertCollectionGameRef(CollectionGameCrossRef(collectionId = collId, gameId = game.id))
+            }
+
+            val updated = dao.getGameById(game.id)
+            if (_highlightedGame.value?.id == game.id && updated != null) {
+                _highlightedGame.value = updated
+            }
+            statusBus.post("Saved metadata for ${updated?.displayTitle ?: game.displayTitle}")
+        }
+    }
+
+    fun createCollection(name: String, accentColorHex: Long = 0xFF00E5FF) {
+        val clean = name.trim()
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            val entity = CollectionEntity(
+                id = "coll_${UUID.randomUUID().toString().take(8)}",
+                name = clean,
+                accentColorHex = accentColorHex,
+                createdAt = System.currentTimeMillis()
+            )
+            dao.upsertCollection(entity)
+            statusBus.post("Created collection \"$clean\"")
+        }
+    }
+
+    fun renameCollection(collectionId: String, newName: String) {
+        val clean = newName.trim()
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            dao.renameCollection(collectionId, clean)
+            statusBus.post("Renamed collection to \"$clean\"")
+        }
+    }
+
+    fun deleteCollection(collectionId: String) {
+        viewModelScope.launch {
+            val existing = collections.value.firstOrNull { it.id == collectionId }
+            dao.deleteCollectionAndLinks(collectionId)
+            val shelf = _activeShelf.value
+            if (shelf is LibraryShelf.CustomCollection && shelf.collectionId == collectionId) {
+                _activeShelf.value = LibraryShelf.AllConsoles
+            }
+            statusBus.post("Deleted collection \"${existing?.name ?: collectionId}\"")
+        }
+    }
+
+    fun toggleGameInCollection(gameId: String, collectionId: String, included: Boolean) {
+        viewModelScope.launch {
+            if (included) {
+                dao.upsertCollectionGameRef(CollectionGameCrossRef(collectionId = collectionId, gameId = gameId))
+            } else {
+                dao.removeGameFromCollection(collectionId = collectionId, gameId = gameId)
+            }
+        }
+    }
+
+    /** Picks a random visible game from the current console/shelf (or entire library if at root). */
+    fun pickRandomGame(excludeGameId: String? = null): GameEntity? {
+        val pool = if (_selectedConsoleSlug.value != null || _activeShelf.value != LibraryShelf.AllConsoles) {
+            activeConsoleGames.value
+        } else {
+            allGames.value.filterNot { it.isHidden }
+        }
+        if (pool.isEmpty()) return null
+        val filtered = if (pool.size > 1 && excludeGameId != null) {
+            pool.filterNot { it.id == excludeGameId }
+        } else {
+            pool
+        }
+        return filtered.randomOrNull()
+    }
+
+    fun saveWorkspaceAndScan(
+        workspaceRootPath: String,
+        useCustomRomsPath: Boolean,
+        customRomsPath: String,
+        useCustomMediaPath: Boolean,
+        customMediaPath: String,
+        useSecondaryRomsPath: Boolean? = null,
+        secondaryRomsPath: String? = null,
+        onWorkspaceChanged: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val current = preferences.settingsFlow.first()
+            preferences.saveWorkspaceSettings(
+                workspaceRootPath = workspaceRootPath,
+                useCustomRomsPath = useCustomRomsPath,
+                customRomsPath = customRomsPath,
+                useCustomMediaPath = useCustomMediaPath,
+                customMediaPath = customMediaPath,
+                useSecondaryRomsPath = useSecondaryRomsPath ?: current.useSecondaryRomsPath,
+                secondaryRomsPath = secondaryRomsPath ?: current.secondaryRomsPath
+            )
+            val updated = preferences.settingsFlow.first()
+            onWorkspaceChanged()
+            scanLibrary(
+                silent = false,
+                explicitPath = updated.effectiveRomsPath,
+                explicitMediaPath = updated.effectiveMediaPath
+            )
+        }
+    }
+
+    fun createFullWorkspace(
+        workspaceRootPath: String? = null,
+        useCustomRomsPath: Boolean? = null,
+        customRomsPath: String? = null,
+        useCustomMediaPath: Boolean? = null,
+        customMediaPath: String? = null,
+        onWorkspaceChanged: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val current = preferences.settingsFlow.first()
+            val targetRoot = workspaceRootPath?.trim()?.takeIf { it.isNotBlank() } ?: current.workspaceRootPath
+            val targetUseCustomRoms = useCustomRomsPath ?: current.useCustomRomsPath
+            val targetCustomRoms = customRomsPath?.trim()?.takeIf { it.isNotBlank() } ?: current.rootRomsPath
+            val targetUseCustomMedia = useCustomMediaPath ?: current.useCustomMediaPath
+            val targetCustomMedia = customMediaPath?.trim()?.takeIf { it.isNotBlank() } ?: current.customMediaPath
+
+            preferences.saveWorkspaceSettings(
+                workspaceRootPath = targetRoot,
+                useCustomRomsPath = targetUseCustomRoms,
+                customRomsPath = targetCustomRoms,
+                useCustomMediaPath = targetUseCustomMedia,
+                customMediaPath = targetCustomMedia,
+                useSecondaryRomsPath = current.useSecondaryRomsPath,
+                secondaryRomsPath = current.secondaryRomsPath
+            )
+            val saved = preferences.settingsFlow.first()
+            KoreWorkspaceManager.createFullWorkspace(
+                workspaceRootPath = saved.workspaceRootPath,
+                effectiveRomsPath = saved.effectiveRomsPath,
+                effectiveMediaPath = saved.effectiveMediaPath
+            ).onSuccess { report ->
+                onWorkspaceChanged()
+                val summary = if (report.foldersCreated > 0) {
+                    "KoreDS Root ready at ${report.rootPath} (${report.foldersCreated} ES-DE folders created)."
+                } else {
+                    "KoreDS Root verified at ${report.rootPath} (all ES-DE folders already exist)."
+                }
+                statusBus.post(summary)
+                scanLibrary(
+                    silent = true,
+                    explicitPath = saved.effectiveRomsPath,
+                    explicitMediaPath = saved.effectiveMediaPath
+                )
+            }.onFailure { err ->
+                statusBus.post("Could not create KoreDS root: ${err.localizedMessage}. Grant storage access first.")
+            }
+        }
+    }
+
+    fun createEsdeRomFolders(
+        explicitRomsPath: String? = null,
+        onWorkspaceChanged: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val current = preferences.settingsFlow.first()
+            val targetRoms = explicitRomsPath?.trim()?.takeIf { it.isNotBlank() } ?: current.effectiveRomsPath
+            KoreWorkspaceManager.createEsdeRomFolders(targetRoms)
+                .onSuccess { created ->
+                    onWorkspaceChanged()
+                    statusBus.post(
+                        if (created > 0) {
+                            "Created $created missing ES-DE ROM folders in $targetRoms"
+                        } else {
+                            "All ES-DE ROM folders are already ready in $targetRoms"
+                        }
+                    )
+                    scanLibrary(
+                        silent = true,
+                        explicitPath = targetRoms,
+                        explicitMediaPath = current.effectiveMediaPath
+                    )
+                }
+                .onFailure { err ->
+                    statusBus.post("Could not create ROM folders: ${err.localizedMessage}. Grant storage access first.")
+                }
+        }
+    }
+
+    fun createEsdeMediaFolders(
+        explicitMediaPath: String? = null,
+        onWorkspaceChanged: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val current = preferences.settingsFlow.first()
+            val targetMedia = explicitMediaPath?.trim()?.takeIf { it.isNotBlank() } ?: current.effectiveMediaPath
+            KoreWorkspaceManager.createEsdeMediaFolders(targetMedia)
+                .onSuccess { created ->
+                    onWorkspaceChanged()
+                    statusBus.post(
+                        if (created > 0) {
+                            "Created $created ES-DE media folders in $targetMedia"
+                        } else {
+                            "All ES-DE media folders are already ready in $targetMedia"
+                        }
+                    )
+                }
+                .onFailure { err ->
+                    statusBus.post("Could not create media folders: ${err.localizedMessage}. Grant storage access first.")
+                }
+        }
+    }
+
+    fun createConsoleFoldersInRoot(
+        explicitPath: String? = null,
+        onWorkspaceChanged: () -> Unit = {}
+    ) {
+        createFullWorkspace(
+            workspaceRootPath = explicitPath,
+            onWorkspaceChanged = onWorkspaceChanged
+        )
+    }
+
+    fun scanLibrary(
+        silent: Boolean = false,
+        explicitPath: String? = null,
+        explicitMediaPath: String? = null
+    ) {
+        if (_isScanning.value) return
+        viewModelScope.launch {
+            _isScanning.value = true
+            _pendingChangePrompt.value = null
+            val current = preferences.settingsFlow.first()
+            val primaryPath = explicitPath ?: current.effectiveRomsPath
+            val romRoots = buildList {
+                add(primaryPath)
+                if (current.useSecondaryRomsPath &&
+                    current.secondaryRomsPath.isNotBlank() &&
+                    !current.secondaryRomsPath.equals(primaryPath, ignoreCase = true)
+                ) {
+                    add(current.secondaryRomsPath)
+                }
+            }
+            val mediaPath = explicitMediaPath ?: current.effectiveMediaPath
+            val report = scanner.scanRootDirectories(romRoots, mediaRootPath = mediaPath)
+            val pluginGames = container.gameSourceRegistry.discoverAll(primaryPath)
+            if (pluginGames.isNotEmpty()) {
+                dao.upsertGames(pluginGames)
+            }
+            val newFingerprint = scanner.computeRomsFingerprint(romRoots)
+            if (newFingerprint.isNotBlank()) {
+                preferences.setLastRomFingerprint(newFingerprint)
+            }
+            _installedApps.value = scanner.queryLaunchableInstalledApps()
+            _isScanning.value = false
+            if (!silent) {
+                val scannedRootCount = (romRoots.size - report.skippedUnmountedRoots.size).coerceAtLeast(1)
+                val rootSuffix = if (scannedRootCount > 1) " across $scannedRootCount ROM roots" else ""
+                val unmountedNote = if (report.skippedUnmountedRoots.isNotEmpty()) {
+                    " (preserved metadata for unmounted SD)"
+                } else {
+                    ""
+                }
+                statusBus.post(
+                    if (!report.rootExists) {
+                        "Directory $primaryPath not found yet. Tap 'Create KoreDS Root' to initialize ES-DE folders."
+                    } else {
+                        "Indexed ${report.totalGamesIndexed + pluginGames.size} games across ${report.consolesMatched} consoles$rootSuffix$unmountedNote."
+                    }
+                )
+            }
+        }
+    }
+
+    fun toggleInstalledAndroidGame(app: InstalledAppInfo, include: Boolean) {
+        viewModelScope.launch {
+            scanner.setAndroidGameIncluded(app, include)
+        }
+    }
+
+    fun setCustomConsoleCover(slug: String, coverUri: String?) {
+        viewModelScope.launch {
+            val currentSettings = preferences.settingsFlow.first()
+            val persistedPath = KoreWorkspaceManager.persistConsoleCover(
+                context = container.appContext,
+                sourceUriString = coverUri,
+                workspaceRootPath = currentSettings.workspaceRootPath,
+                consoleSlug = slug
+            )
+            val existing = dao.getConsoleOverride(slug)
+            dao.upsertConsoleOverride(
+                (existing ?: ConsoleOverrideEntity(consoleSlug = slug)).copy(customCoverUri = persistedPath)
+            )
+            statusBus.post(
+                if (persistedPath != null) {
+                    "Saved custom cover for ${slug.uppercase()}"
+                } else {
+                    "Cleared custom cover for ${slug.uppercase()}"
+                }
+            )
+        }
+    }
+
+    fun assignEmulatorForConsole(slug: String, presetId: String?, customPackage: String?) {
+        val assignment = EmulatorAssignment(
+            presetId = presetId,
+            customPackage = customPackage
+        )
+        assignConsoleEmulator(slug, assignment)
+    }
+
+    fun assignConsoleEmulator(slug: String, assignment: EmulatorAssignment) {
+        viewModelScope.launch {
+            if (assignment.isAuto) {
+                resetConsoleEmulatorToAuto(slug)
+                return@launch
+            }
+            val existing = dao.getConsoleOverride(slug)
+            dao.upsertConsoleOverride(
+                (existing ?: ConsoleOverrideEntity(consoleSlug = slug)).copy(
+                    preferredPresetId = assignment.presetId,
+                    customEmulatorPackage = assignment.customPackage,
+                    preferredRetroArchCore = assignment.retroArchCoreName,
+                    preferredRetroArchPackage = assignment.retroArchPackage
+                )
+            )
+            val consoleName = ConsoleCatalog.getBySlug(slug)?.shortBadge ?: slug.uppercase()
+            statusBus.post("Locked manual emulator override for $consoleName")
+        }
+    }
+
+    fun resetConsoleEmulatorToAuto(slug: String) {
+        viewModelScope.launch {
+            val existing = dao.getConsoleOverride(slug)
+            if (existing != null) {
+                dao.upsertConsoleOverride(
+                    existing.copy(
+                        preferredPresetId = null,
+                        customEmulatorPackage = null,
+                        preferredRetroArchCore = null,
+                        preferredRetroArchPackage = null
+                    )
+                )
+            }
+            val consoleName = ConsoleCatalog.getBySlug(slug)?.shortBadge ?: slug.uppercase()
+            statusBus.post("Reset $consoleName to Smart Auto-Match")
+        }
+    }
+
+    fun setConsoleSecondScreenPolicy(slug: String, policy: SecondScreenLaunchPolicy) {
+        viewModelScope.launch {
+            val existing = dao.getConsoleOverride(slug)
+            dao.upsertConsoleOverride(
+                (existing ?: ConsoleOverrideEntity(consoleSlug = slug)).copy(
+                    secondScreenMode = policy.storageKey
+                )
+            )
+            val consoleName = ConsoleCatalog.getBySlug(slug)?.shortBadge ?: slug.uppercase()
+            statusBus.post("$consoleName 2nd-screen policy: ${policy.label}")
+        }
+    }
+
+    fun cycleConsoleSecondScreenPolicy(slug: String) {
+        val current = SecondScreenLaunchPolicy.fromStorageKey(consoleOverrides.value[slug]?.secondScreenMode)
+        val entries = SecondScreenLaunchPolicy.entries
+        val next = entries[(entries.indexOf(current) + 1) % entries.size]
+        setConsoleSecondScreenPolicy(slug, next)
+    }
+
+    fun openEmulatorPickerForGame(game: GameEntity, isMissingAlert: Boolean = false) {
+        viewModelScope.launch {
+            if (_emulatorInventory.value.scannedAtMs == 0L) {
+                _emulatorInventory.value = emulatorScanner.scanAll()
+            }
+            if (_installedApps.value.isEmpty()) {
+                _installedApps.value = _emulatorInventory.value.allInstalledApps.ifEmpty {
+                    scanner.queryLaunchableInstalledApps()
+                }
+            }
+            _missingEmulatorPrompt.value = MissingEmulatorPrompt(
+                game = game,
+                recommendedPresets = ConsoleCatalog.presetsForConsole(game.consoleSlug),
+                installedApps = _installedApps.value,
+                isMissingAlert = isMissingAlert
+            )
+        }
+    }
+
+    fun dismissMissingEmulatorPrompt() {
+        _missingEmulatorPrompt.value = null
+    }
+
+    fun assignGameEmulator(
+        game: GameEntity,
+        assignment: EmulatorAssignment,
+        launchImmediately: Boolean,
+        currentSettings: UserSettings,
+        onQuickStatusChanged: () -> Unit,
+        onPrepareSecondaryDisplay: (
+            consoleSlug: String,
+            allowPersistentOverlay: Boolean,
+            forceReleaseSecondScreen: Boolean?
+        ) -> Unit
+    ) {
+        viewModelScope.launch {
+            val isManual = !assignment.isAuto
+            dao.updateGameEmulatorAssignment(
+                gameId = game.id,
+                packageName = assignment.customPackage,
+                presetId = assignment.presetId,
+                coreName = assignment.retroArchCoreName,
+                retroArchPackage = assignment.retroArchPackage
+            )
+            val updatedGame = game.copy(
+                emulatorOverridePackage = assignment.customPackage,
+                emulatorOverridePresetId = assignment.presetId,
+                emulatorOverrideCoreName = assignment.retroArchCoreName,
+                emulatorOverrideRetroArchPackage = assignment.retroArchPackage
+            )
+            if (_highlightedGame.value?.id == game.id) {
+                _highlightedGame.value = updatedGame
+            }
+            _missingEmulatorPrompt.value = null
+            if (launchImmediately) {
+                launchGame(
+                    game = updatedGame,
+                    currentSettings = currentSettings,
+                    onQuickStatusChanged = onQuickStatusChanged,
+                    onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
+                )
+            } else {
+                statusBus.post(
+                    if (isManual) "Saved custom emulator for ${game.displayTitle}"
+                    else "Reset ${game.displayTitle} to console default"
+                )
+            }
+        }
+    }
+
+    fun resetGameEmulatorToAuto(game: GameEntity) {
+        viewModelScope.launch {
+            dao.updateGameEmulatorAssignment(
+                gameId = game.id,
+                packageName = null,
+                presetId = null,
+                coreName = null,
+                retroArchPackage = null
+            )
+            if (_highlightedGame.value?.id == game.id) {
+                _highlightedGame.value = game.copy(
+                    emulatorOverridePackage = null,
+                    emulatorOverridePresetId = null,
+                    emulatorOverrideCoreName = null,
+                    emulatorOverrideRetroArchPackage = null
+                )
+            }
+            statusBus.post("Reset ${game.displayTitle} to console default")
+        }
+    }
+
+    fun resetAllEmulatorOverrides() {
+        viewModelScope.launch {
+            dao.resetAllConsoleEmulatorOverrides()
+            dao.clearAllGameEmulatorOverrides()
+            _highlightedGame.value?.let { hl ->
+                _highlightedGame.value = hl.copy(
+                    emulatorOverridePackage = null,
+                    emulatorOverridePresetId = null,
+                    emulatorOverrideCoreName = null,
+                    emulatorOverrideRetroArchPackage = null
+                )
+            }
+            statusBus.post("All console & per-game emulator overrides reset to Smart Auto-Match")
+        }
+    }
+
+    fun exportEmulatorConfigJson() {
+        viewModelScope.launch {
+            val currentSettings = preferences.settingsFlow.first()
+            val consoleRules = dao.getAllConsoleOverridesOnce()
+            val games = allGames.value
+            EmulatorConfigJsonCodec.exportToWorkspace(
+                workspaceRootPath = currentSettings.workspaceRootPath,
+                consoleOverrides = consoleRules,
+                gamesWithOverrides = games
+            ).onSuccess { file ->
+                val customConsoles = consoleRules.count {
+                    it.hasManualEmulatorOverride || !it.secondScreenMode.isNullOrBlank()
+                }
+                val customGames = games.count { !it.isAndroidApp && it.hasManualEmulatorOverride }
+                statusBus.post(
+                    "Exported $customConsoles console & $customGames game rule(s) to ${file.absolutePath}"
+                )
+            }.onFailure { err ->
+                statusBus.post("Could not export emulators.json: ${err.localizedMessage}")
+            }
+        }
+    }
+
+    fun importEmulatorConfigJson() {
+        viewModelScope.launch {
+            val currentSettings = preferences.settingsFlow.first()
+            EmulatorConfigJsonCodec.importFromWorkspace(currentSettings.workspaceRootPath)
+                .onSuccess { parsed ->
+                    var appliedConsoles = 0
+                    parsed.consoleRules.forEach { rule ->
+                        val existing = dao.getConsoleOverride(rule.consoleSlug)
+                        dao.upsertConsoleOverride(
+                            (existing ?: ConsoleOverrideEntity(consoleSlug = rule.consoleSlug)).copy(
+                                preferredPresetId = rule.preferredPresetId,
+                                customEmulatorPackage = rule.customEmulatorPackage,
+                                preferredRetroArchCore = rule.preferredRetroArchCore,
+                                preferredRetroArchPackage = rule.preferredRetroArchPackage,
+                                secondScreenMode = rule.secondScreenMode
+                            )
+                        )
+                        appliedConsoles++
+                    }
+
+                    var appliedGames = 0
+                    val gamesByKey = allGames.value
+                        .filter { !it.isAndroidApp }
+                        .associateBy { "${it.consoleSlug}::${it.fileName.lowercase()}" }
+                    parsed.gameRules.forEach { rule ->
+                        val matched = gamesByKey["${rule.consoleSlug}::${rule.fileName.lowercase()}"]
+                            ?: return@forEach
+                        dao.updateGameEmulatorAssignment(
+                            gameId = matched.id,
+                            packageName = rule.emulatorOverridePackage,
+                            presetId = rule.emulatorOverridePresetId,
+                            coreName = rule.emulatorOverrideCoreName,
+                            retroArchPackage = rule.emulatorOverrideRetroArchPackage
+                        )
+                        appliedGames++
+                    }
+                    statusBus.post(
+                        "Imported $appliedConsoles console & $appliedGames game rule(s) from emulators.json"
+                    )
+                }
+                .onFailure { err ->
+                    statusBus.post("Could not import emulators.json: ${err.localizedMessage}")
+                }
+        }
+    }
+
+    fun assignEmulatorForGameAndLaunch(
+        game: GameEntity,
+        packageName: String,
+        currentSettings: UserSettings,
+        onQuickStatusChanged: () -> Unit,
+        onPrepareSecondaryDisplay: (
+            consoleSlug: String,
+            allowPersistentOverlay: Boolean,
+            forceReleaseSecondScreen: Boolean?
+        ) -> Unit
+    ) {
+        assignGameEmulator(
+            game = game,
+            assignment = EmulatorAssignment(customPackage = packageName),
+            launchImmediately = true,
+            currentSettings = currentSettings,
+            onQuickStatusChanged = onQuickStatusChanged,
+            onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
+        )
+    }
+
+    fun launchGame(
+        game: GameEntity,
+        currentSettings: UserSettings,
+        onQuickStatusChanged: () -> Unit,
+        onPrepareSecondaryDisplay: (
+            consoleSlug: String,
+            allowPersistentOverlay: Boolean,
+            forceReleaseSecondScreen: Boolean?
+        ) -> Unit
+    ) {
+        viewModelScope.launch {
+            val consoleOv = consoleOverrides.value[game.consoleSlug]
+            val inventory = if (_emulatorInventory.value.scannedAtMs == 0L) {
+                emulatorScanner.scanAll().also { snap ->
+                    _emulatorInventory.value = snap
+                    if (snap.allInstalledApps.isNotEmpty()) {
+                        _installedApps.value = snap.allInstalledApps
+                    }
+                }
+            } else {
+                _emulatorInventory.value
+            }
+            val outcome = launcher.launchGame(
+                game = game,
+                consoleOverride = consoleOv,
+                inventory = inventory,
+                onBeforeStartExternalApp = { _, releasesSecondScreen ->
+                    if (currentSettings.autoGamingDnd && permissionsManager.hasDndPolicyAccess()) {
+                        permissionsManager.engageGamingDnd()
+                        onQuickStatusChanged()
+                    }
+                    onPrepareSecondaryDisplay(
+                        game.consoleSlug,
+                        currentSettings.persistentSecondaryOverlay,
+                        releasesSecondScreen
+                    )
+                }
+            )
+            when (outcome) {
+                is LaunchOutcome.Launched -> {
+                    val now = System.currentTimeMillis()
+                    dao.recordGameLaunch(game.id, now)
+                    activeGameSession = ActiveGameSession(
+                        gameId = game.id,
+                        consoleSlug = game.consoleSlug,
+                        targetPackage = outcome.targetPackage,
+                        startedAtMs = now
+                    )
+                    _highlightedGame.value = game.copy(
+                        lastPlayedAt = now,
+                        launchCount = game.launchCount + 1
+                    )
+                    if (outcome.usedFallback && !outcome.notice.isNullOrBlank()) {
+                        statusBus.post(outcome.notice)
+                    }
+                }
+                is LaunchOutcome.MissingEmulator -> {
+                    _missingEmulatorPrompt.value = MissingEmulatorPrompt(
+                        game = outcome.game,
+                        recommendedPresets = outcome.recommendedPresets,
+                        installedApps = outcome.installedApps,
+                        isMissingAlert = true
+                    )
+                }
+                is LaunchOutcome.Error -> {
+                    statusBus.post(outcome.message)
+                }
+            }
+        }
+    }
+
+    fun scrapeSingleGame(game: GameEntity) {
+        backgroundJobsScope.launch {
+            val mediaRoot = preferences.settingsFlow.first().effectiveMediaPath
+            statusBus.post("Scraping Libretro cover for ${game.displayTitle}…")
+            val hit = scraper.scrapeSingleGame(game, mediaRootPath = mediaRoot, overwriteLocal = true)
+            val refreshed = dao.getGameById(game.id)
+            if (_highlightedGame.value?.id == game.id && refreshed != null) {
+                _highlightedGame.value = refreshed
+            }
+            statusBus.post(
+                if (hit) {
+                    "Saved ES-DE artwork for ${game.displayTitle}"
+                } else {
+                    "No matching No-Intro cover found on Libretro for ${game.displayTitle}"
+                }
+            )
+        }
+    }
+
+    fun scrapeAllGames(onlyMissing: Boolean, consoleSlugFilter: String? = null) {
+        if (activeScrapeJob?.isActive == true) return
+        activeScrapeJob = backgroundJobsScope.launch {
+            val mediaRoot = preferences.settingsFlow.first().effectiveMediaPath
+            val pool = if (consoleSlugFilter != null) {
+                allGames.value.filter { it.consoleSlug == consoleSlugFilter && !it.isHidden }
+            } else {
+                allGames.value.filterNot { it.isHidden }
+            }
+            scraper.scrapeGames(pool, onlyMissing = onlyMissing, mediaRootPath = mediaRoot)
+            val finalState = scraper.progress.value
+            statusBus.post(
+                if (finalState.wasCancelled) {
+                    "Artwork scrape cancelled (${finalState.hits} cover(s) saved)."
+                } else {
+                    "Libretro scrape finished (${finalState.hits} covers saved to ES-DE media)."
+                }
+            )
+        }
+    }
+
+    fun cancelActiveScrape() {
+        activeScrapeJob?.cancel()
+        activeScrapeJob = null
+        statusBus.post("Cancelling artwork scrape…")
+    }
+
+    /**
+     * Cross-feature handoff invoked when a RomM cloud download finishes writing a ROM to disk.
+     */
+    suspend fun indexDownloadedRom(savedFile: File, completedRom: RommRomItem) {
+        val currentSettings = preferences.settingsFlow.first()
+        val mediaRoot = currentSettings.effectiveMediaPath
+        val id = "${completedRom.mappedLocalSlug}::${savedFile.absolutePath}"
+        val title = completedRom.name.ifBlank { TitleNormalizer.displayTitleFromFileName(savedFile.name) }
+
+        val savedCoverPath = completedRom.coverUrl?.let { remoteCover ->
+            KoreWorkspaceManager.downloadArtworkToEsdeMedia(
+                httpClient = container.networkProvider.scraperClient,
+                imageUrl = remoteCover,
+                mediaRootPath = mediaRoot,
+                consoleSlug = completedRom.mappedLocalSlug,
+                romFileName = savedFile.name,
+                mediaSubfolder = "covers",
+                overwrite = false
+            ) ?: remoteCover
+        }
+
+        val newEntity = GameEntity(
+            id = id,
+            consoleSlug = completedRom.mappedLocalSlug,
+            title = title,
+            cleanSearchTitle = TitleNormalizer.normalizeForMatch(title),
+            filePath = savedFile.absolutePath,
+            fileName = savedFile.name,
+            fileSizeBytes = savedFile.length(),
+            boxartUrl = savedCoverPath,
+            isAndroidApp = false
+        )
+        dao.upsertGame(newEntity)
+        if (newEntity.boxartUrl == null) {
+            runCatching { scraper.scrapeSingleGame(newEntity, mediaRootPath = mediaRoot) }
+        }
+        val esdeName = ConsoleCatalog.esdeFolderNameFor(completedRom.mappedLocalSlug)
+        statusBus.post("Downloaded ${completedRom.name} into /$esdeName/")
+    }
+
+    private data class LibraryDataSlice(
+        val allGames: List<GameEntity>,
+        val consoleFolders: List<ConsoleFolderItem>,
+        val consoleOverrides: Map<String, ConsoleOverrideEntity>,
+        val activeConsoleGames: List<GameEntity>,
+        val libraryStats: LocalLibraryStats
+    )
+
+    private data class LibraryExtraDataSlice(
+        val hiddenEmptyConsoleCount: Int,
+        val globalSearchGames: List<GameEntity>,
+        val activeShelf: LibraryShelf,
+        val collections: List<CollectionEntity>,
+        val collectionGameRefs: List<CollectionGameCrossRef>
+    )
+
+    private data class LibrarySelectionSlice(
+        val selectedConsoleSlug: String?,
+        val highlightedConsoleSlug: String?,
+        val highlightedGame: GameEntity?,
+        val searchQuery: String,
+        val sortOrder: GameSortOrder
+    )
+
+    private data class LibraryToolsSlice(
+        val isScanning: Boolean,
+        val installedApps: List<InstalledAppInfo>,
+        val missingEmulatorPrompt: MissingEmulatorPrompt?,
+        val scrapeProgress: ScrapeProgress,
+        val pendingChangePrompt: PendingLibraryChangePrompt?
+    )
+}

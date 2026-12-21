@@ -1,0 +1,739 @@
+package com.example.feature.settings
+
+import androidx.compose.runtime.Immutable
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
+import com.example.core.di.AppContainer
+import com.example.core.storage.FullBackupCodec
+import com.example.core.storage.KoreWorkspaceManager
+import com.example.core.storage.PortableFullBackup
+import com.example.core.storage.StorageMaintenanceCleaner
+import com.example.core.storage.StorageMaintenanceSnapshot
+import com.example.core.storage.WorkspaceStatusSnapshot
+import com.example.data.local.CollectionEntity
+import com.example.data.local.CollectionGameCrossRef
+import com.example.data.local.ConsoleOverrideEntity
+import com.example.data.local.DisplayMode
+import com.example.data.local.FaceButtonLayout
+import com.example.data.local.GridDensity
+import com.example.data.local.RommAuthMode
+import com.example.data.local.UserSettings
+import com.example.data.remote.ApkUpdateDownloadState
+import com.example.data.remote.GitHubReleaseInfo
+import com.example.data.remote.UpdateCheckState
+import com.example.service.KoreNotificationHelper
+import com.example.system.AppRefreshRate
+import com.example.system.ControllerKeyCatalog
+import com.example.system.ControllerTesterState
+import com.example.system.HardwareTelemetryReader
+import com.example.system.HardwareTelemetrySnapshot
+import com.example.system.SystemPermissionState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.Locale
+
+@Immutable
+data class SettingsUiState(
+    val settings: UserSettings = defaultUserSettings(),
+    val permissionState: SystemPermissionState = SystemPermissionState(),
+    val hasAllFilesAccess: Boolean = false,
+    val workspaceStatus: WorkspaceStatusSnapshot = WorkspaceStatusSnapshot(),
+    val hardwareTelemetry: HardwareTelemetrySnapshot = HardwareTelemetrySnapshot(),
+    val controllerTesterState: ControllerTesterState = ControllerTesterState(),
+    val updateCheckState: UpdateCheckState = UpdateCheckState.Idle,
+    val showUpdateDialog: Boolean = false,
+    val apkDownloadState: ApkUpdateDownloadState = ApkUpdateDownloadState.Idle,
+    val storageMaintenance: StorageMaintenanceSnapshot = StorageMaintenanceSnapshot(),
+    val removableVolumes: List<String> = emptyList(),
+    val pendingFullBackupRestore: PortableFullBackup? = null
+)
+
+fun defaultUserSettings(): UserSettings = UserSettings(
+    rootRomsPath = "/storage/emulated/0/KoreDS/ROMs",
+    buttonLayout = FaceButtonLayout.NINTENDO,
+    focusHapticsEnabled = true,
+    rommBaseUrl = "",
+    rommAuthMode = RommAuthMode.OAUTH,
+    rommUsername = "",
+    rommAccessToken = "",
+    rommApiToken = "",
+    raUsername = "",
+    raApiKey = "",
+    workspaceRootPath = "/storage/emulated/0/KoreDS",
+    useCustomRomsPath = false,
+    useCustomMediaPath = false,
+    customMediaPath = "/storage/emulated/0/KoreDS/downloaded_media"
+)
+
+/**
+ * Owns persisted user settings, Permissions Hub state, live Settings Companion hardware telemetry,
+ * opt-in physical Controller Tester capture, one-tap Full Backup/Restore, storage cache cleaning,
+ * and in-app GitHub Pre-Release APK updates.
+ */
+class SettingsViewModel(
+    private val container: AppContainer
+) : ViewModel() {
+
+    private val appContext = container.appContext
+    private val dao = container.dao
+    private val preferences = container.preferences
+    private val permissionsManager = container.permissionsManager
+    private val githubUpdateClient = container.githubUpdateClient
+    private val statusBus = container.statusBus
+
+    private val backgroundJobsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    val settings: StateFlow<UserSettings> = preferences.settingsFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = defaultUserSettings()
+    )
+
+    private val _permissionState = MutableStateFlow(permissionsManager.readPermissionState())
+    val permissionState: StateFlow<SystemPermissionState> = _permissionState.asStateFlow()
+
+    private val _hasAllFilesAccess = MutableStateFlow(container.scanner.hasAllFilesAccess())
+    val hasAllFilesAccess: StateFlow<Boolean> = _hasAllFilesAccess.asStateFlow()
+
+    private val _workspaceStatus = MutableStateFlow(WorkspaceStatusSnapshot())
+    val workspaceStatus: StateFlow<WorkspaceStatusSnapshot> = _workspaceStatus.asStateFlow()
+
+    private val _hardwareTelemetry = MutableStateFlow(HardwareTelemetrySnapshot())
+    val hardwareTelemetry: StateFlow<HardwareTelemetrySnapshot> = _hardwareTelemetry.asStateFlow()
+
+    private val _controllerTesterState = MutableStateFlow(ControllerTesterState())
+    val controllerTesterState: StateFlow<ControllerTesterState> = _controllerTesterState.asStateFlow()
+
+    private val _updateCheckState = MutableStateFlow<UpdateCheckState>(UpdateCheckState.Idle)
+    val updateCheckState: StateFlow<UpdateCheckState> = _updateCheckState.asStateFlow()
+
+    private val _showUpdateDialog = MutableStateFlow(false)
+    val showUpdateDialog: StateFlow<Boolean> = _showUpdateDialog.asStateFlow()
+
+    private val _apkDownloadState = MutableStateFlow<ApkUpdateDownloadState>(ApkUpdateDownloadState.Idle)
+    val apkDownloadState: StateFlow<ApkUpdateDownloadState> = _apkDownloadState.asStateFlow()
+
+    private val _storageMaintenance = MutableStateFlow(StorageMaintenanceSnapshot())
+    val storageMaintenance: StateFlow<StorageMaintenanceSnapshot> = _storageMaintenance.asStateFlow()
+
+    private val _removableVolumes = MutableStateFlow<List<String>>(emptyList())
+    val removableVolumes: StateFlow<List<String>> = _removableVolumes.asStateFlow()
+
+    private val _pendingFullBackupRestore = MutableStateFlow<PortableFullBackup?>(null)
+    val pendingFullBackupRestore: StateFlow<PortableFullBackup?> = _pendingFullBackupRestore.asStateFlow()
+
+    private var apkDownloadJob: Job? = null
+
+    val uiState: StateFlow<SettingsUiState> = combine(
+        combine(settings, _permissionState, _hasAllFilesAccess, _workspaceStatus) { s, perms, allFiles, ws ->
+            SettingsCoreSlice(s, perms, allFiles, ws)
+        },
+        combine(_hardwareTelemetry, _controllerTesterState) { tel, pad ->
+            SettingsCompanionSlice(tel, pad)
+        },
+        combine(_updateCheckState, _showUpdateDialog, _apkDownloadState) { check, dialog, dl ->
+            SettingsUpdateSlice(check, dialog, dl)
+        },
+        combine(_storageMaintenance, _removableVolumes, _pendingFullBackupRestore) { maint, vols, pendingRestore ->
+            SettingsMaintenanceSlice(maint, vols, pendingRestore)
+        }
+    ) { core, companion, update, maint ->
+        SettingsUiState(
+            settings = core.settings,
+            permissionState = core.permissionState,
+            hasAllFilesAccess = core.hasAllFilesAccess,
+            workspaceStatus = core.workspaceStatus,
+            hardwareTelemetry = companion.telemetry,
+            controllerTesterState = companion.controllerTester,
+            updateCheckState = update.checkState,
+            showUpdateDialog = update.showDialog,
+            apkDownloadState = update.downloadState,
+            storageMaintenance = maint.snapshot,
+            removableVolumes = maint.removableVolumes,
+            pendingFullBackupRestore = maint.pendingRestore
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = SettingsUiState(
+            permissionState = _permissionState.value,
+            hasAllFilesAccess = _hasAllFilesAccess.value,
+            workspaceStatus = _workspaceStatus.value
+        )
+    )
+
+    init {
+        viewModelScope.launch {
+            val currentSettings = preferences.settingsFlow.first()
+            refreshPermissions()
+            refreshWorkspaceStatus(currentSettings)
+            refreshStorageMaintenance(currentSettings)
+            if (currentSettings.autoCheckUpdates && currentSettings.isGitHubUpdatesConfigured) {
+                checkForGitHubUpdates(
+                    manual = false,
+                    explicitRepo = currentSettings.githubRepo,
+                    explicitToken = currentSettings.githubToken,
+                    explicitIncludePre = currentSettings.includePreReleases
+                )
+            }
+        }
+    }
+
+    fun refreshPermissions() {
+        val state = permissionsManager.readPermissionState()
+        _permissionState.value = state
+        _hasAllFilesAccess.value = state.hasAllFilesAccess
+        refreshWorkspaceStatus()
+    }
+
+    fun refreshWorkspaceStatus(explicitSettings: UserSettings? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val current = explicitSettings ?: preferences.settingsFlow.first()
+            _workspaceStatus.value = KoreWorkspaceManager.inspectStatus(
+                workspaceRootPath = current.workspaceRootPath,
+                effectiveRomsPath = current.effectiveRomsPath,
+                effectiveMediaPath = current.effectiveMediaPath
+            )
+            _removableVolumes.value = KoreWorkspaceManager.detectRemovableStorageRoots()
+        }
+    }
+
+    fun refreshStorageMaintenance(explicitSettings: UserSettings? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val current = explicitSettings ?: preferences.settingsFlow.first()
+            _storageMaintenance.value = StorageMaintenanceCleaner.inspect(
+                context = appContext,
+                workspaceRootPath = current.workspaceRootPath
+            )
+            _removableVolumes.value = KoreWorkspaceManager.detectRemovableStorageRoots()
+        }
+    }
+
+    fun clearImageCache() {
+        viewModelScope.launch {
+            val freedBytes = StorageMaintenanceCleaner.clearImageCache(appContext)
+            refreshStorageMaintenance()
+            val mb = freedBytes / (1024.0 * 1024.0)
+            statusBus.post("Cleared Coil image cache (${String.format(Locale.US, "%.1f", mb)} MB freed).")
+        }
+    }
+
+    fun clearUpdateApks() {
+        viewModelScope.launch {
+            val current = settings.value
+            val (count, freedBytes) = StorageMaintenanceCleaner.clearUpdateApks(
+                context = appContext,
+                workspaceRootPath = current.workspaceRootPath
+            )
+            refreshStorageMaintenance()
+            val mb = freedBytes / (1024.0 * 1024.0)
+            statusBus.post(
+                if (count > 0) {
+                    "Deleted $count old update APK(s) (${String.format(Locale.US, "%.1f", mb)} MB freed)."
+                } else {
+                    "No old update APKs found to clean."
+                }
+            )
+        }
+    }
+
+    fun exportFullBackup() {
+        viewModelScope.launch {
+            val current = preferences.settingsFlow.first()
+            val consoleOverrides = dao.getAllConsoleOverridesOnce()
+            val games = dao.getAllGamesOnce()
+            val collections = dao.getAllCollectionsOnce()
+            val refs = dao.getAllCollectionGameRefsOnce()
+            FullBackupCodec.exportToWorkspace(
+                workspaceRootPath = current.workspaceRootPath,
+                settings = current,
+                consoleOverrides = consoleOverrides,
+                games = games,
+                collections = collections,
+                collectionRefs = refs
+            ).onSuccess { file ->
+                statusBus.post(
+                    "Exported full backup (${games.count { it.isFavorite }} favs, ${collections.size} collections) to ${file.name}"
+                )
+            }.onFailure { err ->
+                statusBus.post("Could not export koreds_backup.json: ${err.localizedMessage}")
+            }
+        }
+    }
+
+    fun prepareFullBackupRestore() {
+        viewModelScope.launch {
+            val current = preferences.settingsFlow.first()
+            FullBackupCodec.importFromWorkspace(current.workspaceRootPath)
+                .onSuccess { parsed ->
+                    _pendingFullBackupRestore.value = parsed
+                }
+                .onFailure { err ->
+                    statusBus.post("Could not read koreds_backup.json: ${err.localizedMessage}")
+                }
+        }
+    }
+
+    fun cancelFullBackupRestore() {
+        _pendingFullBackupRestore.value = null
+    }
+
+    fun confirmFullBackupRestore(onRestored: () -> Unit = {}) {
+        val backup = _pendingFullBackupRestore.value ?: return
+        _pendingFullBackupRestore.value = null
+        viewModelScope.launch {
+            val s = backup.settings
+            preferences.applyRestoredNonSecretSettings(
+                displayMode = runCatching { DisplayMode.valueOf(s.displayMode) }.getOrDefault(DisplayMode.AUTO),
+                swapScreens = s.swapPrimaryAndSecondaryScreens,
+                appRefreshRate = runCatching { AppRefreshRate.valueOf(s.appRefreshRate) }.getOrDefault(AppRefreshRate.HZ_60),
+                gridDensity = runCatching { GridDensity.valueOf(s.gridDensity) }.getOrDefault(GridDensity.COZY),
+                buttonLayout = runCatching { FaceButtonLayout.valueOf(s.buttonLayout) }.getOrDefault(FaceButtonLayout.NINTENDO),
+                focusHaptics = s.focusHapticsEnabled,
+                persistentOverlay = s.persistentSecondaryOverlay,
+                autoGamingDnd = s.autoGamingDnd,
+                showCompanionTicker = s.showCompanionTicker,
+                hideEmptyConsoles = s.hideEmptyConsoles,
+                showHiddenGames = s.showHiddenGames,
+                companionOledDimSeconds = s.companionOledDimSeconds,
+                analogDeadzone = s.analogDeadzone,
+                smoothRepeatScroll = s.smoothRepeatScroll,
+                uiSoundsEnabled = s.uiSoundsEnabled,
+                workspaceRootPath = s.workspaceRootPath,
+                useCustomRomsPath = s.useCustomRomsPath,
+                customRomsPath = s.customRomsPath,
+                useCustomMediaPath = s.useCustomMediaPath,
+                customMediaPath = s.customMediaPath,
+                useSecondaryRomsPath = s.useSecondaryRomsPath,
+                secondaryRomsPath = s.secondaryRomsPath
+            )
+
+            backup.consoleOverrides.forEach { rule ->
+                val existing = dao.getConsoleOverride(rule.consoleSlug)
+                dao.upsertConsoleOverride(
+                    (existing ?: ConsoleOverrideEntity(consoleSlug = rule.consoleSlug)).copy(
+                        preferredPresetId = rule.preferredPresetId,
+                        customEmulatorPackage = rule.customEmulatorPackage,
+                        preferredRetroArchCore = rule.preferredRetroArchCore,
+                        preferredRetroArchPackage = rule.preferredRetroArchPackage,
+                        secondScreenMode = rule.secondScreenMode
+                    )
+                )
+            }
+
+            val existingGames = dao.getAllGamesOnce()
+            val byKey = existingGames.associateBy {
+                FullBackupCodec.gamePortableKey(it.consoleSlug, it.fileName)
+            }
+
+            var matchedGames = 0
+            val updatedGames = mutableListOf<com.example.data.local.GameEntity>()
+            backup.games.forEach { rec ->
+                val key = FullBackupCodec.gamePortableKey(rec.consoleSlug, rec.fileName)
+                val target = byKey[key] ?: return@forEach
+                matchedGames++
+                updatedGames.add(
+                    target.copy(
+                        customTitle = rec.customTitle?.takeIf { it.isNotBlank() },
+                        isFavorite = rec.isFavorite,
+                        isHidden = rec.isHidden,
+                        totalPlayTimeMs = maxOf(target.totalPlayTimeMs, rec.totalPlayTimeMs),
+                        launchCount = maxOf(target.launchCount, rec.launchCount),
+                        lastPlayedAt = listOfNotNull(target.lastPlayedAt, rec.lastPlayedAt).maxOrNull(),
+                        secondScreenMode = rec.secondScreenMode,
+                        romMd5Hash = rec.romMd5Hash ?: target.romMd5Hash,
+                        raGameId = rec.raGameId ?: target.raGameId,
+                        emulatorOverridePackage = rec.emulatorOverridePackage,
+                        emulatorOverridePresetId = rec.emulatorOverridePresetId,
+                        emulatorOverrideCoreName = rec.emulatorOverrideCoreName,
+                        emulatorOverrideRetroArchPackage = rec.emulatorOverrideRetroArchPackage
+                    )
+                )
+            }
+            if (updatedGames.isNotEmpty()) {
+                updatedGames.chunked(500).forEach { dao.upsertGames(it) }
+            }
+
+            backup.collections.forEach { coll ->
+                dao.upsertCollection(
+                    CollectionEntity(
+                        id = coll.id,
+                        name = coll.name,
+                        accentColorHex = coll.accentColorHex,
+                        createdAt = coll.createdAt
+                    )
+                )
+                coll.gameKeys.forEach { key ->
+                    val target = byKey[key] ?: return@forEach
+                    dao.upsertCollectionGameRef(
+                        CollectionGameCrossRef(collectionId = coll.id, gameId = target.id)
+                    )
+                }
+            }
+
+            refreshWorkspaceStatus()
+            onRestored()
+            statusBus.post(
+                "Restored backup: ${backup.consoleOverrides.size} console rule(s), $matchedGames game(s), ${backup.collections.size} collection(s)."
+            )
+        }
+    }
+
+    fun restoreGamingDndOnResume(): Boolean = permissionsManager.restoreGamingDnd()
+
+    fun refreshHardwareTelemetry() {
+        val current = settings.value
+        viewModelScope.launch(Dispatchers.IO) {
+            _hardwareTelemetry.value = HardwareTelemetryReader.readSnapshot(
+                appContext,
+                current.effectiveRomsPath
+            )
+            _workspaceStatus.value = KoreWorkspaceManager.inspectStatus(
+                workspaceRootPath = current.workspaceRootPath,
+                effectiveRomsPath = current.effectiveRomsPath,
+                effectiveMediaPath = current.effectiveMediaPath
+            )
+        }
+    }
+
+    fun setControllerTestCapturing(enabled: Boolean) {
+        val current = _controllerTesterState.value
+        _controllerTesterState.value = current.copy(
+            isCapturing = enabled,
+            pressedKeyCodes = emptySet()
+        )
+    }
+
+    fun onControllerTestKeyEvent(keyCode: Int, isDown: Boolean) {
+        val current = _controllerTesterState.value
+        if (!current.isCapturing) return
+        val layout = settings.value.buttonLayout
+        val nextPressed = if (isDown) {
+            current.pressedKeyCodes + keyCode
+        } else {
+            current.pressedKeyCodes - keyCode
+        }
+        val label = if (isDown) {
+            ControllerKeyCatalog.labelForKey(keyCode, layout)
+        } else {
+            current.lastButtonLabel
+        }
+        _controllerTesterState.value = current.copy(
+            pressedKeyCodes = nextPressed,
+            lastButtonLabel = label,
+            totalPressCount = if (isDown) current.totalPressCount + 1 else current.totalPressCount
+        )
+    }
+
+    fun setDisplayMode(mode: DisplayMode) {
+        viewModelScope.launch { preferences.setDisplayMode(mode) }
+    }
+
+    fun setSwapPrimaryAndSecondaryScreens(enabled: Boolean) {
+        viewModelScope.launch { preferences.setSwapPrimaryAndSecondaryScreens(enabled) }
+    }
+
+    fun setAppRefreshRate(rate: AppRefreshRate) {
+        viewModelScope.launch { preferences.setAppRefreshRate(rate) }
+    }
+
+    fun toggleSplitSimulator(hardwareSecondaryConnected: Boolean) {
+        val nextMode = if (settings.value.isDualScreenModeActive(hardwareSecondaryConnected)) {
+            DisplayMode.SINGLE_SCREEN
+        } else {
+            DisplayMode.DUAL_SCREEN
+        }
+        setDisplayMode(nextMode)
+    }
+
+    fun setButtonLayout(layout: FaceButtonLayout) {
+        viewModelScope.launch { preferences.setButtonLayout(layout) }
+    }
+
+    fun setFocusHaptics(enabled: Boolean) {
+        viewModelScope.launch { preferences.setFocusHaptics(enabled) }
+    }
+
+    fun setGridDensity(density: GridDensity) {
+        viewModelScope.launch { preferences.setGridDensity(density) }
+    }
+
+    fun setPersistentSecondaryOverlay(enabled: Boolean) {
+        viewModelScope.launch { preferences.setPersistentSecondaryOverlay(enabled) }
+    }
+
+    fun setAutoGamingDnd(enabled: Boolean) {
+        viewModelScope.launch { preferences.setAutoGamingDnd(enabled) }
+    }
+
+    fun setShowCompanionTicker(enabled: Boolean) {
+        viewModelScope.launch { preferences.setShowCompanionTicker(enabled) }
+    }
+
+    fun setHideEmptyConsoles(enabled: Boolean) {
+        viewModelScope.launch { preferences.setHideEmptyConsoles(enabled) }
+    }
+
+    fun setShowHiddenGames(enabled: Boolean) {
+        viewModelScope.launch { preferences.setShowHiddenGames(enabled) }
+    }
+
+    fun setCompanionOledDimSeconds(seconds: Int) {
+        viewModelScope.launch { preferences.setCompanionOledDimSeconds(seconds) }
+    }
+
+    fun setAnalogDeadzone(deadzone: Float) {
+        viewModelScope.launch { preferences.setAnalogDeadzone(deadzone) }
+    }
+
+    fun setSmoothRepeatScroll(enabled: Boolean) {
+        viewModelScope.launch { preferences.setSmoothRepeatScroll(enabled) }
+    }
+
+    fun setUiSoundsEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferences.setUiSoundsEnabled(enabled) }
+    }
+
+    fun isSafeGitHubUrl(url: String): Boolean = githubUpdateClient.isSafeGitHubUrl(url)
+
+    fun openUpdateDialog() {
+        _showUpdateDialog.value = true
+    }
+
+    fun closeUpdateDialog() {
+        _showUpdateDialog.value = false
+    }
+
+    fun dismissUpdateForTag(tag: String) {
+        _showUpdateDialog.value = false
+        cancelApkUpdateDownload()
+        viewModelScope.launch {
+            preferences.setDismissedUpdateTag(tag)
+        }
+    }
+
+    fun downloadApkUpdate(release: GitHubReleaseInfo) {
+        if (_apkDownloadState.value is ApkUpdateDownloadState.Downloading) return
+        val current = settings.value
+        val token = current.githubToken
+        val updatesDir = KoreWorkspaceManager.resolveUpdatesDirectory(
+            workspaceRootPath = current.workspaceRootPath,
+            fallbackCacheDir = appContext.cacheDir
+        )
+        val fileName = githubUpdateClient.sanitizeApkFileName(
+            release.apkAssetName ?: "KoreDS-${release.tagName}.apk"
+        )
+
+        apkDownloadJob?.cancel()
+        apkDownloadJob = backgroundJobsScope.launch {
+            _apkDownloadState.value = ApkUpdateDownloadState.Downloading(
+                tagName = release.tagName,
+                fileName = fileName,
+                downloadedBytes = 0L,
+                totalBytes = release.apkAssetSizeBytes
+            )
+            val result = githubUpdateClient.downloadReleaseApk(
+                release = release,
+                githubToken = token,
+                updatesCacheDir = updatesDir
+            ) { downloaded, total ->
+                _apkDownloadState.value = ApkUpdateDownloadState.Downloading(
+                    tagName = release.tagName,
+                    fileName = fileName,
+                    downloadedBytes = downloaded,
+                    totalBytes = total
+                )
+            }
+            result.onSuccess { apkFile ->
+                _apkDownloadState.value = ApkUpdateDownloadState.ReadyToInstall(
+                    tagName = release.tagName,
+                    fileName = apkFile.name,
+                    apkFilePath = apkFile.absolutePath
+                )
+                refreshStorageMaintenance()
+            }.onFailure { err ->
+                val message = err.localizedMessage ?: "Failed to download update APK."
+                _apkDownloadState.value = ApkUpdateDownloadState.Error(message)
+                statusBus.post(message)
+            }
+        }
+    }
+
+    fun cancelApkUpdateDownload() {
+        apkDownloadJob?.cancel()
+        apkDownloadJob = null
+        if (_apkDownloadState.value is ApkUpdateDownloadState.Downloading) {
+            _apkDownloadState.value = ApkUpdateDownloadState.Idle
+        }
+    }
+
+    fun resetApkDownloadState() {
+        apkDownloadJob?.cancel()
+        apkDownloadJob = null
+        _apkDownloadState.value = ApkUpdateDownloadState.Idle
+    }
+
+    fun setIncludePreReleases(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setIncludePreReleases(enabled)
+            val s = settings.value
+            if (s.isGitHubUpdatesConfigured) {
+                checkForGitHubUpdates(
+                    manual = false,
+                    explicitRepo = s.githubRepo,
+                    explicitToken = s.githubToken,
+                    explicitIncludePre = enabled
+                )
+            }
+        }
+    }
+
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        viewModelScope.launch { preferences.setAutoCheckUpdates(enabled) }
+    }
+
+    fun saveGitHubUpdateSettingsAndCheck(
+        rawRepo: String,
+        token: String,
+        includePreReleases: Boolean,
+        autoCheckUpdates: Boolean
+    ) {
+        viewModelScope.launch {
+            val normalizedRepo = githubUpdateClient.normalizeRepoSlug(rawRepo)
+            if (normalizedRepo.isNotBlank() && !githubUpdateClient.isValidRepoSlug(normalizedRepo)) {
+                val msg = "Enter a valid GitHub repository in owner/repo format."
+                _updateCheckState.value = UpdateCheckState.Error(msg)
+                statusBus.post(msg)
+                return@launch
+            }
+            preferences.saveGitHubUpdateSettings(
+                repo = normalizedRepo,
+                token = token,
+                includePreReleases = includePreReleases,
+                autoCheckUpdates = autoCheckUpdates
+            )
+            if (normalizedRepo.isBlank()) {
+                _updateCheckState.value = UpdateCheckState.Idle
+                statusBus.post("GitHub update repository cleared.")
+                return@launch
+            }
+            preferences.setDismissedUpdateTag("")
+            checkForGitHubUpdates(
+                manual = true,
+                explicitRepo = normalizedRepo,
+                explicitToken = token,
+                explicitIncludePre = includePreReleases
+            )
+        }
+    }
+
+    fun checkForGitHubUpdates(
+        manual: Boolean = true,
+        explicitRepo: String? = null,
+        explicitToken: String? = null,
+        explicitIncludePre: Boolean? = null
+    ) {
+        viewModelScope.launch {
+            val s = settings.value
+            val repo = (explicitRepo ?: s.githubRepo).trim()
+            val token = (explicitToken ?: s.githubToken).trim()
+            val includePre = explicitIncludePre ?: s.includePreReleases
+            if (repo.isBlank()) {
+                if (manual) {
+                    _updateCheckState.value = UpdateCheckState.Error("Enter your GitHub owner/repo first.")
+                }
+                return@launch
+            }
+
+            _updateCheckState.value = UpdateCheckState.Checking
+            githubUpdateClient.fetchLatestRelease(
+                rawRepoInput = repo,
+                githubToken = token,
+                includePreReleases = includePre
+            ).onSuccess { release ->
+                if (release == null) {
+                    val msg = if (includePre) {
+                        "No GitHub releases published yet."
+                    } else {
+                        "No stable releases found (enable Pre-Releases to see test builds)."
+                    }
+                    _updateCheckState.value = UpdateCheckState.UpToDate(BuildConfig.VERSION_NAME)
+                    if (manual) statusBus.post(msg)
+                    return@onSuccess
+                }
+
+                val newer = githubUpdateClient.isReleaseNewer(
+                    remoteTag = release.tagName,
+                    installedVersionName = BuildConfig.VERSION_NAME
+                )
+                if (newer) {
+                    _updateCheckState.value = UpdateCheckState.UpdateAvailable(release)
+                    KoreNotificationHelper.postUpdateAvailableNotification(
+                        context = appContext,
+                        versionTitle = release.name,
+                        tagName = release.tagName,
+                        isPreRelease = release.isPreRelease
+                    )
+                    if (manual) {
+                        _showUpdateDialog.value = true
+                    }
+                } else {
+                    _updateCheckState.value = UpdateCheckState.UpToDate(release.tagName)
+                    if (manual) {
+                        statusBus.post("KoreDS v${BuildConfig.VERSION_NAME} is up to date (${release.tagName}).")
+                    }
+                }
+            }.onFailure { err ->
+                val message = err.localizedMessage ?: "Failed to reach GitHub Releases."
+                _updateCheckState.value = UpdateCheckState.Error(message)
+                if (manual) statusBus.post(message)
+            }
+        }
+    }
+
+    fun clearSavedCredentials(onClearedSessions: () -> Unit) {
+        viewModelScope.launch {
+            preferences.clearAllCredentials()
+            onClearedSessions()
+            _updateCheckState.value = UpdateCheckState.Idle
+            resetApkDownloadState()
+            statusBus.post("Cleared saved RomM, RetroAchievements, and GitHub tokens.")
+        }
+    }
+
+    private data class SettingsCoreSlice(
+        val settings: UserSettings,
+        val permissionState: SystemPermissionState,
+        val hasAllFilesAccess: Boolean,
+        val workspaceStatus: WorkspaceStatusSnapshot
+    )
+
+    private data class SettingsCompanionSlice(
+        val telemetry: HardwareTelemetrySnapshot,
+        val controllerTester: ControllerTesterState
+    )
+
+    private data class SettingsUpdateSlice(
+        val checkState: UpdateCheckState,
+        val showDialog: Boolean,
+        val downloadState: ApkUpdateDownloadState
+    )
+
+    private data class SettingsMaintenanceSlice(
+        val snapshot: StorageMaintenanceSnapshot,
+        val removableVolumes: List<String>,
+        val pendingRestore: PortableFullBackup?
+    )
+}

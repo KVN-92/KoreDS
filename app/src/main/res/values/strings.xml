@@ -11,11 +11,8 @@
     <!-- Dual-Screen & Header -->
     <string name="dual_screen_hardware_active">2ND DISPLAY ACTIVE</string>
     <string name="dual_screen_sim_active">SPLIT PREVIEW</string>
-    <string name="dual_screen_single_mode">SINGLE SCREEN</string>
-    <string name="toggle_split_preview_cd">Toggle Dual-Screen Split Simulator</string>
-    <string name="bottom_screen_header">LOWER DECK • COMPANION</string>
-    <string name="bottom_screen_idle_title">Highlight a console or game</string>
-    <string name="bottom_screen_idle_body">Use D-pad or touch on the upper deck to inspect cover art, play stats, emulator bindings, and live RetroAchievements here.</string>
+    <string name="dual_screen_side_pane_active">SIDE PANE</string>
+    <string name="dual_screen_single_mode">ADAPTIVE</string>
 
     <!-- Local Library -->
     <string name="local_consoles_header">Console Systems</string>
@@ -23,15 +20,14 @@
     <string name="local_scrape_art">Scrape Art</string>
     <string name="local_add_android_games">Curate Android Games</string>
     <string name="local_empty_title">Ready to Index Your Handheld Library</string>
-    <string name="local_empty_body">Point KoreDS to your root ROMs directory containing short-slug console folders (nds, 3ds, gba, ps2, psp, gc, switch) or curate installed Android games.</string>
+    <string name="local_empty_body">Create a unified KoreDS root folder using ES-DE standards (ROMs, downloaded_media, console_covers, updates) so everything stays visible, portable, and easy to manage.</string>
     <string name="local_grant_storage">Grant All-Files Storage Access</string>
-    <string name="local_configure_folder">Configure ROMs Folder</string>
-    <string name="local_create_folder_structure">Generate Console Slugs</string>
+    <string name="local_configure_folder">Configure Storage</string>
+    <string name="local_create_folder_structure">Create KoreDS Root</string>
     <string name="game_launch_now">Launch Game</string>
     <string name="game_rescrape_art">Scrape Cover</string>
     <string name="game_change_emulator">Set Emulator</string>
     <string name="game_custom_console_cover">Custom Cover</string>
-    <string name="game_never_played">Never played</string>
     <string name="sort_by_title">A–Z</string>
     <string name="sort_by_recent">Recent</string>
     <string name="sort_by_most_played">Most Played</string>
@@ -56,22 +52,35 @@
     <string name="ra_softcore_points">Softcore Points</string>
     <string name="ra_recent_unlocks">Recent Unlocks</string>
     <string name="ra_recently_played">Game Completion Progress</string>
-    <string name="ra_hardcore_badge">HARDCORE</string>
-    <string name="ra_softcore_badge">SOFTCORE</string>
-    <string name="ra_locked_badge">LOCKED</string>
 
     <!-- Settings -->
-    <string name="settings_section_storage">Local Library &amp; Storage</string>
-    <string name="settings_root_path_label">Root ROMs Directory Path</string>
-    <string name="settings_save_and_scan">Save Path &amp; Scan</string>
-    <string name="settings_section_dual_screen">AYN Thor Dual-Screen &amp; Controls</string>
-    <string name="settings_split_sim_title">Dual-Screen Split Simulator</string>
-    <string name="settings_split_sim_desc">Preview top 6.0\" grid + bottom 3.92\" metadata deck on a single display</string>
+    <string name="settings_section_storage">KoreDS Root Workspace &amp; Storage</string>
+    <string name="settings_workspace_root_label">KoreDS Root Folder (Internal or SD Card)</string>
+    <string name="settings_workspace_desc">Stores ROMs, ES-DE downloaded_media, console_covers, and APK updates in one visible folder—delete it anytime to clean up everything.</string>
+    <string name="settings_esde_create_title">Create Missing ES-DE Folders</string>
+    <string name="settings_esde_create_all">Create All Folders</string>
+    <string name="settings_esde_create_roms">Create ROM Folders</string>
+    <string name="settings_esde_create_media">Create Media Folders</string>
+    <string name="settings_custom_roms_title">Use Custom ROMs Folder</string>
+    <string name="settings_custom_roms_desc">Point to an existing ROMs folder on internal storage or an SD card instead of KoreDS/ROMs</string>
+    <string name="settings_root_path_label">Custom ROMs Directory Path</string>
+    <string name="settings_custom_media_title">Use Custom Scraped Media Folder</string>
+    <string name="settings_custom_media_desc">Point to an existing ES-DE downloaded_media folder on internal storage or an SD card</string>
+    <string name="settings_media_path_label">Custom ES-DE Media Directory Path</string>
+    <string name="settings_browse_root">Browse Root</string>
+    <string name="settings_browse_roms">Browse ROMs</string>
+    <string name="settings_browse_media">Browse Media</string>
+    <string name="settings_save_and_scan">Save &amp; Scan Library</string>
+    <string name="settings_section_dual_screen">Display, Scaling &amp; Controls</string>
+    <string name="settings_grid_density_title">Grid Density &amp; Card Scaling</string>
+    <string name="settings_grid_density_desc">Adjust poster column count and spacing automatically across phones, handhelds, and tablets</string>
+    <string name="settings_density_compact">Compact</string>
+    <string name="settings_density_cozy">Cozy</string>
+    <string name="settings_density_spacious">Spacious</string>
     <string name="settings_button_layout_title">Controller Face Button Layout</string>
     <string name="settings_button_nintendo">Nintendo (A East Confirm • B South Back)</string>
     <string name="settings_button_xbox">Xbox (A South Confirm • B East Back)</string>
     <string name="settings_haptics_title">D-Pad Focus Haptic Ticks</string>
-    <string name="settings_haptics_desc">Subtle tactile pulse when navigating console and game cards</string>
     <string name="settings_section_scraper">Libretro Free Artwork Scraper</string>
     <string name="settings_scrape_missing">Scrape All Missing Boxarts &amp; Titles</string>
     <string name="settings_rescrape_all">Force Refresh All Artwork</string>
@@ -94,4 +103,126 @@
     <string name="legend_confirm">Confirm</string>
     <string name="legend_back">Back</string>
     <string name="legend_tabs">Switch Tabs</string>
+
+    <!-- GitHub Releases & In-App Updates -->
+    <string name="settings_section_updates">App Updates (GitHub Releases)</string>
+    <string name="settings_github_repo_label">GitHub Repository (owner/repo)</string>
+    <string name="settings_github_token_label">GitHub Token (Optional for Private Repos)</string>
+    <string name="settings_github_prerelease_title">Include Pre-Releases</string>
+    <string name="settings_github_prerelease_desc">Track automated main-branch test builds under GitHub Pre-Releases</string>
+    <string name="settings_github_autocheck_title">Auto-Check on Startup</string>
+    <string name="settings_github_autocheck_desc">Check GitHub Releases automatically whenever KoreDS launches</string>
+    <string name="settings_github_check_now">Save &amp; Check for Updates</string>
+    <string name="update_banner_title">New KoreDS Update Available</string>
+    <string name="update_view_button">View Update</string>
+    <string name="update_dialog_title">KoreDS Update Available</string>
+    <string name="update_download_apk">Download &amp; Install</string>
+    <string name="update_install_now">Install Update Now</string>
+    <string name="update_allow_unknown_sources">Allow App Installs</string>
+    <string name="update_cancel_download">Cancel Download</string>
+    <string name="update_open_github">Open on GitHub</string>
+    <string name="update_dismiss_version">Skip This Build</string>
+    <string name="update_prerelease_badge">PRE-RELEASE</string>
+    <string name="update_stable_badge">STABLE</string>
+
+    <!-- Default Home Launcher, Permissions Hub & Handheld Controls -->
+    <string name="notification_listener_label">KoreDS Companion Media &amp; Ticker</string>
+    <string name="settings_section_permissions_hub">Home Launcher &amp; Permissions Hub</string>
+    <string name="permissions_hub_subtitle">Grant optional Android permissions to unlock Home-button 2nd-screen recovery, playtime tracking, live media controls, and clamshell download resilience.</string>
+    <string name="permission_status_granted">GRANTED</string>
+    <string name="permission_status_active_home">ACTIVE HOME</string>
+    <string name="permission_status_allow">ALLOW</string>
+    <string name="permission_home_title">Default Home Launcher</string>
+    <string name="permission_home_desc">Pressing Home always returns to KoreDS on your current view and reclaims the AYN Thor 2nd screen</string>
+    <string name="permission_home_set_button">Set Default Home</string>
+    <string name="permission_home_switch_button">Switch Launcher</string>
+    <string name="permission_storage_title">All Files Access</string>
+    <string name="permission_storage_desc">Scan ROM folders on internal storage and MicroSD cards</string>
+    <string name="permission_install_title">Install Unknown Apps</string>
+    <string name="permission_install_desc">Download and install KoreDS GitHub APK updates directly inside the app</string>
+    <string name="permission_usage_title">Usage Access (Playtime Tracking)</string>
+    <string name="permission_usage_desc">Measure real hours and minutes played across emulators and Android games</string>
+    <string name="permission_notifications_title">Notifications</string>
+    <string name="permission_notifications_desc">Live progress alerts for RomM downloads, artwork scraping, and app updates</string>
+    <string name="permission_battery_title">Unrestricted Background Battery</string>
+    <string name="permission_battery_desc">Keep multi-GB RomM downloads and scraping alive when the clamshell lid closes</string>
+    <string name="permission_overlay_title">Display Over Other Apps</string>
+    <string name="permission_overlay_desc">Keep the bottom companion deck alive during single-screen games (GBA, PS2, PSP) while releasing for DS/3DS</string>
+    <string name="permission_dnd_title">Do Not Disturb (Auto Gaming Mode)</string>
+    <string name="permission_dnd_desc">Silence alerts automatically when launching a game and restore on Home return</string>
+    <string name="permission_brightness_title">Modify System Settings (Brightness)</string>
+    <string name="permission_brightness_desc">Adjust screen brightness directly from the bottom companion quick strip</string>
+    <string name="permission_bluetooth_title">Nearby Bluetooth Devices</string>
+    <string name="permission_bluetooth_desc">Display connected Bluetooth controller and audio device names and battery status</string>
+    <string name="permission_notif_listener_title">Notification Access (Media &amp; Ticker)</string>
+    <string name="permission_notif_listener_desc">Control music playback and show non-intrusive incoming alerts on the bottom screen</string>
+    <string name="permission_mic_title">Microphone (Voice Game Search)</string>
+    <string name="permission_mic_desc">Speak any game title to filter your library without using an on-screen keyboard</string>
+
+    <string name="toggle_persistent_overlay_title">Persistent 2nd-Screen Overlay (Non-DS Games)</string>
+    <string name="toggle_persistent_overlay_desc">Keep companion deck visible on lower display during single-screen emulators; always releases for NDS, 3DS &amp; Wii U</string>
+    <string name="toggle_auto_dnd_title">Auto Do Not Disturb on Game Launch</string>
+    <string name="toggle_auto_dnd_desc">Enable Alarms-only DND while gaming and automatically restore when returning to KoreDS</string>
+    <string name="toggle_companion_ticker_title">Bottom-Screen Media &amp; Notification Ticker</string>
+    <string name="toggle_companion_ticker_desc">Show active media playback controls and subtle message alerts on the companion deck</string>
+
+    <!-- All Apps Launcher Drawer & Companion Quick Strip -->
+    <string name="all_apps_button">All Apps</string>
+    <string name="all_apps_title">Installed Android Apps</string>
+    <string name="all_apps_search_hint">Search installed apps…</string>
+    <string name="all_apps_system_settings">Android Settings</string>
+    <string name="all_apps_empty">No matching installed apps found.</string>
+    <string name="voice_search_cd">Voice game search</string>
+    <string name="voice_search_listening">Listening for a game title…</string>
+    <string name="companion_brightness_unlock">Allow Brightness</string>
+    <string name="companion_bt_none">No BT Devices</string>
+    <string name="companion_bt_unlock">Enable BT Status</string>
+    <string name="companion_media_previous_cd">Previous track</string>
+    <string name="companion_media_play_pause_cd">Play or pause media</string>
+    <string name="companion_media_next_cd">Next track</string>
+    <string name="companion_ticker_dismiss_cd">Dismiss alert</string>
+    <string name="dual_screen_overlay_active">OVERLAY DECK</string>
+    <string name="dual_screen_swapped_hardware">SWAPPED DUAL</string>
+    <string name="dual_screen_swapped_split">SWAPPED SPLIT</string>
+
+    <!-- Display Mode, Screen Swap & Refresh Rate -->
+    <string name="settings_display_mode_title">Display Mode</string>
+    <string name="settings_display_mode_desc">Auto detects dual-screen hardware. Dual-screen settings stay hidden in Single-Screen mode.</string>
+    <string name="settings_display_mode_auto">Auto</string>
+    <string name="settings_display_mode_single">Single Screen</string>
+    <string name="settings_display_mode_dual">Dual Screen</string>
+    <string name="settings_swap_screens_title">Swap Primary &amp; Secondary Screens</string>
+    <string name="settings_swap_screens_desc">Move the full Library, Tabs, and Settings deck to the secondary screen and show the Companion deck on the primary screen (Settings only)</string>
+    <string name="settings_refresh_rate_title">App Refresh Rate</string>
+    <string name="settings_refresh_rate_desc">Choose target smoothness vs. battery life (30 Hz battery saver, 60 Hz default, 120 Hz high refresh)</string>
+    <string name="settings_refresh_30hz">30 Hz</string>
+    <string name="settings_refresh_60hz">60 Hz</string>
+    <string name="settings_refresh_120hz">120 Hz</string>
+    <string name="settings_refresh_supported_prefix">Panel modes: %1$s</string>
+
+    <!-- Context-Aware Zero-Redundancy Companion Views -->
+    <string name="companion_tab_local_console">LIBRARY COMMAND DECK</string>
+    <string name="companion_tab_local_game">GAME DECK</string>
+    <string name="companion_tab_cloud">ROMM METADATA &amp; QUEUE</string>
+    <string name="companion_tab_ra">TROPHY SHOWCASE</string>
+    <string name="companion_tab_settings">HARDWARE &amp; PAD TEST</string>
+    <string name="companion_continue_playing">CONTINUE PLAYING</string>
+    <string name="companion_cloud_synopsis">GAME SYNOPSIS</string>
+    <string name="companion_cloud_screenshots">SCREENSHOTS</string>
+    <string name="companion_cloud_no_synopsis">No synopsis provided by your RomM metadata provider yet.</string>
+    <string name="companion_ra_filter_all">All</string>
+    <string name="companion_ra_filter_unlocked">Unlocked</string>
+    <string name="companion_ra_filter_locked">Locked</string>
+    <string name="companion_ra_filter_hardcore">Hardcore</string>
+    <string name="companion_pad_test_start">Start Pad Test</string>
+    <string name="companion_pad_test_stop">Stop Pad Test</string>
+    <string name="companion_pad_test_idle">Tap Start Pad Test to capture gamepad inputs safely without navigating Settings.</string>
+    <string name="companion_pad_test_active">Capturing all gamepad inputs • Press any button or tap Stop Pad Test</string>
+    <string name="companion_storage_meter_title">ROM VOLUME STORAGE</string>
+    <string name="companion_search_tap_hint">Tap to search library…</string>
+    <string name="companion_tab_emulator_manager">EMULATOR &amp; CORE SPECS</string>
+    <string name="settings_section_emulators">Smart Emulator &amp; RetroArch Manager</string>
+    <string name="settings_emulators_desc">Auto-matches standalone emulators and downloaded RetroArch cores to each console and ROM format, with locked per-console and per-game overrides.</string>
+    <string name="settings_open_emulator_manager">Open Emulator Manager</string>
+    <string name="settings_emulator_autoscan_now">Auto-Scan Now</string>
 </resources>
