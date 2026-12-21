@@ -1,0 +1,97 @@
+<resources>
+    <string name="app_name">KoreDS</string>
+    <string name="app_subtitle">AYN THOR DUAL-SCREEN DECK</string>
+
+    <!-- Primary Tabs -->
+    <string name="tab_local_library">Local Library</string>
+    <string name="tab_cloud_library">Cloud Library</string>
+    <string name="tab_retro_achievements">Achievements</string>
+    <string name="tab_settings">Settings</string>
+
+    <!-- Dual-Screen & Header -->
+    <string name="dual_screen_hardware_active">2ND DISPLAY ACTIVE</string>
+    <string name="dual_screen_sim_active">SPLIT PREVIEW</string>
+    <string name="dual_screen_single_mode">SINGLE SCREEN</string>
+    <string name="toggle_split_preview_cd">Toggle Dual-Screen Split Simulator</string>
+    <string name="bottom_screen_header">LOWER DECK • COMPANION</string>
+    <string name="bottom_screen_idle_title">Highlight a console or game</string>
+    <string name="bottom_screen_idle_body">Use D-pad or touch on the upper deck to inspect cover art, play stats, emulator bindings, and live RetroAchievements here.</string>
+
+    <!-- Local Library -->
+    <string name="local_consoles_header">Console Systems</string>
+    <string name="local_scan_library">Scan Folders</string>
+    <string name="local_scrape_art">Scrape Art</string>
+    <string name="local_add_android_games">Curate Android Games</string>
+    <string name="local_empty_title">Ready to Index Your Handheld Library</string>
+    <string name="local_empty_body">Point KoreDS to your root ROMs directory containing short-slug console folders (nds, 3ds, gba, ps2, psp, gc, switch) or curate installed Android games.</string>
+    <string name="local_grant_storage">Grant All-Files Storage Access</string>
+    <string name="local_configure_folder">Configure ROMs Folder</string>
+    <string name="local_create_folder_structure">Generate Console Slugs</string>
+    <string name="game_launch_now">Launch Game</string>
+    <string name="game_rescrape_art">Scrape Cover</string>
+    <string name="game_change_emulator">Set Emulator</string>
+    <string name="game_custom_console_cover">Custom Cover</string>
+    <string name="game_never_played">Never played</string>
+    <string name="sort_by_title">A–Z</string>
+    <string name="sort_by_recent">Recent</string>
+    <string name="sort_by_most_played">Most Played</string>
+    <string name="search_games_hint">Filter consoles or titles…</string>
+
+    <!-- Cloud Library (RomM) -->
+    <string name="cloud_header">RomM Cloud Server</string>
+    <string name="cloud_not_connected_title">Connect Your Self-Hosted RomM Server</string>
+    <string name="cloud_not_connected_body">Sign in over HTTPS or local LAN / Tailscale HTTP using OAuth username &amp; password or a persistent rmm_ client API token.</string>
+    <string name="cloud_open_settings">Configure RomM Login</string>
+    <string name="cloud_refresh">Sync Catalog</string>
+    <string name="cloud_badge_downloaded">DOWNLOADED</string>
+    <string name="cloud_download_rom">Download to Console Folder</string>
+    <string name="cloud_queue_header">Active Download Queue</string>
+
+    <!-- RetroAchievements -->
+    <string name="ra_header">RetroAchievements</string>
+    <string name="ra_not_connected_title">Track Hardcore &amp; Softcore Mastery</string>
+    <string name="ra_not_connected_body">Link your RetroAchievements username and Web API Key in Settings to view profile awards, recent unlocks, and live dual-screen achievement previews.</string>
+    <string name="ra_configure_account">Connect RetroAchievements</string>
+    <string name="ra_hardcore_points">Hardcore Points</string>
+    <string name="ra_softcore_points">Softcore Points</string>
+    <string name="ra_recent_unlocks">Recent Unlocks</string>
+    <string name="ra_recently_played">Game Completion Progress</string>
+    <string name="ra_hardcore_badge">HARDCORE</string>
+    <string name="ra_softcore_badge">SOFTCORE</string>
+    <string name="ra_locked_badge">LOCKED</string>
+
+    <!-- Settings -->
+    <string name="settings_section_storage">Local Library &amp; Storage</string>
+    <string name="settings_root_path_label">Root ROMs Directory Path</string>
+    <string name="settings_save_and_scan">Save Path &amp; Scan</string>
+    <string name="settings_section_dual_screen">AYN Thor Dual-Screen &amp; Controls</string>
+    <string name="settings_split_sim_title">Dual-Screen Split Simulator</string>
+    <string name="settings_split_sim_desc">Preview top 6.0\" grid + bottom 3.92\" metadata deck on a single display</string>
+    <string name="settings_button_layout_title">Controller Face Button Layout</string>
+    <string name="settings_button_nintendo">Nintendo (A East Confirm • B South Back)</string>
+    <string name="settings_button_xbox">Xbox (A South Confirm • B East Back)</string>
+    <string name="settings_haptics_title">D-Pad Focus Haptic Ticks</string>
+    <string name="settings_haptics_desc">Subtle tactile pulse when navigating console and game cards</string>
+    <string name="settings_section_scraper">Libretro Free Artwork Scraper</string>
+    <string name="settings_scrape_missing">Scrape All Missing Boxarts &amp; Titles</string>
+    <string name="settings_rescrape_all">Force Refresh All Artwork</string>
+    <string name="settings_section_romm">RomM Cloud Server Account</string>
+    <string name="settings_romm_url">Server Base URL (HTTPS or HTTP / Tailscale)</string>
+    <string name="settings_romm_auth_oauth">Username &amp; Password</string>
+    <string name="settings_romm_auth_token">API Token (rmm_)</string>
+    <string name="settings_romm_username">RomM Username</string>
+    <string name="settings_romm_password">RomM Password</string>
+    <string name="settings_romm_token">Client API Token</string>
+    <string name="settings_romm_connect">Connect &amp; Verify RomM</string>
+    <string name="settings_section_ra">RetroAchievements Account</string>
+    <string name="settings_ra_username">RA Username</string>
+    <string name="settings_ra_api_key">RA Web API Key</string>
+    <string name="settings_ra_helper_link">Open RetroAchievements Settings Page</string>
+    <string name="settings_ra_connect">Save &amp; Sync RA Profile</string>
+    <string name="settings_clear_credentials">Clear Saved Credentials</string>
+
+    <!-- Controller Legend -->
+    <string name="legend_confirm">Confirm</string>
+    <string name="legend_back">Back</string>
+    <string name="legend_tabs">Switch Tabs</string>
+</resources>

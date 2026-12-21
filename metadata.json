@@ -1,0 +1,6 @@
+{
+  "name": "KoreDS",
+  "description": "Dual-screen gaming frontend for AYN Thor with local ROM library, Libretro artwork scraping, RomM cloud downloads, and RetroAchievements tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
