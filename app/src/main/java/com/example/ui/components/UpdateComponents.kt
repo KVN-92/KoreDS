@@ -27,7 +27,6 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -111,7 +110,8 @@ fun GitHubUpdateBanner(
                         },
                         style = MaterialTheme.typography.titleSmall,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     if (release.isPreRelease) {
                         Surface(
@@ -123,6 +123,8 @@ fun GitHubUpdateBanner(
                                 text = stringResource(R.string.update_prerelease_badge),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = HardcoreGold,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
@@ -137,7 +139,8 @@ fun GitHubUpdateBanner(
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -146,7 +149,7 @@ fun GitHubUpdateBanner(
                     onClick = onDismissForBuild,
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Skip")
+                    Text("Skip", maxLines = 1)
                 }
             }
 
@@ -157,12 +160,13 @@ fun GitHubUpdateBanner(
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 ),
                 modifier = Modifier
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("github_update_view_button")
             ) {
                 Text(
                     text = if (isReady) "Install" else stringResource(R.string.update_view_button),
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -241,7 +245,7 @@ fun GitHubUpdateDialog(
     val downloadingState = (apkDownloadState as? ApkUpdateDownloadState.Downloading)
         ?.takeIf { it.tagName == release.tagName }
 
-    AlertDialog(
+    KoreAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

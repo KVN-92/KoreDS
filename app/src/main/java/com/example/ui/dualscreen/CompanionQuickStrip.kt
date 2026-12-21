@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -246,13 +247,17 @@ fun CompanionQuickStrip(
                 shape = CircleShape,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 modifier = Modifier
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .focusProperties { canFocus = false }
                     .testTag("companion_all_apps_button")
             ) {
                 Icon(Icons.Default.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.all_apps_button), maxLines = 1)
+                Text(
+                    text = stringResource(R.string.all_apps_button),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             if (showVoiceButton) {
@@ -269,7 +274,7 @@ fun CompanionQuickStrip(
                         if (isListening) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
                     ),
                     modifier = Modifier
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .focusProperties { canFocus = false }
                         .testTag("companion_voice_search_button")
                 ) {
@@ -282,7 +287,8 @@ fun CompanionQuickStrip(
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = if (isListening) "Listening…" else "Voice",
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -310,7 +316,7 @@ fun CompanionQuickStrip(
                     if (btFirst != null) CloudEmerald.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outline
                 ),
                 modifier = Modifier
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .focusProperties { canFocus = false }
                     .testTag("companion_bluetooth_button")
             ) {
@@ -384,13 +390,15 @@ fun CompanionQuickStrip(
                         shape = CircleShape,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier
-                            .height(48.dp)
+                            .heightIn(min = 48.dp)
                             .focusProperties { canFocus = false }
                             .testTag("companion_brightness_unlock_button")
                     ) {
                         Text(
                             text = stringResource(R.string.companion_brightness_unlock),
-                            style = MaterialTheme.typography.labelSmall
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

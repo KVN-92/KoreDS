@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -121,12 +122,16 @@ fun RetroAchievementsScreen(
                     Button(
                         onClick = onNavigateToSettings,
                         modifier = Modifier
-                            .height(48.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("ra_configure_button")
                     ) {
                         Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.ra_configure_account))
+                        Text(
+                            text = stringResource(R.string.ra_configure_account),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -150,17 +155,21 @@ fun RetroAchievementsScreen(
             ) {
                 Text(
                     text = stringResource(R.string.ra_header),
-                    style = MaterialTheme.typography.headlineMedium
+                    style = MaterialTheme.typography.headlineMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
                 FilledTonalButton(
                     onClick = onRefresh,
                     modifier = Modifier
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("ra_refresh_button")
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Sync")
+                    Text("Sync", maxLines = 1)
                 }
             }
         }
@@ -305,7 +314,10 @@ private fun RaProfileHeroCard(profile: RaUserProfile) {
                     ) {
                         Text(
                             text = profile.username,
-                            style = MaterialTheme.typography.headlineMedium
+                            style = MaterialTheme.typography.headlineMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         profile.rank?.let { rank ->
                             Surface(
@@ -317,6 +329,8 @@ private fun RaProfileHeroCard(profile: RaUserProfile) {
                                     text = "RANK #$rank",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = HardcoreGold,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                                 )
                             }
@@ -373,18 +387,24 @@ private fun StatTile(
             Text(
                 text = label.uppercase(),
                 style = MaterialTheme.typography.labelSmall,
-                color = accentColor
+                color = accentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = value,
                 style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subValue,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -416,12 +436,14 @@ private fun RecentUnlockCard(unlock: RaRecentUnlock) {
                 Text(
                     text = if (unlock.isHardcore) "HARDCORE • ${unlock.points}P" else "SOFTCORE • ${unlock.points}P",
                     style = MaterialTheme.typography.labelSmall,
-                    color = accent
+                    color = accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = unlock.title,
                     style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
@@ -504,10 +526,11 @@ private fun PlayedGameCompletionCard(
                     Text(
                         text = item.title,
                         style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
                     if (compactDualRow) {
                         val pillColor = when {
                             item.numPossible > 0 && item.unlockedHardcore >= item.numPossible -> HardcoreGold
@@ -523,6 +546,8 @@ private fun PlayedGameCompletionCard(
                                 text = "$bestPct%",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = pillColor,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
@@ -530,7 +555,9 @@ private fun PlayedGameCompletionCard(
                         Text(
                             text = item.consoleName,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -540,7 +567,8 @@ private fun PlayedGameCompletionCard(
                         text = item.consoleName,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 } else {
                     // Hardcore Gold Bar (Single-Screen mode)
@@ -552,7 +580,9 @@ private fun PlayedGameCompletionCard(
                             text = "HC ${item.unlockedHardcore}/${item.numPossible}",
                             style = MaterialTheme.typography.labelSmall,
                             color = HardcoreGold,
-                            modifier = Modifier.width(74.dp)
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.widthIn(min = 78.dp)
                         )
                         LinearProgressIndicator(
                             progress = { hcFrac },
@@ -570,7 +600,9 @@ private fun PlayedGameCompletionCard(
                             text = "SC ${item.unlockedSoftcore}/${item.numPossible}",
                             style = MaterialTheme.typography.labelSmall,
                             color = SoftcoreSky,
-                            modifier = Modifier.width(74.dp)
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.widthIn(min = 78.dp)
                         )
                         LinearProgressIndicator(
                             progress = { scFrac },

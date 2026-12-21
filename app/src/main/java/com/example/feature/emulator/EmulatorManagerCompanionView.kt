@@ -262,7 +262,12 @@ fun EmulatorManagerCompanionView(
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("2nd Screen", fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(
+                    text = "2nd Screen",
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             OutlinedButton(
@@ -288,7 +293,8 @@ fun EmulatorManagerCompanionView(
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = if (override?.hasManualEmulatorOverride == true) "Reset Auto" else "Rescan",
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -305,7 +311,9 @@ private fun SpecLine(label: String, value: String) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
@@ -313,7 +321,8 @@ private fun SpecLine(label: String, value: String) {
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
         )
     }
 }

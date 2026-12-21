@@ -72,8 +72,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.ui.components.KoreDialog
 import com.example.data.launcher.DetectedRetroArchCore
 import com.example.data.launcher.EmulatorAssignment
 import com.example.data.launcher.EmulatorInventoryScanner
@@ -241,7 +241,7 @@ fun UnifiedEmulatorPickerDialog(
         HapticHelper.performFocusTick(context, hapticsEnabled)
     }
 
-    Dialog(
+    KoreDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {

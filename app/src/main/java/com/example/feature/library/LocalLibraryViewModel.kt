@@ -1412,6 +1412,16 @@ class LocalLibraryViewModel(
                     }
                 }
                 is LaunchOutcome.MissingEmulator -> {
+                    val resolvedPolicy = com.example.data.launcher.SmartEmulatorResolver.resolveForGame(
+                        game = game,
+                        consoleOverride = consoleOv,
+                        inventory = inventory
+                    )
+                    onPrepareSecondaryDisplay(
+                        game.consoleSlug,
+                        currentSettings.persistentSecondaryOverlay,
+                        resolvedPolicy.releasesSecondScreen
+                    )
                     _missingEmulatorPrompt.value = MissingEmulatorPrompt(
                         game = outcome.game,
                         recommendedPresets = outcome.recommendedPresets,

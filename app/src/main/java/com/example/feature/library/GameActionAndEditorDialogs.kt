@@ -40,8 +40,8 @@ import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import com.example.ui.components.KoreAlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -103,7 +103,7 @@ fun QuickGameActionSheetDialog(
     val system = ConsoleCatalog.getBySlug(game.consoleSlug)
     val accent = consoleAccentColor(system?.accentColorHex ?: 0xFF00E5FF)
 
-    AlertDialog(
+    KoreAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -320,7 +320,7 @@ fun PerGameMetadataEditorDialog(
         }
     }
 
-    AlertDialog(
+    KoreAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit Game Metadata") },
         text = {
@@ -634,7 +634,7 @@ fun CollectionsManagerDialog(
     var renameBuffer by remember { mutableStateOf("") }
     var pendingDeleteId by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
+    KoreAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(
@@ -830,7 +830,7 @@ fun SurpriseMeDialog(
     val accent = consoleAccentColor(system?.accentColorHex ?: 0xFF00E5FF)
     val cover = game.boxartUrl ?: game.titleScreenUrl
 
-    AlertDialog(
+    KoreAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(

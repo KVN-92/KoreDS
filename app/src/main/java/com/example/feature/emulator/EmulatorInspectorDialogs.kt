@@ -44,8 +44,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.ui.components.KoreDialog
 import com.example.data.launcher.EmulatorInventorySnapshot
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.KoreAmber
@@ -64,7 +64,7 @@ fun EmulatorInspectorDialog(
     onRescanNow: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(
+    KoreDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
@@ -367,7 +367,7 @@ fun SafeConfirmActionDialog(
         runCatching { cancelFocusRequester.requestFocus() }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    KoreDialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,

@@ -25,9 +25,7 @@ data class KoreAdaptiveLayout(
     val widthClass: KoreWidthClass,
     val isCompactHeight: Boolean,
     val gridDensity: GridDensity,
-    val useNavigationRail: Boolean,
-    val showSideDetailPane: Boolean,
-    val sideDetailPaneWidth: Dp,
+    val isPortraitThorSimulator: Boolean,
     val consoleMinCellWidth: Dp,
     val gameMinCellWidth: Dp,
     val consoleCardHeight: Dp,
@@ -55,20 +53,14 @@ fun computeAdaptiveLayout(
     }
 
     val isCompactHeight = maxHeight < 480.dp
-    val useNavigationRail = widthClass != KoreWidthClass.COMPACT
-    val showSideDetailPane = widthClass == KoreWidthClass.EXPANDED &&
-        !hardwareSecondaryConnected &&
-        !splitSimulatorActive
+    // Phone-width tall portrait (>= 1.35:1 and < 600dp wide) auto-activates the 1:1 AYN Thor Test Rig.
+    // Square multi-window splits, Landscape (all devices), and Portrait Tablets (>= 600dp) run full-width KoreDS.
+    val isPortraitThorSimulator = maxHeight >= (maxWidth * 1.35f) &&
+        maxWidth < 600.dp &&
+        !hardwareSecondaryConnected
 
-    val sideDetailPaneWidth = if (showSideDetailPane) {
-        (maxWidth * 0.34f).coerceIn(320.dp, 396.dp)
-    } else {
-        0.dp
-    }
-
-    val effectiveRailWidth = if (useNavigationRail) 80.dp else 0.dp
-    val primaryContentWidth = (maxWidth - effectiveRailWidth - sideDetailPaneWidth).coerceAtLeast(280.dp)
-    val fullTabContentWidth = (maxWidth - effectiveRailWidth).coerceAtLeast(300.dp)
+    val primaryContentWidth = maxWidth.coerceAtLeast(280.dp)
+    val fullTabContentWidth = maxWidth.coerceAtLeast(300.dp)
 
     val (consoleMinWidth, gameMinWidth, consoleHeight, spacing) = when (gridDensity) {
         GridDensity.COMPACT -> when (widthClass) {
@@ -108,9 +100,7 @@ fun computeAdaptiveLayout(
         widthClass = widthClass,
         isCompactHeight = isCompactHeight,
         gridDensity = gridDensity,
-        useNavigationRail = useNavigationRail,
-        showSideDetailPane = showSideDetailPane,
-        sideDetailPaneWidth = sideDetailPaneWidth,
+        isPortraitThorSimulator = isPortraitThorSimulator,
         consoleMinCellWidth = consoleMinWidth,
         gameMinCellWidth = gameMinWidth,
         consoleCardHeight = consoleHeight,
@@ -119,7 +109,7 @@ fun computeAdaptiveLayout(
         onboardingHeroHeight = onboardingHeroHeight,
         maxDialogListHeight = maxDialogListHeight,
         useCompactLocalToolbar = primaryContentWidth < 520.dp,
-        useTwoColumnSettings = fullTabContentWidth >= 820.dp,
+        useTwoColumnSettings = fullTabContentWidth >= 820.dp && !splitSimulatorActive,
         useTwoColumnRaGrid = fullTabContentWidth >= 700.dp,
         showCompactPromptBar = widthClass == KoreWidthClass.COMPACT || isCompactHeight
     )

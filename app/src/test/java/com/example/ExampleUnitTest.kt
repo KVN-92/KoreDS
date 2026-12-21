@@ -69,7 +69,7 @@ class ExampleUnitTest {
 
     @Test
     fun adaptiveLayout_scalesAcrossPhoneHandheldTabletAndAynThor() {
-        // Portrait phone
+        // Portrait phone -> auto-activates Portrait AYN Thor Simulator
         val phone = computeAdaptiveLayout(
             maxWidth = 390.dp,
             maxHeight = 844.dp,
@@ -78,11 +78,33 @@ class ExampleUnitTest {
             splitSimulatorActive = false
         )
         assertEquals(KoreWidthClass.COMPACT, phone.widthClass)
-        assertFalse(phone.useNavigationRail)
-        assertFalse(phone.showSideDetailPane)
+        assertTrue(phone.isPortraitThorSimulator)
+        assertEquals(390.dp, phone.windowWidth)
         assertTrue(phone.useCompactLocalToolbar)
 
-        // Landscape Android handheld (Odin / Retroid)
+        // Square split-screen Android multi-window (< 1.35:1 aspect) -> stays standard single-screen
+        val squareSplitWindow = computeAdaptiveLayout(
+            maxWidth = 420.dp,
+            maxHeight = 480.dp,
+            gridDensity = GridDensity.COZY,
+            hardwareSecondaryConnected = false,
+            splitSimulatorActive = false
+        )
+        assertFalse(squareSplitWindow.isPortraitThorSimulator)
+
+        // Portrait tablet (>= 600dp wide) -> full-width KoreDS, NOT Portrait Thor Simulator
+        val portraitTablet = computeAdaptiveLayout(
+            maxWidth = 768.dp,
+            maxHeight = 1024.dp,
+            gridDensity = GridDensity.COZY,
+            hardwareSecondaryConnected = false,
+            splitSimulatorActive = false
+        )
+        assertEquals(KoreWidthClass.MEDIUM, portraitTablet.widthClass)
+        assertFalse(portraitTablet.isPortraitThorSimulator)
+        assertEquals(768.dp, portraitTablet.windowWidth)
+
+        // Landscape Android handheld (Odin / Retroid) -> 100% full-width primary deck
         val handheld = computeAdaptiveLayout(
             maxWidth = 800.dp,
             maxHeight = 380.dp,
@@ -92,10 +114,10 @@ class ExampleUnitTest {
         )
         assertEquals(KoreWidthClass.MEDIUM, handheld.widthClass)
         assertTrue(handheld.isCompactHeight)
-        assertTrue(handheld.useNavigationRail)
-        assertFalse(handheld.showSideDetailPane)
+        assertFalse(handheld.isPortraitThorSimulator)
+        assertEquals(800.dp, handheld.windowWidth)
 
-        // Unfolded foldable / tablet (auto side-by-side detail pane)
+        // Unfolded foldable / tablet -> full 1024dp width with no automatic side pane
         val tablet = computeAdaptiveLayout(
             maxWidth = 1024.dp,
             maxHeight = 768.dp,
@@ -104,12 +126,12 @@ class ExampleUnitTest {
             splitSimulatorActive = false
         )
         assertEquals(KoreWidthClass.EXPANDED, tablet.widthClass)
-        assertTrue(tablet.useNavigationRail)
-        assertTrue(tablet.showSideDetailPane)
+        assertFalse(tablet.isPortraitThorSimulator)
+        assertEquals(1024.dp, tablet.windowWidth)
         assertTrue(tablet.useTwoColumnSettings)
         assertTrue(tablet.useTwoColumnRaGrid)
 
-        // AYN Thor with physical secondary display active (no duplicate side pane)
+        // AYN Thor with physical secondary display active
         val aynThorDual = computeAdaptiveLayout(
             maxWidth = 960.dp,
             maxHeight = 540.dp,
@@ -117,14 +139,170 @@ class ExampleUnitTest {
             hardwareSecondaryConnected = true,
             splitSimulatorActive = false
         )
-        assertTrue(aynThorDual.useNavigationRail)
-        assertFalse(aynThorDual.showSideDetailPane)
+        assertFalse(aynThorDual.isPortraitThorSimulator)
+        assertEquals(960.dp, aynThorDual.windowWidth)
 
         // Grid density progression
         val compact = computeAdaptiveLayout(800.dp, 420.dp, GridDensity.COMPACT, false, false)
         val spacious = computeAdaptiveLayout(800.dp, 420.dp, GridDensity.SPACIOUS, false, false)
         assertTrue(compact.consoleMinCellWidth < handheld.consoleMinCellWidth)
         assertTrue(handheld.consoleMinCellWidth < spacious.consoleMinCellWidth)
+    }
+
+    @Test
+    fun virtualThorGeometry_clampsAnalogStickAndResolvesThumbSlideDpad() {
+        val center = com.example.feature.thor.VirtualThorGeometry.computeStickVector(0f, 0f, 100f)
+        assertEquals(0f, center.first, 0.001f)
+        assertEquals(0f, center.second, 0.001f)
+
+        val clampedRight = com.example.feature.thor.VirtualThorGeometry.computeStickVector(250f, 0f, 100f)
+        assertEquals(1f, clampedRight.first, 0.001f)
+        assertEquals(0f, clampedRight.second, 0.001f)
+
+        val halfDown = com.example.feature.thor.VirtualThorGeometry.computeStickVector(0f, 50f, 100f)
+        assertEquals(0f, halfDown.first, 0.001f)
+        assertEquals(0.5f, halfDown.second, 0.001f)
+
+        assertEquals(
+            null,
+            com.example.feature.thor.VirtualThorGeometry.computeDpadDirection(4f, 3f, deadzoneRadiusPx = 12f)
+        )
+        assertEquals(
+            com.example.feature.shell.NavDirection.RIGHT,
+            com.example.feature.thor.VirtualThorGeometry.computeDpadDirection(40f, 10f, deadzoneRadiusPx = 12f)
+        )
+        assertEquals(
+            com.example.feature.shell.NavDirection.LEFT,
+            com.example.feature.thor.VirtualThorGeometry.computeDpadDirection(-42f, -6f, deadzoneRadiusPx = 12f)
+        )
+        assertEquals(
+            com.example.feature.shell.NavDirection.UP,
+            com.example.feature.thor.VirtualThorGeometry.computeDpadDirection(8f, -38f, deadzoneRadiusPx = 12f)
+        )
+        assertEquals(
+            com.example.feature.shell.NavDirection.DOWN,
+            com.example.feature.thor.VirtualThorGeometry.computeDpadDirection(-5f, 44f, deadzoneRadiusPx = 12f)
+        )
+    }
+
+    @Test
+    fun virtualThorGeometry_enforcesExact16By9TopAndFullWidth31By27CompanionAtStockTextScale() {
+        val geom = com.example.feature.thor.VirtualThorGeometry
+        assertTrue(geom.isPortraitThorRigEligible(390.dp, 844.dp, physicalHardwareSecondaryConnected = false))
+        assertFalse(geom.isPortraitThorRigEligible(420.dp, 480.dp, physicalHardwareSecondaryConnected = false))
+        assertFalse(geom.isPortraitThorRigEligible(768.dp, 1024.dp, physicalHardwareSecondaryConnected = false))
+        assertFalse(geom.isPortraitThorRigEligible(390.dp, 844.dp, physicalHardwareSecondaryConnected = true))
+
+        // Standard 20:9 phone -> both screens span 100% width with exact 16:9 and 31:27 ratios
+        val tallPhone = geom.computePortraitRigMetrics(
+            availableWidth = 390.dp,
+            availableHeight = 844.dp,
+            isImeVisible = false
+        )
+        assertEquals(390f, tallPhone.frameWidth.value, 0.01f)
+        assertEquals(390f * 9f / 16f, tallPhone.topScreenHeight.value, 0.01f)
+        assertEquals(390f * 27f / 31f, tallPhone.companionScreenHeight.value, 0.01f)
+        assertTrue(tallPhone.controllerDeckHeight >= geom.MIN_CONTROLLER_DECK_HEIGHT)
+        val totalTallHeight = tallPhone.topScreenHeight +
+            tallPhone.hingeHeight +
+            tallPhone.companionScreenHeight +
+            tallPhone.deckDividerHeight +
+            tallPhone.controllerDeckHeight
+        assertEquals(844f, totalTallHeight.value, 0.02f)
+
+        // Short portrait window -> scales width down proportionally without distorting 16:9 or 31:27
+        val shortPortrait = geom.computePortraitRigMetrics(
+            availableWidth = 380.dp,
+            availableHeight = 620.dp,
+            isImeVisible = false
+        )
+        assertTrue(shortPortrait.frameWidth < 380.dp)
+        assertEquals(9f / 16f, shortPortrait.topScreenHeight.value / shortPortrait.frameWidth.value, 0.002f)
+        assertEquals(27f / 31f, shortPortrait.companionScreenHeight.value / shortPortrait.frameWidth.value, 0.002f)
+        assertTrue(shortPortrait.controllerDeckHeight >= geom.MIN_CONTROLLER_DECK_HEIGHT)
+
+        // IME keyboard open -> hides controller deck and preserves exact unwarped 16:9 & 31:27 shapes
+        val imeOpen = geom.computePortraitRigMetrics(
+            availableWidth = 390.dp,
+            availableHeight = 460.dp,
+            isImeVisible = true
+        )
+        assertEquals(0f, imeOpen.controllerDeckHeight.value, 0.001f)
+        assertEquals(390f * 9f / 16f, imeOpen.topScreenHeight.value, 0.01f)
+        assertEquals(390f * 27f / 31f, imeOpen.companionScreenHeight.value, 0.01f)
+
+        // Camera-zoomed densities lock fontScale = 1f and map to real 960dp / 620dp Thor widths
+        val topDensity = geom.topScreenDensity(frameWidthPx = 1080f)
+        val companionDensity = geom.companionScreenDensity(frameWidthPx = 1080f)
+        assertEquals(1f, topDensity.fontScale, 0.0001f)
+        assertEquals(1f, companionDensity.fontScale, 0.0001f)
+        assertEquals(960f, 1080f / topDensity.density, 0.01f)
+        assertEquals(620f, 1080f / companionDensity.density, 0.01f)
+    }
+
+    @Test
+    fun virtualThorControlMetrics_scalesControlsTwentyPercentLargerWithoutOverlapOrOverflow() {
+        val geom = com.example.feature.thor.VirtualThorGeometry
+
+        // Standard 20:9 phone bottom deck (~411 x 248dp): ~20% bigger than legacy baseline (34dp caps, 84dp dpad, 74dp sticks, 52x30 triggers, 62x26 select/start, 44dp AYN)
+        val standard = geom.computeControlMetrics(deckWidth = 411.dp, deckHeight = 248.dp)
+        assertTrue("Face caps should grow ~20% (>= 40dp)", standard.faceButtonVisualSize >= 40.dp)
+        assertTrue("Vita D-pad should grow ~20% (>= 98dp)", standard.dpadSize >= 98.dp)
+        assertTrue("Hall sticks should grow ~20% (>= 85dp)", standard.stickSize >= 85.dp)
+        assertTrue("L2/R2 triggers should grow ~20% (>= 60x35dp)", standard.triggerWidth >= 60.dp && standard.shoulderHeight >= 35.dp)
+        assertTrue("SELECT/START pills should grow ~20% (>= 72x31dp)", standard.utilityPillWidth >= 72.dp && standard.utilityPillHeight >= 31.dp)
+        assertTrue("AYN center button should grow ~20% (>= 51dp)", standard.aynButtonSize >= 51.dp)
+
+        // Verify zero vertical overflow or diagonal face-cap collision across all deck sizes
+        val viewports = listOf(
+            350.dp to 188.dp,
+            360.dp to 212.dp,
+            390.dp to 236.dp,
+            411.dp to 248.dp,
+            411.dp to 292.dp
+        )
+        for ((w, h) in viewports) {
+            val m = geom.computeControlMetrics(deckWidth = w, deckHeight = h)
+            val bodyHeight = h - 48.dp - (m.deckVerticalPadding * 2) - m.bodyTopGap
+            assertTrue(
+                "Left column (stick + dpad) must fit bodyHeight on ${w}x$h",
+                m.stickSize + m.dpadSize <= bodyHeight + 0.5.dp
+            )
+            assertTrue(
+                "Right column (ABXY + stick) must fit bodyHeight on ${w}x$h",
+                m.abxyClusterHeight + m.stickSize <= bodyHeight + 0.5.dp
+            )
+            val diagCenterDist = kotlin.math.hypot(
+                ((m.abxyClusterWidth.value - m.faceButtonVisualSize.value) / 2f).toDouble(),
+                ((m.abxyClusterHeight.value - m.faceButtonVisualSize.value) / 2f).toDouble()
+            ).toFloat()
+            assertTrue(
+                "ABXY diagonal caps must not collide on ${w}x$h",
+                diagCenterDist >= m.faceButtonVisualSize.value + 2f
+            )
+        }
+    }
+
+    @Test
+    fun tabRegistry_hardStopsAtBoundariesAndExposesShortLabels() {
+        val registry = com.example.core.plugins.KoreTabRegistry()
+        val ordered = registry.orderedTabs()
+        assertEquals(
+            listOf("Library", "Cloud", "Trophies", "Settings"),
+            ordered.map { it.shortLabel }
+        )
+
+        val leftEdge = registry.cycleTabWithBoundary(com.example.core.plugins.KoreTab.LOCAL_LIBRARY, -1)
+        assertEquals(com.example.core.plugins.KoreTab.LOCAL_LIBRARY, leftEdge.targetTab)
+        assertTrue(leftEdge.hitBoundary)
+
+        val stepRight = registry.cycleTabWithBoundary(com.example.core.plugins.KoreTab.LOCAL_LIBRARY, 1)
+        assertEquals(com.example.core.plugins.KoreTab.CLOUD_LIBRARY, stepRight.targetTab)
+        assertFalse(stepRight.hitBoundary)
+
+        val rightEdge = registry.cycleTabWithBoundary(com.example.core.plugins.KoreTab.SETTINGS, 1)
+        assertEquals(com.example.core.plugins.KoreTab.SETTINGS, rightEdge.targetTab)
+        assertTrue(rightEdge.hitBoundary)
     }
 
     @Test

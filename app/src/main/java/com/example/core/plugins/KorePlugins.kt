@@ -37,8 +37,15 @@ data class KoreTabDescriptor(
     val railLabel: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
-    val testTag: String,
-    val supportsWideSidePane: Boolean = true
+    val testTag: String
+) {
+    /** Concise 1-word label for compact top docks. */
+    val shortLabel: String get() = railLabel
+}
+
+data class TabCycleResult(
+    val targetTab: KoreTab,
+    val hitBoundary: Boolean
 )
 
 /**
@@ -64,14 +71,22 @@ class KoreTabRegistry(
     fun descriptorFor(tab: KoreTab): KoreTabDescriptor =
         tabs.firstOrNull { it.tab == tab } ?: tabs.first()
 
-    fun cycleTab(current: KoreTab, delta: Int): KoreTab {
-        if (tabs.isEmpty()) return current
+    /**
+     * Steps to the adjacent tab without wrapping around.
+     * Reports [TabCycleResult.hitBoundary] when pressing LB on the first tab or RB on the last tab.
+     */
+    fun cycleTabWithBoundary(current: KoreTab, delta: Int): TabCycleResult {
+        if (tabs.isEmpty()) return TabCycleResult(current, hitBoundary = true)
         val currentIdx = tabs.indexOfFirst { it.tab == current }.coerceAtLeast(0)
-        val nextIdx = (currentIdx + delta).mod(tabs.size)
-        return tabs[nextIdx].tab
+        val clampedIdx = (currentIdx + delta).coerceIn(0, tabs.lastIndex)
+        return TabCycleResult(
+            targetTab = tabs[clampedIdx].tab,
+            hitBoundary = clampedIdx == currentIdx && delta != 0
+        )
     }
 
-    fun supportsWideSidePane(tab: KoreTab): Boolean = descriptorFor(tab).supportsWideSidePane
+    fun cycleTab(current: KoreTab, delta: Int): KoreTab =
+        cycleTabWithBoundary(current, delta).targetTab
 
     companion object {
         fun defaultTabs(): List<KoreTabDescriptor> = listOf(
@@ -82,8 +97,7 @@ class KoreTabRegistry(
                 railLabel = "Library",
                 selectedIcon = Icons.Filled.SportsEsports,
                 unselectedIcon = Icons.Outlined.SportsEsports,
-                testTag = "tab_local_library",
-                supportsWideSidePane = true
+                testTag = "tab_local_library"
             ),
             KoreTabDescriptor(
                 id = "cloud_library",
@@ -92,8 +106,7 @@ class KoreTabRegistry(
                 railLabel = "Cloud",
                 selectedIcon = Icons.Filled.Cloud,
                 unselectedIcon = Icons.Outlined.Cloud,
-                testTag = "tab_cloud_library",
-                supportsWideSidePane = true
+                testTag = "tab_cloud_library"
             ),
             KoreTabDescriptor(
                 id = "retro_achievements",
@@ -102,8 +115,7 @@ class KoreTabRegistry(
                 railLabel = "Trophies",
                 selectedIcon = Icons.Filled.EmojiEvents,
                 unselectedIcon = Icons.Outlined.EmojiEvents,
-                testTag = "tab_retro_achievements",
-                supportsWideSidePane = true
+                testTag = "tab_retro_achievements"
             ),
             KoreTabDescriptor(
                 id = "settings",
@@ -112,8 +124,7 @@ class KoreTabRegistry(
                 railLabel = "Settings",
                 selectedIcon = Icons.Filled.Settings,
                 unselectedIcon = Icons.Outlined.Settings,
-                testTag = "tab_settings",
-                supportsWideSidePane = false
+                testTag = "tab_settings"
             )
         )
     }

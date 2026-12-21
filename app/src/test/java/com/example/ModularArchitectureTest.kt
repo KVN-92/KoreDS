@@ -105,17 +105,15 @@ class ModularArchitectureTest {
     }
 
     @Test
-    fun tabRegistry_cyclesTabsWithWrapAroundAndSupportsCustomRegistration() {
+    fun tabRegistry_clampsTabsAtBoundariesAndSupportsCustomRegistration() {
         val registry = KoreTabRegistry()
         assertEquals(4, registry.orderedTabs().size)
         assertEquals(KoreTab.CLOUD_LIBRARY, registry.cycleTab(KoreTab.LOCAL_LIBRARY, 1))
-        assertEquals(KoreTab.SETTINGS, registry.cycleTab(KoreTab.LOCAL_LIBRARY, -1))
-        assertEquals(KoreTab.LOCAL_LIBRARY, registry.cycleTab(KoreTab.SETTINGS, 1))
-
-        assertTrue(registry.supportsWideSidePane(KoreTab.LOCAL_LIBRARY))
-        assertTrue(registry.supportsWideSidePane(KoreTab.CLOUD_LIBRARY))
-        assertTrue(registry.supportsWideSidePane(KoreTab.RETRO_ACHIEVEMENTS))
-        assertFalse(registry.supportsWideSidePane(KoreTab.SETTINGS))
+        assertEquals(KoreTab.LOCAL_LIBRARY, registry.cycleTab(KoreTab.LOCAL_LIBRARY, -1))
+        assertEquals(KoreTab.SETTINGS, registry.cycleTab(KoreTab.SETTINGS, 1))
+        assertTrue(registry.cycleTabWithBoundary(KoreTab.LOCAL_LIBRARY, -1).hitBoundary)
+        assertTrue(registry.cycleTabWithBoundary(KoreTab.SETTINGS, 1).hitBoundary)
+        assertFalse(registry.cycleTabWithBoundary(KoreTab.LOCAL_LIBRARY, 1).hitBoundary)
 
         // Register a future custom plugin tab descriptor without changing shell chrome
         registry.register(
@@ -126,8 +124,7 @@ class ModularArchitectureTest {
                 railLabel = "Stream",
                 selectedIcon = Icons.Filled.Cast,
                 unselectedIcon = Icons.Outlined.Cast,
-                testTag = "tab_streaming",
-                supportsWideSidePane = true
+                testTag = "tab_streaming"
             )
         )
         assertEquals(5, registry.orderedTabs().size)

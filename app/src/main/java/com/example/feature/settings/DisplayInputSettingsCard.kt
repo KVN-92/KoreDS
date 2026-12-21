@@ -38,6 +38,7 @@ import com.example.R
 import com.example.data.local.DisplayMode
 import com.example.data.local.FaceButtonLayout
 import com.example.data.local.GridDensity
+import com.example.data.local.LandscapeTopBarMode
 import com.example.data.local.UserSettings
 import com.example.system.AppRefreshRate
 import com.example.ui.theme.CloudEmerald
@@ -54,6 +55,7 @@ internal fun DisplayInputSettingsCard(
     onSetSwapPrimaryAndSecondaryScreens: (Boolean) -> Unit,
     onSetAppRefreshRate: (AppRefreshRate) -> Unit,
     onSetGridDensity: (GridDensity) -> Unit,
+    onSetLandscapeTopBarMode: (LandscapeTopBarMode) -> Unit,
     onSetHideEmptyConsoles: (Boolean) -> Unit,
     onSetShowHiddenGames: (Boolean) -> Unit,
     onSetCompanionOledDimSeconds: (Int) -> Unit
@@ -298,6 +300,49 @@ internal fun DisplayInputSettingsCard(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("density_spacious")
+            )
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = stringResource(R.string.settings_landscape_bar_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = stringResource(R.string.settings_landscape_bar_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = settings.landscapeTopBarMode == LandscapeTopBarMode.AUTO,
+                onClick = { onSetLandscapeTopBarMode(LandscapeTopBarMode.AUTO) },
+                label = { Text(stringResource(R.string.settings_landscape_bar_auto)) },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("landscape_top_bar_auto")
+            )
+            FilterChip(
+                selected = settings.landscapeTopBarMode == LandscapeTopBarMode.ALWAYS_HOVER,
+                onClick = { onSetLandscapeTopBarMode(LandscapeTopBarMode.ALWAYS_HOVER) },
+                label = { Text(stringResource(R.string.settings_landscape_bar_hover)) },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("landscape_top_bar_hover")
+            )
+            FilterChip(
+                selected = settings.landscapeTopBarMode == LandscapeTopBarMode.ALWAYS_AUTO_HIDE,
+                onClick = { onSetLandscapeTopBarMode(LandscapeTopBarMode.ALWAYS_AUTO_HIDE) },
+                label = { Text(stringResource(R.string.settings_landscape_bar_autohide)) },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("landscape_top_bar_autohide")
             )
         }
 

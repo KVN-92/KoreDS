@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.core.di.AppContainer
 import com.example.core.plugins.KoreTab
 import com.example.core.plugins.KoreTabDescriptor
+import com.example.data.local.DisplayMode
+import com.example.data.local.LandscapeTopBarMode
 import com.example.data.launcher.LaunchOutcome
 import com.example.data.remote.DownloadStatus
 import com.example.data.scanner.InstalledAppInfo
@@ -19,6 +21,9 @@ import com.example.service.KoreNotificationHelper
 import com.example.system.DeviceQuickStatus
 import com.example.system.VoiceSearchController
 import com.example.system.VoiceSearchState
+import com.example.ui.dualscreen.DualScreenController
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -64,14 +69,149 @@ data class ShellDialogState(
             surpriseMeGameId != null
 }
 
+enum class ShellInputMode {
+    CONTROLLER,
+    TOUCH
+}
+
+@Immutable
+data class LandscapeTopBarState(
+    val inputMode: ShellInputMode = ShellInputMode.CONTROLLER,
+    val isVisible: Boolean = true,
+    val shouldScheduleAutoHide: Boolean = true
+)
+
+/**
+ * Pure, deterministic state machine governing the landscape floating LB/RB page bar's
+ * visibility, touch pinning, controller takeover, and 2.5s idle auto-hide timer.
+ */
+object LandscapeTopBarStateMachine {
+    const val AUTO_HIDE_DELAY_MS: Long = 2_500L
+
+    fun onLandscapeEntered(mode: LandscapeTopBarMode): LandscapeTopBarState = when (mode) {
+        LandscapeTopBarMode.ALWAYS_HOVER -> LandscapeTopBarState(
+            inputMode = ShellInputMode.CONTROLLER,
+            isVisible = true,
+            shouldScheduleAutoHide = false
+        )
+        LandscapeTopBarMode.AUTO,
+        LandscapeTopBarMode.ALWAYS_AUTO_HIDE -> LandscapeTopBarState(
+            inputMode = ShellInputMode.CONTROLLER,
+            isVisible = true,
+            shouldScheduleAutoHide = true
+        )
+    }
+
+    fun onModeChanged(
+        current: LandscapeTopBarState,
+        mode: LandscapeTopBarMode
+    ): LandscapeTopBarState = when (mode) {
+        LandscapeTopBarMode.ALWAYS_HOVER -> current.copy(
+            isVisible = true,
+            shouldScheduleAutoHide = false
+        )
+        LandscapeTopBarMode.AUTO -> if (current.inputMode == ShellInputMode.TOUCH) {
+            current.copy(isVisible = true, shouldScheduleAutoHide = false)
+        } else {
+            current.copy(isVisible = true, shouldScheduleAutoHide = true)
+        }
+        LandscapeTopBarMode.ALWAYS_AUTO_HIDE -> current.copy(
+            isVisible = true,
+            shouldScheduleAutoHide = true
+        )
+    }
+
+    fun onPrimaryScreenTouched(mode: LandscapeTopBarMode): LandscapeTopBarState = when (mode) {
+        LandscapeTopBarMode.ALWAYS_HOVER,
+        LandscapeTopBarMode.AUTO -> LandscapeTopBarState(
+            inputMode = ShellInputMode.TOUCH,
+            isVisible = true,
+            shouldScheduleAutoHide = false
+        )
+        LandscapeTopBarMode.ALWAYS_AUTO_HIDE -> LandscapeTopBarState(
+            inputMode = ShellInputMode.TOUCH,
+            isVisible = true,
+            shouldScheduleAutoHide = true
+        )
+    }
+
+    fun onControllerTabSwitch(mode: LandscapeTopBarMode): LandscapeTopBarState =
+        LandscapeTopBarState(
+            inputMode = ShellInputMode.CONTROLLER,
+            isVisible = true,
+            shouldScheduleAutoHide = mode != LandscapeTopBarMode.ALWAYS_HOVER
+        )
+
+    fun onControllerDirectionalInput(mode: LandscapeTopBarMode): LandscapeTopBarState =
+        if (mode == LandscapeTopBarMode.ALWAYS_HOVER) {
+            LandscapeTopBarState(
+                inputMode = ShellInputMode.CONTROLLER,
+                isVisible = true,
+                shouldScheduleAutoHide = false
+            )
+        } else {
+            LandscapeTopBarState(
+                inputMode = ShellInputMode.CONTROLLER,
+                isVisible = false,
+                shouldScheduleAutoHide = false
+            )
+        }
+
+    fun onControllerOtherButtonInput(
+        current: LandscapeTopBarState,
+        mode: LandscapeTopBarMode
+    ): LandscapeTopBarState = when (mode) {
+        LandscapeTopBarMode.ALWAYS_HOVER -> LandscapeTopBarState(
+            inputMode = ShellInputMode.CONTROLLER,
+            isVisible = true,
+            shouldScheduleAutoHide = false
+        )
+        LandscapeTopBarMode.AUTO,
+        LandscapeTopBarMode.ALWAYS_AUTO_HIDE -> if (current.isVisible) {
+            LandscapeTopBarState(
+                inputMode = ShellInputMode.CONTROLLER,
+                isVisible = true,
+                shouldScheduleAutoHide = true
+            )
+        } else {
+            LandscapeTopBarState(
+                inputMode = ShellInputMode.CONTROLLER,
+                isVisible = false,
+                shouldScheduleAutoHide = false
+            )
+        }
+    }
+
+    fun onAutoHideTimerExpired(
+        current: LandscapeTopBarState,
+        mode: LandscapeTopBarMode
+    ): LandscapeTopBarState = when {
+        mode == LandscapeTopBarMode.ALWAYS_HOVER -> current.copy(
+            isVisible = true,
+            shouldScheduleAutoHide = false
+        )
+        mode == LandscapeTopBarMode.AUTO && current.inputMode == ShellInputMode.TOUCH -> current.copy(
+            isVisible = true,
+            shouldScheduleAutoHide = false
+        )
+        else -> current.copy(
+            isVisible = false,
+            shouldScheduleAutoHide = false
+        )
+    }
+}
+
 @Immutable
 data class ShellUiState(
     val currentTab: KoreTab = KoreTab.LOCAL_LIBRARY,
     val tabs: List<KoreTabDescriptor> = emptyList(),
     val activeSettingsCategory: SettingsCategory = SettingsCategory.GENERAL,
+    val physicalHardwareSecondaryConnected: Boolean = false,
+    val portraitThorRigActive: Boolean = false,
     val hardwareSecondaryConnected: Boolean = false,
     val isSecondaryOverlayActive: Boolean = false,
     val isSecondaryManuallySleeping: Boolean = false,
+    val isSecondaryReleasedForLaunch: Boolean = false,
     val isCompanionSearchEditing: Boolean = false,
     val showEmulatorManager: Boolean = false,
     val focusedEmulatorManagerSlug: String = "gba",
@@ -80,7 +220,9 @@ data class ShellUiState(
     val dialogs: ShellDialogState = ShellDialogState(),
     val statusBanner: String? = null,
     val deviceQuickStatus: DeviceQuickStatus = DeviceQuickStatus(),
-    val voiceSearchState: VoiceSearchState = VoiceSearchState.Idle
+    val voiceSearchState: VoiceSearchState = VoiceSearchState.Idle,
+    val activeInputMode: ShellInputMode = ShellInputMode.CONTROLLER,
+    val isLandscapePageBarVisible: Boolean = true
 )
 
 /**
@@ -110,11 +252,20 @@ class ShellViewModel(
     private val _hardwareSecondaryConnected = MutableStateFlow(false)
     val hardwareSecondaryConnected: StateFlow<Boolean> = _hardwareSecondaryConnected.asStateFlow()
 
+    private val _portraitThorRigActive = MutableStateFlow(false)
+    val portraitThorRigActive: StateFlow<Boolean> = _portraitThorRigActive.asStateFlow()
+
+    val effectiveHardwareSecondaryConnected: Boolean
+        get() = _hardwareSecondaryConnected.value || _portraitThorRigActive.value
+
     private val _isSecondaryOverlayActive = MutableStateFlow(false)
     val isSecondaryOverlayActive: StateFlow<Boolean> = _isSecondaryOverlayActive.asStateFlow()
 
     private val _isSecondaryManuallySleeping = MutableStateFlow(false)
     val isSecondaryManuallySleeping: StateFlow<Boolean> = _isSecondaryManuallySleeping.asStateFlow()
+
+    private val _isSecondaryReleasedForLaunch = MutableStateFlow(false)
+    val isSecondaryReleasedForLaunch: StateFlow<Boolean> = _isSecondaryReleasedForLaunch.asStateFlow()
 
     private val _isCompanionSearchEditing = MutableStateFlow(false)
     val isCompanionSearchEditing: StateFlow<Boolean> = _isCompanionSearchEditing.asStateFlow()
@@ -163,6 +314,9 @@ class ShellViewModel(
     private val _companionActivityTick = MutableStateFlow(0L)
     val companionActivityTick: StateFlow<Long> = _companionActivityTick.asStateFlow()
 
+    private val _landscapeTopBarState = MutableStateFlow(LandscapeTopBarState())
+    private var landscapeAutoHideJob: Job? = null
+
     private val voiceSearchController = VoiceSearchController(
         context = appContext,
         onStateChanged = { state -> _voiceSearchState.value = state },
@@ -186,20 +340,36 @@ class ShellViewModel(
         EmulatorManagerNavSlice(show, focusedSlug, filter, shortcut)
     }
 
+    private val secondaryFlagsSlice = combine(
+        _portraitThorRigActive,
+        _isSecondaryManuallySleeping,
+        _isSecondaryReleasedForLaunch,
+        _isCompanionSearchEditing
+    ) { thorRig, sleep, released, edit ->
+        SecondaryFlagsSlice(
+            portraitThorRigActive = thorRig,
+            secondarySleeping = sleep,
+            releasedForLaunch = released,
+            searchEditing = edit
+        )
+    }
+
     private val coreSlice = combine(
         _currentTab,
         _activeSettingsCategory,
         _hardwareSecondaryConnected,
         _isSecondaryOverlayActive,
-        combine(_isSecondaryManuallySleeping, _isCompanionSearchEditing) { sleep, edit -> sleep to edit }
-    ) { tab, settingsCat, hw, overlay, sleepEdit ->
+        secondaryFlagsSlice
+    ) { tab, settingsCat, hw, overlay, flags ->
         ShellCoreSlice(
             tab = tab,
             settingsCategory = settingsCat,
-            hardwareConnected = hw,
+            physicalHardwareConnected = hw,
+            portraitThorRigActive = flags.portraitThorRigActive,
             overlayActive = overlay,
-            secondarySleeping = sleepEdit.first,
-            searchEditing = sleepEdit.second
+            secondarySleeping = flags.secondarySleeping,
+            releasedForLaunch = flags.releasedForLaunch,
+            searchEditing = flags.searchEditing
         )
     }
 
@@ -209,15 +379,19 @@ class ShellViewModel(
         _dialogs,
         combine(statusBus.statusBanner, _deviceQuickStatus, _voiceSearchState) { banner, quick, voice ->
             ShellStatusSlice(banner, quick, voice)
-        }
-    ) { core, emuNav, dialogs, status ->
+        },
+        _landscapeTopBarState
+    ) { core, emuNav, dialogs, status, topBar ->
         ShellUiState(
             currentTab = core.tab,
             tabs = tabRegistry.orderedTabs(),
             activeSettingsCategory = core.settingsCategory,
-            hardwareSecondaryConnected = core.hardwareConnected,
+            physicalHardwareSecondaryConnected = core.physicalHardwareConnected,
+            portraitThorRigActive = core.portraitThorRigActive,
+            hardwareSecondaryConnected = core.physicalHardwareConnected || core.portraitThorRigActive,
             isSecondaryOverlayActive = core.overlayActive,
             isSecondaryManuallySleeping = core.secondarySleeping,
+            isSecondaryReleasedForLaunch = core.releasedForLaunch,
             isCompanionSearchEditing = core.searchEditing,
             showEmulatorManager = emuNav.show,
             focusedEmulatorManagerSlug = emuNav.focusedSlug,
@@ -226,7 +400,9 @@ class ShellViewModel(
             dialogs = dialogs,
             statusBanner = status.banner,
             deviceQuickStatus = status.quickStatus,
-            voiceSearchState = status.voiceSearch
+            voiceSearchState = status.voiceSearch,
+            activeInputMode = topBar.inputMode,
+            isLandscapePageBarVisible = topBar.isVisible
         )
     }.stateIn(
         scope = viewModelScope,
@@ -394,19 +570,117 @@ class ShellViewModel(
         _companionActivityTick.value = System.currentTimeMillis()
     }
 
+    private fun applyLandscapeTopBarState(
+        next: LandscapeTopBarState,
+        mode: LandscapeTopBarMode
+    ) {
+        val current = _landscapeTopBarState.value
+        if (next == current && !next.shouldScheduleAutoHide) {
+            return
+        }
+        landscapeAutoHideJob?.cancel()
+        landscapeAutoHideJob = null
+        _landscapeTopBarState.value = next
+        if (next.shouldScheduleAutoHide) {
+            landscapeAutoHideJob = viewModelScope.launch {
+                delay(LandscapeTopBarStateMachine.AUTO_HIDE_DELAY_MS)
+                _landscapeTopBarState.value = LandscapeTopBarStateMachine.onAutoHideTimerExpired(
+                    current = _landscapeTopBarState.value,
+                    mode = mode
+                )
+            }
+        }
+    }
+
+    fun onLandscapeEntered(mode: LandscapeTopBarMode) {
+        applyLandscapeTopBarState(
+            next = LandscapeTopBarStateMachine.onLandscapeEntered(mode),
+            mode = mode
+        )
+    }
+
+    fun onLandscapeTopBarModeChanged(mode: LandscapeTopBarMode) {
+        applyLandscapeTopBarState(
+            next = LandscapeTopBarStateMachine.onModeChanged(_landscapeTopBarState.value, mode),
+            mode = mode
+        )
+    }
+
+    fun onPrimaryScreenTouched(mode: LandscapeTopBarMode) {
+        applyLandscapeTopBarState(
+            next = LandscapeTopBarStateMachine.onPrimaryScreenTouched(mode),
+            mode = mode
+        )
+    }
+
+    fun onControllerDirectionalInput(mode: LandscapeTopBarMode) {
+        applyLandscapeTopBarState(
+            next = LandscapeTopBarStateMachine.onControllerDirectionalInput(mode),
+            mode = mode
+        )
+    }
+
+    fun onControllerOtherButtonInput(mode: LandscapeTopBarMode) {
+        applyLandscapeTopBarState(
+            next = LandscapeTopBarStateMachine.onControllerOtherButtonInput(
+                current = _landscapeTopBarState.value,
+                mode = mode
+            ),
+            mode = mode
+        )
+    }
+
+    /**
+     * Switches top-level tabs with LB/RB using hard-stop boundaries (no wrap-around).
+     * Always reveals the floating landscape page bar and resets its 2.5s idle timer.
+     *
+     * @return true if the user hit the first or last tab boundary so callers can trigger an edge thud.
+     */
+    fun cycleTabWithBoundary(
+        delta: Int,
+        landscapeTopBarMode: LandscapeTopBarMode = LandscapeTopBarMode.AUTO,
+        onLeavingSettings: () -> Unit = {},
+        onEnteringSettings: () -> Unit = {}
+    ): Boolean {
+        applyLandscapeTopBarState(
+            next = LandscapeTopBarStateMachine.onControllerTabSwitch(landscapeTopBarMode),
+            mode = landscapeTopBarMode
+        )
+        val result = tabRegistry.cycleTabWithBoundary(_currentTab.value, delta)
+        if (!result.hitBoundary) {
+            selectTab(result.targetTab, onLeavingSettings, onEnteringSettings)
+        }
+        return result.hitBoundary
+    }
+
     fun cycleTab(
         delta: Int,
         onLeavingSettings: () -> Unit = {},
         onEnteringSettings: () -> Unit = {}
     ) {
-        val next = tabRegistry.cycleTab(_currentTab.value, delta)
-        selectTab(next, onLeavingSettings, onEnteringSettings)
+        cycleTabWithBoundary(
+            delta = delta,
+            onLeavingSettings = onLeavingSettings,
+            onEnteringSettings = onEnteringSettings
+        )
     }
-
-    fun supportsWideSidePane(tab: KoreTab): Boolean = tabRegistry.supportsWideSidePane(tab)
 
     fun setHardwareSecondaryConnected(connected: Boolean) {
         _hardwareSecondaryConnected.value = connected
+        if (connected) {
+            _isSecondaryReleasedForLaunch.value = false
+        }
+    }
+
+    fun setPortraitThorRigActive(active: Boolean) {
+        val previous = _portraitThorRigActive.value
+        if (previous == active) return
+        _portraitThorRigActive.value = active
+        if (!active && !_hardwareSecondaryConnected.value) {
+            _isSecondaryReleasedForLaunch.value = false
+            _isSecondaryOverlayActive.value = false
+            _isSecondaryManuallySleeping.value = false
+        }
     }
 
     fun setSecondaryOverlayActive(active: Boolean) {
@@ -415,6 +689,47 @@ class ShellViewModel(
 
     fun setSecondaryManuallySleeping(sleeping: Boolean) {
         _isSecondaryManuallySleeping.value = sleeping
+    }
+
+    fun toggleManualSleepWithPortraitSimFallback(onToggleHardware: () -> Unit) {
+        if (_hardwareSecondaryConnected.value) {
+            onToggleHardware()
+        } else if (_portraitThorRigActive.value) {
+            val nextSleeping = !_isSecondaryManuallySleeping.value
+            _isSecondaryManuallySleeping.value = nextSleeping
+            if (nextSleeping) {
+                _isSecondaryOverlayActive.value = false
+                _isSecondaryReleasedForLaunch.value = false
+            }
+            notifyCompanionActivity()
+        }
+    }
+
+    fun simulatePrepareSecondaryForLaunch(
+        consoleSlug: String,
+        allowPersistentOverlay: Boolean,
+        forceReleaseSecondScreen: Boolean?,
+        displayMode: DisplayMode
+    ) {
+        if (!_portraitThorRigActive.value || _hardwareSecondaryConnected.value) return
+        val releaseSecondScreen = forceReleaseSecondScreen
+            ?: DualScreenController.isDualScreenConsole(consoleSlug)
+        val dualAllowed = displayMode != DisplayMode.SINGLE_SCREEN
+        if (dualAllowed && allowPersistentOverlay && !releaseSecondScreen) {
+            _isSecondaryManuallySleeping.value = false
+            _isSecondaryReleasedForLaunch.value = false
+            _isSecondaryOverlayActive.value = true
+        } else {
+            _isSecondaryOverlayActive.value = false
+            _isSecondaryReleasedForLaunch.value = true
+        }
+    }
+
+    fun reclaimSimulatedSecondaryDisplay() {
+        _isSecondaryManuallySleeping.value = false
+        _isSecondaryReleasedForLaunch.value = false
+        _isSecondaryOverlayActive.value = false
+        notifyCompanionActivity()
     }
 
     fun setCompanionSearchEditing(editing: Boolean) {
@@ -608,12 +923,21 @@ class ShellViewModel(
         return false
     }
 
+    private data class SecondaryFlagsSlice(
+        val portraitThorRigActive: Boolean,
+        val secondarySleeping: Boolean,
+        val releasedForLaunch: Boolean,
+        val searchEditing: Boolean
+    )
+
     private data class ShellCoreSlice(
         val tab: KoreTab,
         val settingsCategory: SettingsCategory,
-        val hardwareConnected: Boolean,
+        val physicalHardwareConnected: Boolean,
+        val portraitThorRigActive: Boolean,
         val overlayActive: Boolean,
         val secondarySleeping: Boolean,
+        val releasedForLaunch: Boolean,
         val searchEditing: Boolean
     )
 

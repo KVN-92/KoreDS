@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -176,7 +177,7 @@ fun ConsoleFolderCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(cardHeight)
+                .heightIn(min = cardHeight)
         ) {
             if (coverRequest != null) {
                 AsyncImage(
@@ -239,7 +240,10 @@ fun ConsoleFolderCard(
                             Text(
                                 text = item.system.shortBadge,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onBackground
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -260,6 +264,8 @@ fun ConsoleFolderCard(
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                         )
                     }
@@ -287,7 +293,7 @@ fun ConsoleFolderCard(
                         text = item.system.displayName,
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -486,10 +492,10 @@ fun GamePosterCard(
                         text = game.displayTitle,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -507,12 +513,16 @@ fun GamePosterCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = if (game.launchCount > 0 || playTimeLabel.isNotBlank()) CloudEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = game.consoleSlug.uppercase(Locale.US),
                             style = MaterialTheme.typography.labelSmall,
-                            color = accent
+                            color = accent,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -607,7 +617,9 @@ fun ControllerPromptBar(
                     Text(
                         text = if (buttonLayout == FaceButtonLayout.NINTENDO) "NINTENDO ABXY" else "XBOX ABXY",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -630,6 +642,8 @@ private fun PromptPill(keyLabel: String, actionLabel: String) {
                 text = keyLabel,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
             )
         }
@@ -637,7 +651,9 @@ private fun PromptPill(keyLabel: String, actionLabel: String) {
             text = actionLabel,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

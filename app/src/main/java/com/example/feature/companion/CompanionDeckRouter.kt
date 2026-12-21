@@ -108,9 +108,9 @@ fun CompanionDeckHost(
     ) -> Unit,
     modifier: Modifier = Modifier,
     onToggleSecondaryManualSleep: () -> Unit = {},
-    isSidePane: Boolean,
     allowRuntimePermissionLaunchers: Boolean,
-    forceLocalGameOverlay: Boolean = false
+    forceLocalGameOverlay: Boolean = false,
+    simulatedHardwareSecondary: Boolean = false
 ) {
     val context = LocalContext.current
     val shellState by shellViewModel.uiState.collectAsStateWithLifecycle()
@@ -122,6 +122,7 @@ fun CompanionDeckHost(
     val companionNotifications by shellViewModel.companionNotifications.collectAsStateWithLifecycle()
     val companionActivityTick by shellViewModel.companionActivityTick.collectAsStateWithLifecycle()
 
+    val effectiveHardwareSecondary = shellState.hardwareSecondaryConnected || simulatedHardwareSecondary
     val settings = settingsState.settings
     var localTouchTick by remember { mutableLongStateOf(0L) }
     var isOledDimmed by remember { mutableStateOf(false) }
@@ -130,12 +131,11 @@ fun CompanionDeckHost(
         settings.companionOledDimSeconds,
         companionActivityTick,
         localTouchTick,
-        isSidePane,
         shellState.isCompanionSearchEditing
     ) {
         isOledDimmed = false
         val dimSeconds = settings.companionOledDimSeconds
-        if (!isSidePane && dimSeconds > 0 && !shellState.isCompanionSearchEditing) {
+        if (dimSeconds > 0 && !shellState.isCompanionSearchEditing) {
             delay(dimSeconds * 1000L)
             isOledDimmed = true
         }
@@ -247,7 +247,7 @@ fun CompanionDeckHost(
                 }
         ) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val isNarrowContainer = isSidePane || maxWidth < 430.dp
+                val isNarrowContainer = maxWidth < 430.dp
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -260,7 +260,7 @@ fun CompanionDeckHost(
                         deviceQuickStatus = shellState.deviceQuickStatus,
                         batteryPercent = settingsState.hardwareTelemetry.batteryPercent,
                         showAllAppsIcon = !showPinnedQuickStrip,
-                        showSleepSecondScreenButton = shellState.hardwareSecondaryConnected && !isSidePane,
+                        showSleepSecondScreenButton = effectiveHardwareSecondary,
                         isSecondaryManuallySleeping = shellState.isSecondaryManuallySleeping,
                         hapticsEnabled = settings.focusHapticsEnabled,
                         onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
@@ -425,7 +425,7 @@ fun CompanionDeckHost(
                                 telemetry = settingsState.hardwareTelemetry,
                                 libraryStats = libraryState.libraryStats,
                                 targetRefreshRate = settings.appRefreshRate,
-                                hardwareSecondaryConnected = shellState.hardwareSecondaryConnected,
+                                hardwareSecondaryConnected = effectiveHardwareSecondary,
                                 swapScreensActive = settings.swapPrimaryAndSecondaryScreens,
                                 buttonLayout = settings.buttonLayout,
                                 controllerTesterState = settingsState.controllerTesterState,

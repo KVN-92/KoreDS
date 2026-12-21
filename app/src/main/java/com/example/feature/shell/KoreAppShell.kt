@@ -10,42 +10,54 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.plugins.KoreTab
+import com.example.data.local.DisplayMode
 import com.example.data.remote.GitHubUpdateClient
 import com.example.data.remote.UpdateCheckState
 import com.example.feature.cloud.CloudLibraryViewModel
@@ -58,6 +70,9 @@ import com.example.feature.library.LocalLibraryViewModel
 import com.example.feature.retroachievements.RetroAchievementsViewModel
 import com.example.feature.settings.SettingsScreen
 import com.example.feature.settings.SettingsViewModel
+import com.example.feature.thor.VirtualGamepadSink
+import com.example.feature.thor.VirtualThorControllerDeck
+import com.example.feature.thor.VirtualThorGeometry
 import com.example.system.VoiceSearchController
 import com.example.system.VoiceSearchState
 import com.example.ui.adaptive.computeAdaptiveLayout
@@ -65,8 +80,12 @@ import com.example.ui.components.AllAppsDrawerDialog
 import com.example.ui.components.ControllerPromptBar
 import com.example.ui.components.GitHubUpdateBanner
 import com.example.ui.components.GitHubUpdateDialog
+import com.example.ui.components.LocalTopScreenModalHost
+import com.example.ui.components.TopScreenModalHostState
+import com.example.ui.components.TopScreenModalOverlayHost
 import com.example.ui.screens.CloudLibraryScreen
 import com.example.ui.screens.RetroAchievementsScreen
+import com.example.ui.theme.KoreCyan
 import java.io.File
 
 /**
@@ -86,11 +105,19 @@ fun PrimaryDisplayHost(
         allowPersistentOverlay: Boolean,
         forceReleaseSecondScreen: Boolean?
     ) -> Unit,
-    onToggleSecondaryManualSleep: () -> Unit = {}
+    onToggleSecondaryManualSleep: () -> Unit = {},
+    virtualGamepadSink: VirtualGamepadSink = VirtualGamepadSink()
 ) {
     val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
-    val hardwareSecondary by shellViewModel.hardwareSecondaryConnected.collectAsStateWithLifecycle()
+    val shellState by shellViewModel.uiState.collectAsStateWithLifecycle()
+    val physicalHardwareSecondary = shellState.physicalHardwareSecondaryConnected
     val voiceTranscript by shellViewModel.voiceTranscript.collectAsStateWithLifecycle()
+
+    DisposableEffect(Unit) {
+        onDispose {
+            shellViewModel.setPortraitThorRigActive(false)
+        }
+    }
 
     // Route live SpeechRecognizer transcript results cleanly into Local Library search
     LaunchedEffect(voiceTranscript) {
@@ -100,21 +127,350 @@ fun PrimaryDisplayHost(
         }
     }
 
-    val isDualScreenActive = settings.isDualScreenModeActive(hardwareSecondary)
-    val useHardwareDualScreen = isDualScreenActive && hardwareSecondary
-    val useSplitDualScreen = isDualScreenActive && !hardwareSecondary
-    val swapActive = isDualScreenActive && settings.swapPrimaryAndSecondaryScreens
+    val isPhysicalDualScreenActive = settings.isDualScreenModeActive(physicalHardwareSecondary)
+    val usePhysicalHardwareDualScreen = isPhysicalDualScreenActive && physicalHardwareSecondary
+    val useSplitDualScreen = isPhysicalDualScreenActive && !physicalHardwareSecondary
+    val swapActive = settings.swapPrimaryAndSecondaryScreens
 
-    when {
-        useHardwareDualScreen && swapActive -> {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .testTag("primary_swapped_companion_host")
-            ) {
-                CompanionDeckHost(
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        val isPhonePortraitThorSim = VirtualThorGeometry.isPortraitThorRigEligible(
+            maxWidth = maxWidth,
+            maxHeight = maxHeight,
+            physicalHardwareSecondaryConnected = physicalHardwareSecondary
+        )
+        SideEffect {
+            shellViewModel.setPortraitThorRigActive(isPhonePortraitThorSim)
+        }
+
+        val outerDensity = LocalDensity.current
+        val isImeVisible = WindowInsets.ime.getBottom(outerDensity) > 0
+
+        when {
+            usePhysicalHardwareDualScreen && swapActive -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .testTag("primary_swapped_companion_host")
+                ) {
+                    CompanionDeckHost(
+                        shellViewModel = shellViewModel,
+                        libraryViewModel = libraryViewModel,
+                        cloudViewModel = cloudViewModel,
+                        raViewModel = raViewModel,
+                        settingsViewModel = settingsViewModel,
+                        onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
+                        onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
+                        allowRuntimePermissionLaunchers = true,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+
+            isPhonePortraitThorSim -> {
+                val singleScreenOff = settings.displayMode == DisplayMode.SINGLE_SCREEN
+                val effectiveDualActive = !singleScreenOff
+                val effectiveSwap = effectiveDualActive && swapActive
+                val imeScrollState = rememberScrollState()
+
+                LaunchedEffect(isImeVisible, shellState.isCompanionSearchEditing, effectiveSwap) {
+                    if (isImeVisible && shellState.isCompanionSearchEditing && !effectiveSwap) {
+                        imeScrollState.animateScrollTo(imeScrollState.maxValue)
+                    } else if (!isImeVisible && imeScrollState.value != 0) {
+                        imeScrollState.scrollTo(0)
+                    }
+                }
+
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .windowInsetsPadding(WindowInsets.ime)
+                        .testTag("portrait_thor_simulator_host")
+                ) {
+                    val rigMetrics = VirtualThorGeometry.computePortraitRigMetrics(
+                        availableWidth = maxWidth,
+                        availableHeight = maxHeight,
+                        isImeVisible = isImeVisible
+                    )
+                    val frameWidthPx = with(outerDensity) { rigMetrics.frameWidth.toPx() }
+                    val topThorDensity = remember(frameWidthPx) {
+                        VirtualThorGeometry.topScreenDensity(frameWidthPx)
+                    }
+                    val companionThorDensity = remember(frameWidthPx) {
+                        VirtualThorGeometry.companionScreenDensity(frameWidthPx)
+                    }
+
+                    val renderSimulatedSecondarySurface: @Composable () -> Unit = {
+                        when {
+                            singleScreenOff -> {
+                                // Strictly powered-off black glass with zero fake tap hints
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black)
+                                        .focusProperties { canFocus = false }
+                                        .testTag("thor_secondary_powered_off")
+                                )
+                            }
+                            shellState.isSecondaryManuallySleeping -> {
+                                // AMOLED Companion Sleep — wakes via tapping sleeping glass or pressing AYN button
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black)
+                                        .focusProperties { canFocus = false }
+                                        .clickable { shellViewModel.reclaimSimulatedSecondaryDisplay() }
+                                        .testTag("thor_secondary_sleeping")
+                                )
+                            }
+                            shellState.isSecondaryReleasedForLaunch -> {
+                                // Released to dual-screen emulator (e.g., DS/3DS/Wii U or Release policy) — wakes via AYN Home button
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black)
+                                        .focusProperties { canFocus = false }
+                                        .testTag("thor_secondary_released_for_launch")
+                                )
+                            }
+                            else -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .focusProperties { canFocus = false }
+                                ) {
+                                    CompanionDeckHost(
+                                        shellViewModel = shellViewModel,
+                                        libraryViewModel = libraryViewModel,
+                                        cloudViewModel = cloudViewModel,
+                                        raViewModel = raViewModel,
+                                        settingsViewModel = settingsViewModel,
+                                        onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
+                                        onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
+                                        allowRuntimePermissionLaunchers = true,
+                                        forceLocalGameOverlay = shellState.isSecondaryOverlayActive,
+                                        simulatedHardwareSecondary = true,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Column(
+                            modifier = if (isImeVisible) {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .verticalScroll(imeScrollState)
+                            } else {
+                                Modifier.fillMaxWidth()
+                            },
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            // 1. Authentic 16:9 Top Screen Frame (virtual 960x540dp / 1920x1080 @ 2.0x, fontScale = 1f)
+                            Box(
+                                modifier = Modifier
+                                    .width(rigMetrics.frameWidth)
+                                    .height(rigMetrics.topScreenHeight)
+                                    .background(MaterialTheme.colorScheme.background)
+                                    .testTag("thor_top_16_9_frame")
+                            ) {
+                                CompositionLocalProvider(LocalDensity provides topThorDensity) {
+                                    if (effectiveSwap) {
+                                        renderSimulatedSecondarySurface()
+                                    } else {
+                                        MainAppDeck(
+                                            shellViewModel = shellViewModel,
+                                            libraryViewModel = libraryViewModel,
+                                            cloudViewModel = cloudViewModel,
+                                            raViewModel = raViewModel,
+                                            settingsViewModel = settingsViewModel,
+                                            onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
+                                            onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
+                                            applySafeDrawingInsets = false,
+                                            simulatedHardwareSecondary = true,
+                                            constrainModalsToTopScreen = true,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                }
+                            }
+
+                            // 2. Slim 4dp brushed-metal clamshell hinge strip
+                            Box(
+                                modifier = Modifier
+                                    .width(rigMetrics.frameWidth)
+                                    .height(rigMetrics.hingeHeight)
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            colors = listOf(
+                                                Color(0xFF141923),
+                                                Color(0xFF283347),
+                                                KoreCyan.copy(alpha = 0.45f),
+                                                Color(0xFF283347),
+                                                Color(0xFF141923)
+                                            )
+                                        )
+                                    )
+                            )
+
+                            // 3. Full-width 31:27 Companion Screen Frame (virtual 620x540dp / 1240x1080 @ 2.0x, fontScale = 1f)
+                            Box(
+                                modifier = Modifier
+                                    .width(rigMetrics.frameWidth)
+                                    .height(rigMetrics.companionScreenHeight)
+                                    .background(
+                                        if (singleScreenOff ||
+                                            shellState.isSecondaryManuallySleeping ||
+                                            shellState.isSecondaryReleasedForLaunch
+                                        ) {
+                                            Color.Black
+                                        } else {
+                                            MaterialTheme.colorScheme.background
+                                        }
+                                    )
+                                    .testTag("thor_middle_31_27_frame")
+                            ) {
+                                CompositionLocalProvider(LocalDensity provides companionThorDensity) {
+                                    if (effectiveSwap) {
+                                        MainAppDeck(
+                                            shellViewModel = shellViewModel,
+                                            libraryViewModel = libraryViewModel,
+                                            cloudViewModel = cloudViewModel,
+                                            raViewModel = raViewModel,
+                                            settingsViewModel = settingsViewModel,
+                                            onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
+                                            onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
+                                            applySafeDrawingInsets = false,
+                                            simulatedHardwareSecondary = true,
+                                            constrainModalsToTopScreen = true,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        renderSimulatedSecondarySurface()
+                                    }
+                                }
+                            }
+                        }
+
+                        // 4. Bottom-filling Virtual AYN Thor Controller Deck (hidden while IME keyboard is open)
+                        if (!isImeVisible) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(rigMetrics.deckDividerHeight)
+                                    .background(Color.White.copy(alpha = 0.12f))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(rigMetrics.controllerDeckHeight)
+                                    .focusProperties { canFocus = false }
+                            ) {
+                                VirtualThorControllerDeck(
+                                    sink = virtualGamepadSink,
+                                    hapticsEnabled = settings.focusHapticsEnabled,
+                                    uiSoundsEnabled = settings.uiSoundsEnabled,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            useSplitDualScreen -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .testTag("split_dual_screen_host")
+                ) {
+                    if (swapActive) {
+                        CompanionDeckHost(
+                            shellViewModel = shellViewModel,
+                            libraryViewModel = libraryViewModel,
+                            cloudViewModel = cloudViewModel,
+                            raViewModel = raViewModel,
+                            settingsViewModel = settingsViewModel,
+                            onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
+                            onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
+                            allowRuntimePermissionLaunchers = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(0.43f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .background(MaterialTheme.colorScheme.outline)
+                        )
+                        MainAppDeck(
+                            shellViewModel = shellViewModel,
+                            libraryViewModel = libraryViewModel,
+                            cloudViewModel = cloudViewModel,
+                            raViewModel = raViewModel,
+                            settingsViewModel = settingsViewModel,
+                            onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
+                            onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
+                            applySafeDrawingInsets = false,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(0.57f)
+                        )
+                    } else {
+                        MainAppDeck(
+                            shellViewModel = shellViewModel,
+                            libraryViewModel = libraryViewModel,
+                            cloudViewModel = cloudViewModel,
+                            raViewModel = raViewModel,
+                            settingsViewModel = settingsViewModel,
+                            onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
+                            onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
+                            applySafeDrawingInsets = false,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(0.57f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .background(MaterialTheme.colorScheme.outline)
+                        )
+                        CompanionDeckHost(
+                            shellViewModel = shellViewModel,
+                            libraryViewModel = libraryViewModel,
+                            cloudViewModel = cloudViewModel,
+                            raViewModel = raViewModel,
+                            settingsViewModel = settingsViewModel,
+                            onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
+                            onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
+                            allowRuntimePermissionLaunchers = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(0.43f)
+                        )
+                    }
+                }
+            }
+
+            else -> {
+                MainAppDeck(
                     shellViewModel = shellViewModel,
                     libraryViewModel = libraryViewModel,
                     cloudViewModel = cloudViewModel,
@@ -122,105 +478,10 @@ fun PrimaryDisplayHost(
                     settingsViewModel = settingsViewModel,
                     onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
                     onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
-                    isSidePane = false,
-                    allowRuntimePermissionLaunchers = true,
+                    applySafeDrawingInsets = true,
                     modifier = Modifier.fillMaxSize()
                 )
             }
-        }
-
-        useSplitDualScreen -> {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .testTag("split_dual_screen_host")
-            ) {
-                if (swapActive) {
-                    CompanionDeckHost(
-                        shellViewModel = shellViewModel,
-                        libraryViewModel = libraryViewModel,
-                        cloudViewModel = cloudViewModel,
-                        raViewModel = raViewModel,
-                        settingsViewModel = settingsViewModel,
-                        onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
-                        onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
-                        isSidePane = false,
-                        allowRuntimePermissionLaunchers = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(0.43f)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .background(MaterialTheme.colorScheme.outline)
-                    )
-                    MainAppDeck(
-                        shellViewModel = shellViewModel,
-                        libraryViewModel = libraryViewModel,
-                        cloudViewModel = cloudViewModel,
-                        raViewModel = raViewModel,
-                        settingsViewModel = settingsViewModel,
-                        onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
-                        onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
-                        applySafeDrawingInsets = false,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(0.57f)
-                    )
-                } else {
-                    MainAppDeck(
-                        shellViewModel = shellViewModel,
-                        libraryViewModel = libraryViewModel,
-                        cloudViewModel = cloudViewModel,
-                        raViewModel = raViewModel,
-                        settingsViewModel = settingsViewModel,
-                        onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
-                        onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
-                        applySafeDrawingInsets = false,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(0.57f)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .background(MaterialTheme.colorScheme.outline)
-                    )
-                    CompanionDeckHost(
-                        shellViewModel = shellViewModel,
-                        libraryViewModel = libraryViewModel,
-                        cloudViewModel = cloudViewModel,
-                        raViewModel = raViewModel,
-                        settingsViewModel = settingsViewModel,
-                        onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
-                        onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
-                        isSidePane = false,
-                        allowRuntimePermissionLaunchers = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(0.43f)
-                    )
-                }
-            }
-        }
-
-        else -> {
-            MainAppDeck(
-                shellViewModel = shellViewModel,
-                libraryViewModel = libraryViewModel,
-                cloudViewModel = cloudViewModel,
-                raViewModel = raViewModel,
-                settingsViewModel = settingsViewModel,
-                onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
-                onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
-                applySafeDrawingInsets = true,
-                modifier = Modifier.fillMaxSize()
-            )
         }
     }
 }
@@ -270,7 +531,6 @@ fun SecondaryDisplayHost(
             settingsViewModel = settingsViewModel,
             onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
             onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
-            isSidePane = false,
             allowRuntimePermissionLaunchers = true,
             modifier = Modifier.fillMaxSize()
         )
@@ -291,7 +551,9 @@ fun MainAppDeck(
     ) -> Unit,
     modifier: Modifier = Modifier,
     onToggleSecondaryManualSleep: () -> Unit = {},
-    applySafeDrawingInsets: Boolean = true
+    applySafeDrawingInsets: Boolean = true,
+    simulatedHardwareSecondary: Boolean = false,
+    constrainModalsToTopScreen: Boolean = false
 ) {
     // Root Back Guard: consume system/gesture/B Back at root so KoreDS never closes accidentally
     BackHandler(enabled = true) {
@@ -361,10 +623,10 @@ fun MainAppDeck(
         }
     }
 
-    val isDualScreenActive = settings.isDualScreenModeActive(shellState.hardwareSecondaryConnected)
-    val useHardwareDualScreen = isDualScreenActive && shellState.hardwareSecondaryConnected
-    val useSplitDualScreen = isDualScreenActive && !shellState.hardwareSecondaryConnected
-    val swapActive = isDualScreenActive && settings.swapPrimaryAndSecondaryScreens
+    val effectiveHardwareSecondary = shellState.hardwareSecondaryConnected || simulatedHardwareSecondary
+    val isDualScreenActive = settings.isDualScreenModeActive(effectiveHardwareSecondary)
+    val useHardwareDualScreen = isDualScreenActive && effectiveHardwareSecondary
+    val useSplitDualScreen = isDualScreenActive && !effectiveHardwareSecondary
 
     BoxWithConstraints(
         modifier = modifier
@@ -379,9 +641,12 @@ fun MainAppDeck(
             splitSimulatorActive = useSplitDualScreen
         )
 
-        val sidePaneAllowedForTab = adaptiveLayout.showSideDetailPane &&
-            shellViewModel.supportsWideSidePane(shellState.currentTab)
-        val isAnyDualCompanionVisible = isDualScreenActive || sidePaneAllowedForTab
+        val isAnyDualCompanionVisible = isDualScreenActive
+        val topScreenModalHost = if (constrainModalsToTopScreen) {
+            remember { TopScreenModalHostState() }
+        } else {
+            null
+        }
         val edgeProgressState = remember(
             libraryState.isScanning,
             libraryState.scrapeProgress,
@@ -708,6 +973,10 @@ fun MainAppDeck(
                                         onSetSwapPrimaryAndSecondaryScreens = settingsViewModel::setSwapPrimaryAndSecondaryScreens,
                                         onSetAppRefreshRate = settingsViewModel::setAppRefreshRate,
                                         onSetGridDensity = settingsViewModel::setGridDensity,
+                                        onSetLandscapeTopBarMode = { mode ->
+                                            settingsViewModel.setLandscapeTopBarMode(mode)
+                                            shellViewModel.onLandscapeTopBarModeChanged(mode)
+                                        },
                                         onSetHideEmptyConsoles = settingsViewModel::setHideEmptyConsoles,
                                         onSetShowHiddenGames = settingsViewModel::setShowHiddenGames,
                                         onSetCompanionOledDimSeconds = settingsViewModel::setCompanionOledDimSeconds,
@@ -795,42 +1064,7 @@ fun MainAppDeck(
                         }
                     }
 
-                    if (sidePaneAllowedForTab) {
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            renderActiveTab(
-                                Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .width(1.dp)
-                                    .fillMaxHeight()
-                                    .background(MaterialTheme.colorScheme.outline)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .width(adaptiveLayout.sideDetailPaneWidth)
-                                    .fillMaxHeight()
-                                    .testTag("side_companion_pane")
-                            ) {
-                                CompanionDeckHost(
-                                    shellViewModel = shellViewModel,
-                                    libraryViewModel = libraryViewModel,
-                                    cloudViewModel = cloudViewModel,
-                                    raViewModel = raViewModel,
-                                    settingsViewModel = settingsViewModel,
-                                    onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
-                                    onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
-                                    isSidePane = true,
-                                    allowRuntimePermissionLaunchers = true,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
-                    } else {
-                        renderActiveTab(Modifier.fillMaxSize())
-                    }
+                    renderActiveTab(Modifier.fillMaxSize())
                 }
             }
         }
@@ -885,36 +1119,34 @@ fun MainAppDeck(
             }
         }
 
-        if (adaptiveLayout.useNavigationRail) {
-            Row(
+        LaunchedEffect(Unit) {
+            shellViewModel.onLandscapeEntered(settings.landscapeTopBarMode)
+        }
+
+        CompositionLocalProvider(LocalTopScreenModalHost provides topScreenModalHost) {
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(insets)
+                    .pointerInput(settings.landscapeTopBarMode) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                if (event.changes.any { it.pressed && !it.previousPressed }) {
+                                    shellViewModel.onPrimaryScreenTouched(settings.landscapeTopBarMode)
+                                }
+                            }
+                        }
+                    }
             ) {
-                KoreNavigationRail(
-                    tabs = shellState.tabs,
-                    currentTab = shellState.currentTab,
-                    compactHeight = adaptiveLayout.isCompactHeight,
-                    onSelectTab = selectTabCoordinated
-                )
-                Box(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .fillMaxHeight()
-                        .background(MaterialTheme.colorScheme.outline)
-                )
                 Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
+                    modifier = Modifier.fillMaxSize()
                 ) {
                     KoreTopDeckHeader(
                         useHardwareDualScreen = useHardwareDualScreen,
                         useSplitDualScreen = useSplitDualScreen,
-                        swapActive = swapActive,
+                        swapActive = settings.swapPrimaryAndSecondaryScreens,
                         overlayActive = shellState.isSecondaryOverlayActive,
-                        sidePaneActive = sidePaneAllowedForTab,
-                        compactHeight = adaptiveLayout.isCompactHeight,
                         showHeaderAllAppsFallback = !isAnyDualCompanionVisible,
                         deviceQuickStatus = shellState.deviceQuickStatus,
                         onOpenAllApps = {
@@ -934,109 +1166,83 @@ fun MainAppDeck(
                         backActionLabel = dynamicBackLabel
                     )
                 }
-            }
-        } else {
-            Scaffold(
-                modifier = Modifier.fillMaxSize(),
-                containerColor = MaterialTheme.colorScheme.background,
-                contentWindowInsets = insets,
-                topBar = {
-                    KoreTopDeckHeader(
-                        useHardwareDualScreen = useHardwareDualScreen,
-                        useSplitDualScreen = useSplitDualScreen,
-                        swapActive = swapActive,
-                        overlayActive = shellState.isSecondaryOverlayActive,
-                        sidePaneActive = false,
-                        compactHeight = adaptiveLayout.isCompactHeight,
-                        showHeaderAllAppsFallback = !isAnyDualCompanionVisible,
-                        deviceQuickStatus = shellState.deviceQuickStatus,
-                        onOpenAllApps = {
-                            shellViewModel.openAllAppsSheet(libraryViewModel::ensureInstalledAppsLoaded)
-                        }
-                    )
-                },
-                bottomBar = {
-                    Column {
-                        ControllerPromptBar(
-                            buttonLayout = settings.buttonLayout,
-                            compactMode = adaptiveLayout.showCompactPromptBar,
-                            extraHints = dynamicLegendHints,
-                            confirmActionLabel = dynamicConfirmLabel,
-                            backActionLabel = dynamicBackLabel
-                        )
-                        KoreBottomNavigationBar(
-                            tabs = shellState.tabs,
-                            currentTab = shellState.currentTab,
-                            onSelectTab = selectTabCoordinated
-                        )
-                    }
-                }
-            ) { innerPadding ->
-                mainContentBody(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
+
+                KoreLandscapeFloatingPageBar(
+                    tabs = shellState.tabs,
+                    currentTab = shellState.currentTab,
+                    visible = shellState.isLandscapePageBarVisible,
+                    inputMode = shellState.activeInputMode,
+                    onSelectTab = selectTabCoordinated,
+                    modifier = Modifier.align(Alignment.TopCenter)
                 )
-            }
-        }
 
-        // Edge-to-edge ambient AMOLED progress lines along top (Cyan) and bottom (Green + Light Purple)
-        PrimaryEdgeProgressOverlay(
-            state = edgeProgressState,
-            insets = insets,
-            modifier = Modifier.fillMaxSize()
-        )
+                // Edge-to-edge ambient AMOLED progress lines along top (Cyan) and bottom (Green + Light Purple)
+                PrimaryEdgeProgressOverlay(
+                    state = edgeProgressState,
+                    insets = WindowInsets(0, 0, 0, 0),
+                    modifier = Modifier.fillMaxSize()
+                )
 
-        if (shellState.dialogs.showAllAppsSheet) {
-            val pinnedPackages = libraryState.allGames
-                .filter { it.isAndroidApp }
-                .map { it.filePath }
-                .toSet()
-            AllAppsDrawerDialog(
-                installedApps = libraryState.installedApps,
-                pinnedAndroidPackages = pinnedPackages,
-                maxListHeight = adaptiveLayout.maxDialogListHeight,
-                onLaunchApp = { app ->
-                    shellViewModel.launchInstalledAppFromDrawer(
-                        app = app,
-                        persistentSecondaryOverlay = settings.persistentSecondaryOverlay,
-                        onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
+                if (shellState.dialogs.showAllAppsSheet) {
+                    val pinnedPackages = libraryState.allGames
+                        .filter { it.isAndroidApp }
+                        .map { it.filePath }
+                        .toSet()
+                    AllAppsDrawerDialog(
+                        installedApps = libraryState.installedApps,
+                        pinnedAndroidPackages = pinnedPackages,
+                        maxListHeight = adaptiveLayout.maxDialogListHeight,
+                        onLaunchApp = { app ->
+                            shellViewModel.launchInstalledAppFromDrawer(
+                                app = app,
+                                persistentSecondaryOverlay = settings.persistentSecondaryOverlay,
+                                onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
+                            )
+                        },
+                        onTogglePinToAndroidFolder = libraryViewModel::toggleInstalledAndroidGame,
+                        onOpenAndroidSettings = {
+                            shellViewModel.closeAllAppsSheet()
+                            runCatching {
+                                context.startActivity(
+                                    shellViewModel.permissionsManager.createSystemSettingsIntent()
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        },
+                        onSwitchDefaultLauncher = {
+                            shellViewModel.closeAllAppsSheet()
+                            runCatching {
+                                context.startActivity(
+                                    shellViewModel.permissionsManager.createSwitchHomeLauncherIntent()
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        },
+                        onDismiss = shellViewModel::closeAllAppsSheet
                     )
-                },
-                onTogglePinToAndroidFolder = libraryViewModel::toggleInstalledAndroidGame,
-                onOpenAndroidSettings = {
-                    shellViewModel.closeAllAppsSheet()
-                    runCatching {
-                        context.startActivity(
-                            shellViewModel.permissionsManager.createSystemSettingsIntent()
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    }
-                },
-                onSwitchDefaultLauncher = {
-                    shellViewModel.closeAllAppsSheet()
-                    runCatching {
-                        context.startActivity(
-                            shellViewModel.permissionsManager.createSwitchHomeLauncherIntent()
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    }
-                },
-                onDismiss = shellViewModel::closeAllAppsSheet
-            )
-        }
+                }
 
-        if (settingsState.showUpdateDialog && availableRelease != null) {
-            GitHubUpdateDialog(
-                release = availableRelease,
-                apkDownloadState = settingsState.apkDownloadState,
-                maxContentHeight = adaptiveLayout.maxDialogListHeight,
-                isSafeUrl = settingsViewModel::isSafeGitHubUrl,
-                onStartDownload = settingsViewModel::downloadApkUpdate,
-                onCancelDownload = settingsViewModel::cancelApkUpdateDownload,
-                onSkipThisBuild = { settingsViewModel.dismissUpdateForTag(availableRelease.tagName) },
-                onDismiss = settingsViewModel::closeUpdateDialog
-            )
+                if (settingsState.showUpdateDialog && availableRelease != null) {
+                    GitHubUpdateDialog(
+                        release = availableRelease,
+                        apkDownloadState = settingsState.apkDownloadState,
+                        maxContentHeight = adaptiveLayout.maxDialogListHeight,
+                        isSafeUrl = settingsViewModel::isSafeGitHubUrl,
+                        onStartDownload = settingsViewModel::downloadApkUpdate,
+                        onCancelDownload = settingsViewModel::cancelApkUpdateDownload,
+                        onSkipThisBuild = { settingsViewModel.dismissUpdateForTag(availableRelease.tagName) },
+                        onDismiss = settingsViewModel::closeUpdateDialog
+                    )
+                }
+
+                // Inline Top-Screen-constrained overlay host for modals during Portrait Thor Simulator
+                if (topScreenModalHost != null) {
+                    TopScreenModalOverlayHost(
+                        state = topScreenModalHost,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
         }
     }
 }

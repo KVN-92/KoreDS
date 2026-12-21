@@ -7,7 +7,11 @@ data class ControllerTesterState(
     val isCapturing: Boolean = false,
     val pressedKeyCodes: Set<Int> = emptySet(),
     val lastButtonLabel: String? = null,
-    val totalPressCount: Int = 0
+    val totalPressCount: Int = 0,
+    val leftStickX: Float = 0f,
+    val leftStickY: Float = 0f,
+    val rightStickX: Float = 0f,
+    val rightStickY: Float = 0f
 )
 
 object ControllerKeyCatalog {

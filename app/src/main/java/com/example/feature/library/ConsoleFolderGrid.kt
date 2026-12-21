@@ -422,7 +422,10 @@ internal fun ConsoleFolderGrid(
                         Text(
                             text = "${stringResource(R.string.local_consoles_header)} • $totalIndexedGames Titles",
                             style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                         TextButton(
                             onClick = onOpenAndroidPicker,
@@ -432,7 +435,11 @@ internal fun ConsoleFolderGrid(
                         ) {
                             Icon(Icons.Default.Android, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.local_add_android_games))
+                            Text(
+                                text = stringResource(R.string.local_add_android_games),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -527,13 +534,15 @@ private fun PendingLibraryChangeBanner(
                         is PendingLibraryChangePrompt.NewUpdateApkDetected -> onInstallApk(prompt.apkFilePath)
                     }
                 },
-                modifier = Modifier.height(48.dp)
+                modifier = Modifier.heightIn(min = 48.dp)
             ) {
                 Text(
-                    when (prompt) {
+                    text = when (prompt) {
                         is PendingLibraryChangePrompt.NewRomsDetected -> "Scan Now"
                         is PendingLibraryChangePrompt.NewUpdateApkDetected -> "Install"
-                    }
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             IconButton(onClick = onDismiss) {
@@ -688,13 +697,13 @@ private fun ContinuePlayingStrip(
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
                     modifier = Modifier
-                        .width(214.dp)
-                        .height(74.dp)
+                        .width(224.dp)
+                        .heightIn(min = 78.dp)
                         .clickable { onLaunchGame(game) }
                 ) {
                     Row(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .fillMaxWidth()
                             .padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -703,7 +712,7 @@ private fun ContinuePlayingStrip(
                             shape = RoundedCornerShape(8.dp),
                             color = ObsidianDeck,
                             modifier = Modifier
-                                .height(58.dp)
+                                .height(60.dp)
                                 .aspectRatio(0.8f)
                         ) {
                             if (coverReq != null) {
@@ -724,7 +733,7 @@ private fun ContinuePlayingStrip(
                                 text = game.displayTitle,
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             val pt = PlaytimeTracker.formatPlayTime(game.totalPlayTimeMs).ifBlank { "${game.launchCount}x" }
@@ -732,7 +741,8 @@ private fun ContinuePlayingStrip(
                                 text = "${sys?.shortBadge ?: game.consoleSlug.uppercase()} • $pt",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = CloudEmerald,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         Icon(
@@ -852,38 +862,38 @@ private fun SingleScreenConsoleToolbar(
             FilledTonalButton(
                 onClick = onScanFolders,
                 modifier = Modifier
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("scan_folders_button"),
                 contentPadding = PaddingValues(horizontal = 14.dp)
             ) {
                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.local_scan_library))
+                Text(stringResource(R.string.local_scan_library), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
 
             if (scrapeProgress.isScraping) {
                 OutlinedButton(
                     onClick = onCancelScrape,
                     modifier = Modifier
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("cancel_scrape_button"),
                     contentPadding = PaddingValues(horizontal = 14.dp)
                 ) {
                     Icon(Icons.Default.Close, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Cancel")
+                    Text("Cancel", maxLines = 1)
                 }
             } else {
                 OutlinedButton(
                     onClick = onScrapeAll,
                     modifier = Modifier
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("scrape_all_button"),
                     contentPadding = PaddingValues(horizontal = 14.dp)
                 ) {
                     Icon(Icons.Default.ImageSearch, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.local_scrape_art))
+                    Text(stringResource(R.string.local_scrape_art), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

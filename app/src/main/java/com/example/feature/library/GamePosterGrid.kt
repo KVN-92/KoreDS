@@ -252,7 +252,9 @@ internal fun ColumnScope.GamePosterGrid(
                 Text(
                     text = headerSubtitle,
                     style = MaterialTheme.typography.labelMedium,
-                    color = accent
+                    color = accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -274,11 +276,15 @@ internal fun ColumnScope.GamePosterGrid(
                 if (system?.isVirtualAndroid == true) {
                     FilledTonalButton(
                         onClick = onOpenAndroidPicker,
-                        modifier = Modifier.height(48.dp)
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Icon(Icons.Default.Android, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.local_add_android_games))
+                        Text(
+                            text = stringResource(R.string.local_add_android_games),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 } else if (selectedConsoleSlug != null) {
                     IconButton(
@@ -666,7 +672,7 @@ private fun SingleScreenGameDock(
                 Text(
                     text = game.displayTitle,
                     style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
@@ -701,12 +707,12 @@ private fun SingleScreenGameDock(
             Button(
                 onClick = onLaunch,
                 modifier = Modifier
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("single_screen_launch_button")
             ) {
                 Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Play")
+                Text("Play", maxLines = 1)
             }
         }
     }

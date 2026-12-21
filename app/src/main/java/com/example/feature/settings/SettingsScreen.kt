@@ -21,8 +21,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import com.example.ui.components.KoreAlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -44,6 +44,7 @@ import com.example.core.storage.KoreWorkspaceManager
 import com.example.data.local.DisplayMode
 import com.example.data.local.FaceButtonLayout
 import com.example.data.local.GridDensity
+import com.example.data.local.LandscapeTopBarMode
 import com.example.data.local.RommAuthMode
 import com.example.data.remote.ScrapeProgress
 import com.example.feature.shell.SettingsCategory
@@ -80,6 +81,7 @@ fun SettingsScreen(
     onSetSwapPrimaryAndSecondaryScreens: (Boolean) -> Unit,
     onSetAppRefreshRate: (AppRefreshRate) -> Unit,
     onSetGridDensity: (GridDensity) -> Unit,
+    onSetLandscapeTopBarMode: (LandscapeTopBarMode) -> Unit = {},
     onSetHideEmptyConsoles: (Boolean) -> Unit = {},
     onSetShowHiddenGames: (Boolean) -> Unit = {},
     onSetCompanionOledDimSeconds: (Int) -> Unit = {},
@@ -257,6 +259,7 @@ fun SettingsScreen(
             onSetSwapPrimaryAndSecondaryScreens = onSetSwapPrimaryAndSecondaryScreens,
             onSetAppRefreshRate = onSetAppRefreshRate,
             onSetGridDensity = onSetGridDensity,
+            onSetLandscapeTopBarMode = onSetLandscapeTopBarMode,
             onSetHideEmptyConsoles = onSetHideEmptyConsoles,
             onSetShowHiddenGames = onSetShowHiddenGames,
             onSetCompanionOledDimSeconds = onSetCompanionOledDimSeconds
@@ -599,7 +602,7 @@ fun SettingsScreen(
     // Cancel-first confirmation dialog before restoring koreds_backup.json
     val pendingBackup = uiState.pendingFullBackupRestore
     if (pendingBackup != null) {
-        AlertDialog(
+        KoreAlertDialog(
             onDismissRequest = onCancelFullBackupRestore,
             title = { Text("Restore Full Backup?") },
             text = {

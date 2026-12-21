@@ -22,9 +22,9 @@ val CloudEmerald = Color(0xFF10B981)
 val EmeraldContainer = Color(0xFF093527)
 val AlertCrimson = Color(0xFFFF4D6D)
 
-val TextPrimary = Color(0xFFF3F6FC)
-val TextSecondary = Color(0xFF9BA7BE)
-val TextMuted = Color(0xFF647087)
+val TextPrimary = Color(0xFFF8FAFF)
+val TextSecondary = Color(0xFFB0BCD2)
+val TextMuted = Color(0xFF748199)
 
 fun consoleAccentColor(hex: Long): Color = Color(hex)
 

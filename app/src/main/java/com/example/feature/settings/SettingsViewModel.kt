@@ -17,6 +17,7 @@ import com.example.data.local.ConsoleOverrideEntity
 import com.example.data.local.DisplayMode
 import com.example.data.local.FaceButtonLayout
 import com.example.data.local.GridDensity
+import com.example.data.local.LandscapeTopBarMode
 import com.example.data.local.RommAuthMode
 import com.example.data.local.UserSettings
 import com.example.data.remote.ApkUpdateDownloadState
@@ -311,6 +312,9 @@ class SettingsViewModel(
                 analogDeadzone = s.analogDeadzone,
                 smoothRepeatScroll = s.smoothRepeatScroll,
                 uiSoundsEnabled = s.uiSoundsEnabled,
+                landscapeTopBarMode = runCatching {
+                    LandscapeTopBarMode.valueOf(s.landscapeTopBarMode)
+                }.getOrDefault(LandscapeTopBarMode.AUTO),
                 workspaceRootPath = s.workspaceRootPath,
                 useCustomRomsPath = s.useCustomRomsPath,
                 customRomsPath = s.customRomsPath,
@@ -412,7 +416,11 @@ class SettingsViewModel(
         val current = _controllerTesterState.value
         _controllerTesterState.value = current.copy(
             isCapturing = enabled,
-            pressedKeyCodes = emptySet()
+            pressedKeyCodes = emptySet(),
+            leftStickX = 0f,
+            leftStickY = 0f,
+            rightStickX = 0f,
+            rightStickY = 0f
         )
     }
 
@@ -434,6 +442,34 @@ class SettingsViewModel(
             pressedKeyCodes = nextPressed,
             lastButtonLabel = label,
             totalPressCount = if (isDown) current.totalPressCount + 1 else current.totalPressCount
+        )
+    }
+
+    fun onControllerTestStickAxes(
+        leftX: Float,
+        leftY: Float,
+        rightX: Float,
+        rightY: Float
+    ) {
+        val current = _controllerTesterState.value
+        if (!current.isCapturing) return
+        val clampedLX = leftX.coerceIn(-1f, 1f)
+        val clampedLY = leftY.coerceIn(-1f, 1f)
+        val clampedRX = rightX.coerceIn(-1f, 1f)
+        val clampedRY = rightY.coerceIn(-1f, 1f)
+        val movedLeft = kotlin.math.hypot(clampedLX.toDouble(), clampedLY.toDouble()) > 0.22
+        val movedRight = kotlin.math.hypot(clampedRX.toDouble(), clampedRY.toDouble()) > 0.22
+        val stickLabel = when {
+            movedLeft -> "Left Stick"
+            movedRight -> "Right Stick"
+            else -> current.lastButtonLabel
+        }
+        _controllerTesterState.value = current.copy(
+            leftStickX = clampedLX,
+            leftStickY = clampedLY,
+            rightStickX = clampedRX,
+            rightStickY = clampedRY,
+            lastButtonLabel = stickLabel
         )
     }
 
@@ -504,6 +540,10 @@ class SettingsViewModel(
 
     fun setUiSoundsEnabled(enabled: Boolean) {
         viewModelScope.launch { preferences.setUiSoundsEnabled(enabled) }
+    }
+
+    fun setLandscapeTopBarMode(mode: LandscapeTopBarMode) {
+        viewModelScope.launch { preferences.setLandscapeTopBarMode(mode) }
     }
 
     fun isSafeGitHubUrl(url: String): Boolean = githubUpdateClient.isSafeGitHubUrl(url)

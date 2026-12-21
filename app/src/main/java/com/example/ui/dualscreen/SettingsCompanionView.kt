@@ -2,8 +2,11 @@ package com.example.ui.dualscreen
 
 import android.view.KeyEvent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -374,6 +377,24 @@ fun SettingsCompanionView(
                             }
                         }
 
+                        // Live Analog Stick Telemetry (drives from both Virtual Thor and hardware sticks)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            PadStickGauge(
+                                label = "L-STICK",
+                                axisX = controllerTesterState.leftStickX,
+                                axisY = controllerTesterState.leftStickY
+                            )
+                            PadStickGauge(
+                                label = "R-STICK",
+                                axisX = controllerTesterState.rightStickX,
+                                axisY = controllerTesterState.rightStickY
+                            )
+                        }
+
                         Text(
                             text = if (controllerTesterState.isCapturing) {
                                 stringResource(R.string.companion_pad_test_active)
@@ -497,6 +518,49 @@ private fun PadKeyChip(
         }
     }
 }
+
+@Composable
+private fun PadStickGauge(
+    label: String,
+    axisX: Float,
+    axisY: Float
+) {
+    val active = kotlin.math.hypot(axisX.toDouble(), axisY.toDouble()) > 0.12
+    val primary = MaterialTheme.colorScheme.primary
+    val outline = MaterialTheme.colorScheme.outline
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Canvas(modifier = Modifier.size(28.dp)) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val radius = (size.minDimension / 2f) - 2.dp.toPx()
+            drawCircle(
+                color = if (active) primary else outline,
+                radius = radius,
+                center = center,
+                style = Stroke(width = 1.4.dp.toPx())
+            )
+            val dot = Offset(
+                x = center.x + axisX.coerceIn(-1f, 1f) * (radius * 0.65f),
+                y = center.y + axisY.coerceIn(-1f, 1f) * (radius * 0.65f)
+            )
+            drawCircle(
+                color = if (active) primary else Color.White.copy(alpha = 0.5f),
+                radius = 4.dp.toPx(),
+                center = dot
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (active) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
 
 @Composable
 private fun PadKeyDot(

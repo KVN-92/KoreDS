@@ -11,8 +11,8 @@
     <!-- Dual-Screen & Header -->
     <string name="dual_screen_hardware_active">2ND DISPLAY ACTIVE</string>
     <string name="dual_screen_sim_active">SPLIT PREVIEW</string>
-    <string name="dual_screen_side_pane_active">SIDE PANE</string>
-    <string name="dual_screen_single_mode">ADAPTIVE</string>
+    <string name="dual_screen_thor_sim">THOR SIM</string>
+    <string name="dual_screen_thor_sim_swapped">THOR SWAPPED</string>
 
     <!-- Local Library -->
     <string name="local_consoles_header">Console Systems</string>
@@ -199,6 +199,11 @@
     <string name="settings_refresh_60hz">60 Hz</string>
     <string name="settings_refresh_120hz">120 Hz</string>
     <string name="settings_refresh_supported_prefix">Panel modes: %1$s</string>
+    <string name="settings_landscape_bar_title">Landscape Page Bar</string>
+    <string name="settings_landscape_bar_desc">Auto-hides after 2.5s in controller mode and stays hovering on screen tap in landscape</string>
+    <string name="settings_landscape_bar_auto">Auto</string>
+    <string name="settings_landscape_bar_hover">Always Hover</string>
+    <string name="settings_landscape_bar_autohide">Always Auto-Hide</string>
 
     <!-- Context-Aware Zero-Redundancy Companion Views -->
     <string name="companion_tab_local_console">LIBRARY COMMAND DECK</string>

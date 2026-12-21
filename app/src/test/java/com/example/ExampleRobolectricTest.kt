@@ -32,144 +32,110 @@ class ExampleRobolectricTest {
 
     @Test
     @Config(sdk = [36], qualifiers = "w411dp-h891dp-port")
-    fun portraitPhone_usesBottomNavigationBarAndSwitchesTabsAndDensity() {
-        composeRule.onNodeWithTag("kore_bottom_navigation_bar").assertIsDisplayed()
+    fun portraitPhone_autoActivatesAynThorDualScreenAndVirtualControllerDeck() {
+        composeRule.onNodeWithTag("portrait_thor_simulator_host").assertIsDisplayed()
+        composeRule.onNodeWithTag("thor_top_16_9_frame").assertIsDisplayed()
+        composeRule.onNodeWithTag("thor_middle_31_27_frame").assertIsDisplayed()
+        composeRule.onNodeWithTag("virtual_thor_controller_deck").assertIsDisplayed()
+        composeRule.onNodeWithTag("kore_landscape_top_page_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("kore_bottom_navigation_bar").assertDoesNotExist()
+        composeRule.onNodeWithTag("side_companion_pane").assertDoesNotExist()
+        composeRule.onNodeWithTag("header_display_mode_badge").assertIsDisplayed()
+
+        // Both stacked screens + virtual AYN Thor deck controls are active simultaneously
         composeRule.onNodeWithTag("console_folders_grid").assertIsDisplayed()
+        composeRule.onNodeWithTag("bottom_companion_deck").assertIsDisplayed()
+        composeRule.onNodeWithTag("companion_sleep_screen_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("thor_left_stick").assertIsDisplayed()
+        composeRule.onNodeWithTag("thor_dpad").assertIsDisplayed()
+        composeRule.onNodeWithTag("thor_btn_a").assertIsDisplayed()
+        composeRule.onNodeWithTag("thor_btn_b").assertIsDisplayed()
+        composeRule.onNodeWithTag("thor_btn_x").assertIsDisplayed()
+        composeRule.onNodeWithTag("thor_btn_y").assertIsDisplayed()
+        composeRule.onNodeWithTag("thor_right_stick").assertIsDisplayed()
+        composeRule.onNodeWithTag("thor_btn_l1").assertIsDisplayed()
+        composeRule.onNodeWithTag("thor_btn_r1").assertIsDisplayed()
+        composeRule.onNodeWithTag("thor_btn_ayn").assertIsDisplayed()
 
-        // Single-Screen mode must hide all dual-screen chrome AND restore offloaded Local Library controls on Primary
-        composeRule.onNodeWithTag("split_simulator_toggle").assertDoesNotExist()
-        composeRule.onNodeWithTag("bottom_companion_deck").assertDoesNotExist()
-        composeRule.onNodeWithTag("local_search_input").assertIsDisplayed()
-        composeRule.onNodeWithTag("local_voice_search_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("scan_folders_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("scrape_all_button").assertIsDisplayed()
+        // Companion offloads search/scan cleanly off the Top Screen just like physical Thor hardware
+        composeRule.onNodeWithTag("local_search_input").assertDoesNotExist()
+        composeRule.onNodeWithTag("companion_search_trigger").assertIsDisplayed()
 
-        // Navigate across Cloud Library, RetroAchievements, and Settings tabs
-        composeRule.onNodeWithTag("tab_cloud_library").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("cloud_configure_romm_button")
-            .performScrollTo()
-            .assertIsDisplayed()
+        // Exact 16:9 Top and full-width 31:27 Companion aspect ratios + vertical ordering above controller deck
+        val topBounds = composeRule.onNodeWithTag("thor_top_16_9_frame").fetchSemanticsNode().boundsInRoot
+        val middleBounds = composeRule.onNodeWithTag("thor_middle_31_27_frame").fetchSemanticsNode().boundsInRoot
+        val deckTop = composeRule.onNodeWithTag("virtual_thor_controller_deck").fetchSemanticsNode().boundsInRoot.top
+        assertEquals(topBounds.width, middleBounds.width, 1.5f)
+        assertEquals(9f / 16f, topBounds.height / topBounds.width, 0.02f)
+        assertEquals(27f / 31f, middleBounds.height / middleBounds.width, 0.02f)
+        org.junit.Assert.assertTrue("Top 16:9 frame should sit above Middle 31:27 frame", topBounds.top < middleBounds.top)
+        org.junit.Assert.assertTrue("Middle 31:27 frame should sit above Virtual Thor Deck", middleBounds.top < deckTop)
 
-        composeRule.onNodeWithTag("tab_retro_achievements").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("ra_configure_button")
-            .performScrollTo()
-            .assertIsDisplayed()
+        // Companion Sleep blacks out the 31:27 screen, and pressing glowing center AYN button wakes/reclaims it like Home
+        composeRule.onNodeWithTag("companion_sleep_screen_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodes(hasTestTag("thor_secondary_sleeping"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("thor_secondary_sleeping").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("tab_settings").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_list").assertIsDisplayed()
-
-        // In Single-Screen mode, dual-screen settings & overlay permission must stay hidden
-        composeRule.onNodeWithTag("display_mode_auto").assertIsDisplayed()
-        composeRule.onNodeWithTag("display_mode_single").assertIsDisplayed()
-        composeRule.onNodeWithTag("display_mode_dual").assertIsDisplayed()
-        composeRule.onNodeWithTag("swap_primary_secondary_toggle").assertDoesNotExist()
-        composeRule.onNodeWithTag("dual_screen_hardware_status_row").assertDoesNotExist()
-
-        // Refresh Rate selector (30 / 60 / 120 Hz) is visible in Single-Screen mode
-        composeRule.onNodeWithTag("refresh_rate_30").performScrollTo().assertIsDisplayed().performClick()
-        composeRule.onNodeWithTag("refresh_rate_120").performScrollTo().assertIsDisplayed().performClick()
-        composeRule.onNodeWithTag("refresh_rate_60").performScrollTo().assertIsDisplayed().performClick()
-
-        composeRule.onNodeWithTag("density_compact").performScrollTo().assertIsDisplayed().performClick()
-        composeRule.onNodeWithTag("settings_list").performScrollToIndex(1)
-        composeRule.onNodeWithTag("permissions_hub_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("permission_set_default_home").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("perm_row_overlay").assertDoesNotExist()
-        composeRule.onNodeWithTag("toggle_persistent_overlay").assertDoesNotExist()
-
-        // Switch to Dual-Screen mode inside Settings -> Settings Companion Telemetry, Storage Meter, Pad Test & Swap appear
-        composeRule.onNodeWithTag("settings_list").performScrollToIndex(0)
-        composeRule.onNodeWithTag("display_mode_dual").performScrollTo().performClick()
+        composeRule.onNodeWithTag("thor_btn_ayn").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
             composeRule.onAllNodes(hasTestTag("bottom_companion_deck"))
-                .fetchSemanticsNodes().isNotEmpty() &&
-                composeRule.onAllNodes(hasTestTag("swap_primary_secondary_toggle"))
-                    .fetchSemanticsNodes().isNotEmpty() &&
-                composeRule.onAllNodes(hasTestTag("companion_settings_telemetry"))
-                    .fetchSemanticsNodes().isNotEmpty()
+                .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("bottom_companion_deck").assertIsDisplayed()
-        composeRule.onNodeWithTag("companion_settings_telemetry").assertIsDisplayed()
-        composeRule.onNodeWithTag("companion_storage_meter").assertIsDisplayed()
-        composeRule.onNodeWithTag("companion_pad_test_toggle").assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("companion_pad_test_toggle").performClick()
-        composeRule.waitForIdle()
+    }
 
-        val unswappedMainTop = composeRule.onNodeWithTag("main_app_deck").fetchSemanticsNode().boundsInRoot.top
-        val unswappedCompanionTop = composeRule.onNodeWithTag("bottom_companion_deck").fetchSemanticsNode().boundsInRoot.top
-        org.junit.Assert.assertTrue(
-            "Before swapping, MainAppDeck should sit above BottomCompanionDeck",
-            unswappedMainTop < unswappedCompanionTop
-        )
-
-        // Enable Settings-only Swap Primary & Secondary Screens -> Companion moves above Main App Shell (with Settings!)
-        composeRule.onNodeWithTag("swap_primary_secondary_toggle").performScrollTo().performClick()
-        composeRule.waitUntil(timeoutMillis = 3000) {
-            val mainTop = composeRule.onNodeWithTag("main_app_deck").fetchSemanticsNode().boundsInRoot.top
-            val companionTop = composeRule.onNodeWithTag("bottom_companion_deck").fetchSemanticsNode().boundsInRoot.top
-            companionTop < mainTop
-        }
-
-        // Verify zero-redundancy offloading on Local Library in Dual-Screen mode
-        composeRule.onNodeWithTag("tab_local_library").performClick()
-        composeRule.waitUntil(timeoutMillis = 3000) {
-            composeRule.onAllNodes(hasTestTag("companion_search_trigger"))
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag("local_search_input").assertDoesNotExist()
-        composeRule.onNodeWithTag("scan_folders_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("scrape_all_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("companion_search_trigger").assertIsDisplayed()
-        composeRule.onNodeWithTag("companion_scan_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("companion_scrape_button").assertIsDisplayed()
-
-        // Clean up DataStore state back to default AUTO + unswapped so subsequent tests start fresh
-        composeRule.onNodeWithTag("tab_settings").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("swap_primary_secondary_toggle").performScrollTo().performClick()
-        composeRule.onNodeWithTag("display_mode_auto").performScrollTo().performClick()
-        composeRule.waitUntil(timeoutMillis = 3000) {
-            composeRule.onAllNodes(hasTestTag("bottom_companion_deck"))
-                .fetchSemanticsNodes().isEmpty()
-        }
-
-        // Switching back to Single-Screen automatically restores Local Library controls on Primary
-        composeRule.onNodeWithTag("tab_local_library").performClick()
-        composeRule.waitUntil(timeoutMillis = 3000) {
-            composeRule.onAllNodes(hasTestTag("local_search_input"))
-                .fetchSemanticsNodes().isNotEmpty()
-        }
+    @Test
+    @Config(sdk = [36], qualifiers = "w420dp-h480dp-port")
+    fun squareMultiWindow_staysInStandardModeInsteadOfCrammingThorRig() {
+        composeRule.onNodeWithTag("portrait_thor_simulator_host").assertDoesNotExist()
+        composeRule.onNodeWithTag("virtual_thor_controller_deck").assertDoesNotExist()
+        composeRule.onNodeWithTag("console_folders_grid").assertIsDisplayed()
         composeRule.onNodeWithTag("local_search_input").assertIsDisplayed()
     }
 
     @Test
     @Config(sdk = [36], qualifiers = "w800dp-h380dp-land")
-    fun landscapeHandheld_usesNavigationRailWithoutCrampingGrid() {
-        composeRule.onNodeWithTag("kore_navigation_rail").assertIsDisplayed()
-        composeRule.onNodeWithTag("console_folders_grid").assertIsDisplayed()
-        composeRule.onNodeWithTag("local_voice_search_button").assertIsDisplayed()
+    fun landscapeHandheld_usesFullWidthFloatingTopBarAndHidesSingleModeBadge() {
+        composeRule.onNodeWithTag("kore_landscape_top_page_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("kore_bottom_navigation_bar").assertDoesNotExist()
         composeRule.onNodeWithTag("side_companion_pane").assertDoesNotExist()
+        composeRule.onNodeWithTag("portrait_thor_simulator_host").assertDoesNotExist()
+        composeRule.onNodeWithTag("header_display_mode_badge").assertDoesNotExist()
+        composeRule.onNodeWithTag("console_folders_grid").assertIsDisplayed()
+        composeRule.onNodeWithTag("local_search_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("local_voice_search_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("header_all_apps_button").assertIsDisplayed()
     }
 
     @Test
     @Config(sdk = [36], qualifiers = "w1024dp-h768dp-land")
-    fun tabletAndUnfoldedFoldable_usesNavigationRailAndAutoSideDetailPane() {
-        composeRule.onNodeWithTag("kore_navigation_rail").assertIsDisplayed()
+    fun tabletAndUnfoldedFoldable_expandsFullWidthWithoutSidePane() {
+        composeRule.onNodeWithTag("kore_landscape_top_page_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("kore_bottom_navigation_bar").assertDoesNotExist()
+        composeRule.onNodeWithTag("side_companion_pane").assertDoesNotExist()
+        composeRule.onNodeWithTag("portrait_thor_simulator_host").assertDoesNotExist()
+        composeRule.onNodeWithTag("header_display_mode_badge").assertDoesNotExist()
         composeRule.onNodeWithTag("console_folders_grid").assertIsDisplayed()
-        composeRule.onNodeWithTag("side_companion_pane").assertIsDisplayed()
 
-        // Side companion pane offloads Local Library search & utility buttons off Primary
-        composeRule.onNodeWithTag("local_search_input").assertDoesNotExist()
-        composeRule.onNodeWithTag("companion_search_trigger").assertIsDisplayed()
-
-        // Dedicated All Apps shortcut on companion deck opens searchable All Apps launcher drawer on Primary
-        composeRule.onNodeWithTag("companion_all_apps_button").assertIsDisplayed().performClick()
+        // Single-screen tools stay restored on Primary since wide Side Pane is removed
+        composeRule.onNodeWithTag("local_search_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("header_all_apps_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("all_apps_drawer_dialog").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w768dp-h1024dp-port")
+    fun portraitTablet_staysFullWidthWithoutPhoneThorSimulator() {
+        composeRule.onNodeWithTag("portrait_thor_simulator_host").assertDoesNotExist()
+        composeRule.onNodeWithTag("virtual_thor_controller_deck").assertDoesNotExist()
+        composeRule.onNodeWithTag("side_companion_pane").assertDoesNotExist()
+        composeRule.onNodeWithTag("kore_bottom_navigation_bar").assertDoesNotExist()
+        composeRule.onNodeWithTag("kore_landscape_top_page_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("console_folders_grid").assertIsDisplayed()
     }
 
     @Test

@@ -13,6 +13,7 @@ import com.example.data.local.DisplayMode
 import com.example.data.local.FaceButtonLayout
 import com.example.data.local.GameEntity
 import com.example.data.local.GridDensity
+import com.example.data.local.LandscapeTopBarMode
 import com.example.data.local.RommAuthMode
 import com.example.data.local.UserSettings
 import com.example.data.scanner.MultiDiscFilter
@@ -20,7 +21,9 @@ import com.example.feature.library.GameSortOrder
 import com.example.feature.library.LibraryShelf
 import com.example.feature.library.LocalLibraryDomain
 import com.example.feature.shell.ControllerMotionEngine
+import com.example.feature.shell.LandscapeTopBarStateMachine
 import com.example.feature.shell.NavDirection
+import com.example.feature.shell.ShellInputMode
 import com.example.model.ConsoleCatalog
 import com.example.model.SecondScreenLaunchPolicy
 import com.example.system.AppRefreshRate
@@ -128,6 +131,7 @@ class CoreUpgradesUnitTest {
             swapPrimaryAndSecondaryScreens = true,
             appRefreshRate = AppRefreshRate.HZ_120,
             gridDensity = GridDensity.COMPACT,
+            landscapeTopBarMode = LandscapeTopBarMode.ALWAYS_HOVER,
             hideEmptyConsoles = false,
             showHiddenGames = true,
             companionOledDimSeconds = 60,
@@ -179,6 +183,7 @@ class CoreUpgradesUnitTest {
         val parsed = requireNotNull(FullBackupCodec.deserialize(json)) { "Expected serialized backup JSON to deserialize" }
         assertEquals(DisplayMode.DUAL_SCREEN.name, parsed.settings.displayMode)
         assertEquals(AppRefreshRate.HZ_120.name, parsed.settings.appRefreshRate)
+        assertEquals(LandscapeTopBarMode.ALWAYS_HOVER.name, parsed.settings.landscapeTopBarMode)
         assertEquals(60, parsed.settings.companionOledDimSeconds)
         assertEquals(0.30f, parsed.settings.analogDeadzone, 0.001f)
         assertEquals("/storage/1234-5678/ROMs", parsed.settings.secondaryRomsPath)
@@ -350,6 +355,57 @@ class CoreUpgradesUnitTest {
         assertEquals("game", KoreWorkspaceManager.romBaseName(".."))
         assertEquals("game", KoreWorkspaceManager.romBaseName("../.."))
         assertEquals("secret", KoreWorkspaceManager.romBaseName("../../secret.zip"))
+    }
+
+    @Test
+    fun landscapeTopBarStateMachine_handlesAutoHideTouchPinControllerTakeoverAndModes() {
+        // 1. Launch in AUTO shows briefly then auto-hides after timer
+        val entered = LandscapeTopBarStateMachine.onLandscapeEntered(LandscapeTopBarMode.AUTO)
+        assertEquals(ShellInputMode.CONTROLLER, entered.inputMode)
+        assertTrue(entered.isVisible)
+        assertTrue(entered.shouldScheduleAutoHide)
+        val afterDelay = LandscapeTopBarStateMachine.onAutoHideTimerExpired(entered, LandscapeTopBarMode.AUTO)
+        assertFalse(afterDelay.isVisible)
+
+        // 2. LB/RB reveals bar & schedules 2.5s auto-hide; D-pad hides immediately
+        val lbPressed = LandscapeTopBarStateMachine.onControllerTabSwitch(LandscapeTopBarMode.AUTO)
+        assertTrue(lbPressed.isVisible)
+        assertTrue(lbPressed.shouldScheduleAutoHide)
+        val dpadMoved = LandscapeTopBarStateMachine.onControllerDirectionalInput(LandscapeTopBarMode.AUTO)
+        assertFalse(dpadMoved.isVisible)
+        assertFalse(dpadMoved.shouldScheduleAutoHide)
+
+        // 3. Touch pins bar visible in AUTO without scheduling auto-hide; timer expiry keeps it visible
+        val touched = LandscapeTopBarStateMachine.onPrimaryScreenTouched(LandscapeTopBarMode.AUTO)
+        assertEquals(ShellInputMode.TOUCH, touched.inputMode)
+        assertTrue(touched.isVisible)
+        assertFalse(touched.shouldScheduleAutoHide)
+        val stillPinned = LandscapeTopBarStateMachine.onAutoHideTimerExpired(touched, LandscapeTopBarMode.AUTO)
+        assertTrue(stillPinned.isVisible)
+
+        // 4. Any controller button switches back from TOUCH to CONTROLLER and schedules auto-hide
+        val buttonBack = LandscapeTopBarStateMachine.onControllerOtherButtonInput(touched, LandscapeTopBarMode.AUTO)
+        assertEquals(ShellInputMode.CONTROLLER, buttonBack.inputMode)
+        assertTrue(buttonBack.isVisible)
+        assertTrue(buttonBack.shouldScheduleAutoHide)
+        val hiddenAgain = LandscapeTopBarStateMachine.onAutoHideTimerExpired(buttonBack, LandscapeTopBarMode.AUTO)
+        assertFalse(hiddenAgain.isVisible)
+
+        // 5. ALWAYS_HOVER keeps bar visible even on D-pad and timer expiry
+        val hoverDpad = LandscapeTopBarStateMachine.onControllerDirectionalInput(LandscapeTopBarMode.ALWAYS_HOVER)
+        assertTrue(hoverDpad.isVisible)
+        assertFalse(hoverDpad.shouldScheduleAutoHide)
+
+        // 6. ALWAYS_AUTO_HIDE schedules auto-hide even after screen touch
+        val autoHideTouch = LandscapeTopBarStateMachine.onPrimaryScreenTouched(LandscapeTopBarMode.ALWAYS_AUTO_HIDE)
+        assertEquals(ShellInputMode.TOUCH, autoHideTouch.inputMode)
+        assertTrue(autoHideTouch.isVisible)
+        assertTrue(autoHideTouch.shouldScheduleAutoHide)
+        val autoHideExpired = LandscapeTopBarStateMachine.onAutoHideTimerExpired(
+            autoHideTouch,
+            LandscapeTopBarMode.ALWAYS_AUTO_HIDE
+        )
+        assertFalse(autoHideExpired.isVisible)
     }
 
     private fun sampleGame(

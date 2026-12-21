@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -171,12 +172,16 @@ fun CloudLibraryScreen(
                         Button(
                             onClick = onNavigateToSettings,
                             modifier = Modifier
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("cloud_configure_romm_button")
                         ) {
                             Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.cloud_open_settings))
+                            Text(
+                                text = stringResource(R.string.cloud_open_settings),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -226,18 +231,23 @@ fun CloudLibraryScreen(
                 }
             }
 
+            Spacer(modifier = Modifier.width(8.dp))
             FilledTonalButton(
                 onClick = {
                     if (selectedPlatform != null) onOpenPlatform(selectedPlatform)
                     else onRefreshPlatforms()
                 },
                 modifier = Modifier
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("cloud_sync_button")
             ) {
                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.cloud_refresh))
+                Text(
+                    text = stringResource(R.string.cloud_refresh),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
@@ -445,7 +455,7 @@ private fun RommPlatformCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(cardHeight)
+                .heightIn(min = cardHeight)
                 .background(
                     Brush.linearGradient(listOf(accent.copy(alpha = 0.24f), ObsidianDeck))
                 )
@@ -471,6 +481,8 @@ private fun RommPlatformCard(
                             text = "${platform.romCount}",
                             style = MaterialTheme.typography.labelMedium,
                             color = CloudEmerald,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                         )
                     }
@@ -479,12 +491,14 @@ private fun RommPlatformCard(
                     Text(
                         text = "/${platform.mappedLocalSlug}/",
                         style = MaterialTheme.typography.labelSmall,
-                        color = accent
+                        color = accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = platform.name,
                         style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -573,7 +587,10 @@ private fun RommGameCard(
                             Text(
                                 text = stringResource(R.string.cloud_badge_downloaded),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = CloudEmerald
+                                color = CloudEmerald,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -599,15 +616,16 @@ private fun RommGameCard(
                 Text(
                     text = rom.name,
                     style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = "${formatBytes(rom.fileSizeBytes)} • /${rom.mappedLocalSlug}/",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 if (downloadTask?.status == DownloadStatus.DOWNLOADING) {
                     Spacer(modifier = Modifier.height(4.dp))

@@ -38,6 +38,12 @@ enum class GridDensity {
     SPACIOUS
 }
 
+enum class LandscapeTopBarMode(val label: String) {
+    AUTO("Auto"),
+    ALWAYS_HOVER("Always Hover"),
+    ALWAYS_AUTO_HIDE("Always Auto-Hide")
+}
+
 data class UserSettings(
     val rootRomsPath: String,
     val buttonLayout: FaceButtonLayout,
@@ -73,6 +79,7 @@ data class UserSettings(
     val analogDeadzone: Float = 0.25f,
     val smoothRepeatScroll: Boolean = true,
     val uiSoundsEnabled: Boolean = true,
+    val landscapeTopBarMode: LandscapeTopBarMode = LandscapeTopBarMode.AUTO,
     val lastRomFingerprint: String = "",
     val lastUpdatesFingerprint: String = ""
 ) {
@@ -166,6 +173,7 @@ class KorePreferences(private val context: Context) {
         val ANALOG_DEADZONE = floatPreferencesKey("analog_deadzone")
         val SMOOTH_REPEAT_SCROLL = booleanPreferencesKey("smooth_repeat_scroll")
         val UI_SOUNDS_ENABLED = booleanPreferencesKey("ui_sounds_enabled")
+        val LANDSCAPE_TOP_BAR_MODE = stringPreferencesKey("landscape_top_bar_mode")
         val LAST_ROM_FINGERPRINT = stringPreferencesKey("last_rom_fingerprint")
         val LAST_UPDATES_FINGERPRINT = stringPreferencesKey("last_updates_fingerprint")
     }
@@ -252,6 +260,11 @@ class KorePreferences(private val context: Context) {
             analogDeadzone = (prefs[Keys.ANALOG_DEADZONE] ?: 0.25f).coerceIn(0.10f, 0.45f),
             smoothRepeatScroll = prefs[Keys.SMOOTH_REPEAT_SCROLL] ?: true,
             uiSoundsEnabled = prefs[Keys.UI_SOUNDS_ENABLED] ?: true,
+            landscapeTopBarMode = runCatching {
+                LandscapeTopBarMode.valueOf(
+                    prefs[Keys.LANDSCAPE_TOP_BAR_MODE] ?: LandscapeTopBarMode.AUTO.name
+                )
+            }.getOrDefault(LandscapeTopBarMode.AUTO),
             lastRomFingerprint = prefs[Keys.LAST_ROM_FINGERPRINT] ?: "",
             lastUpdatesFingerprint = prefs[Keys.LAST_UPDATES_FINGERPRINT] ?: ""
         )
@@ -351,6 +364,10 @@ class KorePreferences(private val context: Context) {
         context.koreDataStore.edit { it[Keys.UI_SOUNDS_ENABLED] = enabled }
     }
 
+    suspend fun setLandscapeTopBarMode(mode: LandscapeTopBarMode) {
+        context.koreDataStore.edit { it[Keys.LANDSCAPE_TOP_BAR_MODE] = mode.name }
+    }
+
     suspend fun setLastRomFingerprint(fingerprint: String) {
         context.koreDataStore.edit { it[Keys.LAST_ROM_FINGERPRINT] = fingerprint }
     }
@@ -375,6 +392,7 @@ class KorePreferences(private val context: Context) {
         analogDeadzone: Float,
         smoothRepeatScroll: Boolean,
         uiSoundsEnabled: Boolean,
+        landscapeTopBarMode: LandscapeTopBarMode = LandscapeTopBarMode.AUTO,
         workspaceRootPath: String?,
         useCustomRomsPath: Boolean?,
         customRomsPath: String?,
@@ -400,6 +418,7 @@ class KorePreferences(private val context: Context) {
             prefs[Keys.ANALOG_DEADZONE] = analogDeadzone.coerceIn(0.10f, 0.45f)
             prefs[Keys.SMOOTH_REPEAT_SCROLL] = smoothRepeatScroll
             prefs[Keys.UI_SOUNDS_ENABLED] = uiSoundsEnabled
+            prefs[Keys.LANDSCAPE_TOP_BAR_MODE] = landscapeTopBarMode.name
             if (!workspaceRootPath.isNullOrBlank()) prefs[Keys.WORKSPACE_ROOT_PATH] = workspaceRootPath.trim()
             if (useCustomRomsPath != null) prefs[Keys.USE_CUSTOM_ROMS_PATH] = useCustomRomsPath
             if (!customRomsPath.isNullOrBlank()) prefs[Keys.ROOT_ROMS_PATH] = customRomsPath.trim()

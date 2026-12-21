@@ -8,6 +8,7 @@ import com.example.data.local.DisplayMode
 import com.example.data.local.FaceButtonLayout
 import com.example.data.local.GameEntity
 import com.example.data.local.GridDensity
+import com.example.data.local.LandscapeTopBarMode
 import com.example.data.local.UserSettings
 import com.example.system.AppRefreshRate
 import com.squareup.moshi.JsonClass
@@ -33,6 +34,7 @@ data class PortableNonSecretSettings(
     val analogDeadzone: Float = 0.25f,
     val smoothRepeatScroll: Boolean = true,
     val uiSoundsEnabled: Boolean = true,
+    val landscapeTopBarMode: String = LandscapeTopBarMode.AUTO.name,
     val workspaceRootPath: String? = null,
     val useCustomRomsPath: Boolean? = null,
     val customRomsPath: String? = null,
@@ -125,6 +127,7 @@ object FullBackupCodec {
             analogDeadzone = settings.analogDeadzone,
             smoothRepeatScroll = settings.smoothRepeatScroll,
             uiSoundsEnabled = settings.uiSoundsEnabled,
+            landscapeTopBarMode = settings.landscapeTopBarMode.name,
             workspaceRootPath = settings.workspaceRootPath,
             useCustomRomsPath = settings.useCustomRomsPath,
             customRomsPath = settings.rootRomsPath,
