@@ -39,15 +39,18 @@ Every push to `main` (and every manual run in the **Actions** tab) automatically
 
 ---
 
-## Optional: Consistent Release Signing on GitHub Actions
+## Seamless In-Place APK Updates on GitHub Actions
 
-By default, GitHub Actions automatically falls back to a debug keystore so pre-release APKs build right away with zero setup. To sign Pre-Releases with your own upload keystore (so future APKs update smoothly over older installs), add these three **Repository Secrets** under **Settings → Secrets and variables → Actions**:
+Android requires every update APK to share the **exact same signing key** as the installed version:
+
+- **Private GitHub Repositories (Automatic)**: GitHub Actions automatically creates and reuses an internal draft signing vault (`_koreds-signing-vault`) on your first build—zero setup required.
+- **Public GitHub Repositories (1 Secret, No `keytool` Needed)**: Open your GitHub repository's **Settings → Secrets and variables → Actions → New repository secret** and add **one** secret:
 
 | Secret Name | Value |
 | :--- | :--- |
-| `KEYSTORE_BASE64` | Base64-encoded contents of your `.jks` keystore (`base64 -w 0 my-upload-key.jks`) with key alias `upload`. |
-| `STORE_PASSWORD` | Your keystore password. |
-| `KEY_PASSWORD` | Your `upload` key password. |
+| `KORE_SIGNING_SECRET` | Any secret passphrase you choose (derives a permanent RSA-2048 release certificate on every build). |
+
+*(Advanced: You can also supply a custom `.jks` keystore with alias `upload` via `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD`.)*
 
 ---
 

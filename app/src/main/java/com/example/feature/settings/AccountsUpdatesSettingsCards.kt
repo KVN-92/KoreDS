@@ -34,8 +34,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -44,6 +46,7 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.core.di.InlineCardFeedback
 import com.example.data.local.UserSettings
+import com.example.data.remote.GitHubUpdateClient
 import com.example.data.remote.UpdateCheckState
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
@@ -64,6 +67,10 @@ internal fun GitHubUpdatesSettingsCard(
     inlineFeedback: InlineCardFeedback? = null,
     onSetTextEditing: (Boolean) -> Unit = {}
 ) {
+    val context = LocalContext.current
+    val installedKeyId = remember(context) {
+        GitHubUpdateClient.getInstalledSigningKeyShortId(context)
+    }
     val navigator = LocalSettingsNavigator.current
     val isChecking = updateCheckState is UpdateCheckState.Checking
     val hasUpdateAvailable = updateCheckState is UpdateCheckState.UpdateAvailable
@@ -84,7 +91,12 @@ internal fun GitHubUpdatesSettingsCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Installed Build: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                text = buildString {
+                    append("Installed Build: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                    if (installedKeyId.isNotBlank()) {
+                        append(" • Key $installedKeyId")
+                    }
+                },
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary
             )

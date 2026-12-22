@@ -13,7 +13,7 @@ on:
         required: false
         default: ""
       version_override:
-        description: "Optional custom tag (e.g. v0.2.0-pre.1). Leave blank to auto-version."
+        description: "Optional custom tag (e.g. v1.0.1-pre.1). Leave blank to auto-version."
         required: false
         default: ""
 
@@ -42,7 +42,7 @@ jobs:
         with:
           gradle-version: 9.3.1
 
-      - name: Determine release tag & build version
+      - name: Determine release tag & monotonic build versionCode
         id: version
         shell: bash
         run: |
@@ -56,56 +56,158 @@ jobs:
           fi
           VERSION_NAME="${TAG#v}"
           VERSION_NAME="${VERSION_NAME#V}"
+
+          # Monotonic versionCode above 65,000,000 so CI builds are strictly newer than any
+          # earlier epoch-derived build (~59.9M) and strictly increment on every run/re-run.
+          EPOCH_CODE=$(( $(date +%s) / 30 ))
+          RUN_FLOOR=$(( 65000000 + ${{ github.run_number }} * 100 + ${{ github.run_attempt }} ))
+          if [ "$RUN_FLOOR" -gt "$EPOCH_CODE" ]; then
+            VERSION_CODE="$RUN_FLOOR"
+          else
+            VERSION_CODE="$EPOCH_CODE"
+          fi
+
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "base_version=$BASE_VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Configure APK signing (GitHub Secret keystore or persistent repository keystore)
+      - name: Configure persistent APK signing
         id: signing
         shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KORE_SIGNING_SECRET: ${{ secrets.KORE_SIGNING_SECRET }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IS_PRIVATE_REPO: ${{ github.event.repository.private }}
+          REPO_SLUG: ${{ github.repository }}
         run: |
+          set -euo pipefail
+          JKS_PATH="${{ github.workspace }}/my-upload-key.jks"
+          DBG_PATH="${{ github.workspace }}/debug.keystore"
+          EPHEMERAL_WARNING="false"
+
+          extract_short_fp() {
+            local ks_file="$1"
+            local ks_pass="$2"
+            keytool -list -v -keystore "$ks_file" -storepass "$ks_pass" 2>/dev/null \
+              | grep -m1 -E 'SHA256:|SHA-256:' \
+              | sed -E 's/.*SHA-?256:\s*//' \
+              | cut -d: -f1-4 || echo "UNKNOWN"
+          }
+
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            tr -d '\r\n ' <<< "$KEYSTORE_BASE64" | base64 --decode > "${{ github.workspace }}/my-upload-key.jks"
+            tr -d '\r\n ' <<< "$KEYSTORE_BASE64" | base64 --decode > "$JKS_PATH"
+            echo "ACTIVE_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "ACTIVE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            KEY_ID=$(extract_short_fp "$JKS_PATH" "$STORE_PASSWORD")
             echo "mode=release" >> "$GITHUB_OUTPUT"
             echo "gradle_task=assembleRelease" >> "$GITHUB_OUTPUT"
-            echo "signing_note=Signed with repository Release Keystore (in-place updates enabled)" >> "$GITHUB_OUTPUT"
-          else
-            if [ ! -f "${{ github.workspace }}/debug.keystore" ] && [ -f "${{ github.workspace }}/debug.keystore.base64" ]; then
-              tr -d '\r\n ' < "${{ github.workspace }}/debug.keystore.base64" | base64 --decode > "${{ github.workspace }}/debug.keystore"
-            fi
-            if [ ! -f "${{ github.workspace }}/debug.keystore" ]; then
+            echo "key_id=$KEY_ID" >> "$GITHUB_OUTPUT"
+            echo "signing_note=Persistent custom upload keystore (Key ID \`$KEY_ID\` — in-place updates enabled)" >> "$GITHUB_OUTPUT"
+
+          elif [ -n "$KORE_SIGNING_SECRET" ]; then
+            DERIVED_PASS=$(python3 -c 'import hashlib, os; print(hashlib.sha256((os.environ["KORE_SIGNING_SECRET"].strip() + ":koreds-pkcs12").encode()).hexdigest()[:32])')
+            echo "::add-mask::$DERIVED_PASS"
+            KEY_ID=$(DERIVED_STORE_PASSWORD="$DERIVED_PASS" python3 .github/scripts/derive_signing_keystore.py "$JKS_PATH")
+            echo "ACTIVE_STORE_PASSWORD=$DERIVED_PASS" >> "$GITHUB_ENV"
+            echo "ACTIVE_KEY_PASSWORD=$DERIVED_PASS" >> "$GITHUB_ENV"
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+            echo "gradle_task=assembleRelease" >> "$GITHUB_OUTPUT"
+            echo "key_id=$KEY_ID" >> "$GITHUB_OUTPUT"
+            echo "signing_note=Persistent \`KORE_SIGNING_SECRET\` release key (Key ID \`$KEY_ID\` — in-place updates enabled)" >> "$GITHUB_OUTPUT"
+
+          elif [ -f "${{ github.workspace }}/debug.keystore.base64" ]; then
+            tr -d '\r\n ' < "${{ github.workspace }}/debug.keystore.base64" | base64 --decode > "$DBG_PATH"
+            KEY_ID=$(extract_short_fp "$DBG_PATH" "android")
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
+            echo "gradle_task=assembleDebug" >> "$GITHUB_OUTPUT"
+            echo "key_id=$KEY_ID" >> "$GITHUB_OUTPUT"
+            echo "signing_note=Persistent repository keystore (Key ID \`$KEY_ID\` — in-place updates enabled)" >> "$GITHUB_OUTPUT"
+
+          elif [ "$IS_PRIVATE_REPO" = "true" ]; then
+            VAULT_TAG="_koreds-signing-vault"
+            VAULT_DIR=$(mktemp -d)
+            if gh release download "$VAULT_TAG" --repo "$REPO_SLUG" --dir "$VAULT_DIR" --pattern "vault.jks" --pattern "vault.pass" 2>/dev/null \
+              && [ -s "$VAULT_DIR/vault.jks" ] && [ -s "$VAULT_DIR/vault.pass" ]; then
+              VAULT_PASS=$(tr -d '\r\n ' < "$VAULT_DIR/vault.pass")
+              echo "::add-mask::$VAULT_PASS"
+              cp "$VAULT_DIR/vault.jks" "$JKS_PATH"
+            else
+              VAULT_PASS=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+              echo "::add-mask::$VAULT_PASS"
               keytool -genkeypair -v \
-                -keystore "${{ github.workspace }}/debug.keystore" \
-                -storepass android \
-                -alias androiddebugkey \
-                -keypass android \
+                -keystore "$VAULT_DIR/vault.jks" \
+                -storetype PKCS12 \
+                -storepass "$VAULT_PASS" \
+                -alias upload \
+                -keypass "$VAULT_PASS" \
                 -keyalg RSA \
                 -keysize 2048 \
                 -validity 10000 \
-                -dname "CN=KoreDS Debug,O=KoreDS,C=US"
-              echo "signing_note=Signed with fallback CI Debug Keystore" >> "$GITHUB_OUTPUT"
-            else
-              echo "signing_note=Signed with persistent KoreDS repository keystore (in-place updates compatible across GitHub & AI Studio)" >> "$GITHUB_OUTPUT"
+                -dname "CN=KoreDS Private Release,O=KoreDS,C=US"
+              printf '%s' "$VAULT_PASS" > "$VAULT_DIR/vault.pass"
+              TARGET_SHA="${{ github.sha }}"
+              gh release create "$VAULT_TAG" \
+                "$VAULT_DIR/vault.jks" \
+                "$VAULT_DIR/vault.pass" \
+                --repo "$REPO_SLUG" \
+                --target "$TARGET_SHA" \
+                --title "Internal Signing Vault (Do Not Delete)" \
+                --notes "Private draft vault persisting KoreDS APK signing key across CI builds so in-place updates work automatically." \
+                --draft
+              cp "$VAULT_DIR/vault.jks" "$JKS_PATH"
             fi
+            rm -rf "$VAULT_DIR"
+            KEY_ID=$(extract_short_fp "$JKS_PATH" "$VAULT_PASS")
+            echo "ACTIVE_STORE_PASSWORD=$VAULT_PASS" >> "$GITHUB_ENV"
+            echo "ACTIVE_KEY_PASSWORD=$VAULT_PASS" >> "$GITHUB_ENV"
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+            echo "gradle_task=assembleRelease" >> "$GITHUB_OUTPUT"
+            echo "key_id=$KEY_ID" >> "$GITHUB_OUTPUT"
+            echo "signing_note=Persistent private-repo vault key (Key ID \`$KEY_ID\` — automatic in-place updates enabled)" >> "$GITHUB_OUTPUT"
+
+          else
+            EPHEMERAL_WARNING="true"
+            keytool -genkeypair -v \
+              -keystore "$DBG_PATH" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=KoreDS Ephemeral CI,O=KoreDS,C=US"
+            KEY_ID=$(extract_short_fp "$DBG_PATH" "android")
             echo "mode=debug" >> "$GITHUB_OUTPUT"
             echo "gradle_task=assembleDebug" >> "$GITHUB_OUTPUT"
+            echo "key_id=$KEY_ID" >> "$GITHUB_OUTPUT"
+            echo "signing_note=⚠️ Temporary one-time CI key (Key ID \`$KEY_ID\`) — add \`KORE_SIGNING_SECRET\` in GitHub Actions Secrets so future updates install without uninstalling" >> "$GITHUB_OUTPUT"
           fi
+
+          echo "ephemeral_warning=$EPHEMERAL_WARNING" >> "$GITHUB_OUTPUT"
 
       - name: Build KoreDS APK
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ env.ACTIVE_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ env.ACTIVE_KEY_PASSWORD }}
           KORE_VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          KORE_VERSION_CODE: ${{ steps.version.outputs.version_code }}
         run: |
+          GRADLE_ARGS=(
+            ":app:${{ steps.signing.outputs.gradle_task }}"
+            "-PkoreVersionName=${{ steps.version.outputs.version_name }}"
+            "-PkoreVersionCode=${{ steps.version.outputs.version_code }}"
+            "--no-configuration-cache"
+            "--no-daemon"
+          )
           if [ -x "./gradlew" ]; then
-            ./gradlew :app:${{ steps.signing.outputs.gradle_task }} --no-daemon
+            ./gradlew "${GRADLE_ARGS[@]}"
           else
-            gradle :app:${{ steps.signing.outputs.gradle_task }} --no-daemon
+            gradle "${GRADLE_ARGS[@]}"
           fi
 
       - name: Package named Pre-Release APK
@@ -129,11 +231,13 @@ jobs:
         env:
           CUSTOM_SUMMARY: ${{ github.event.inputs.release_summary }}
           CURRENT_TAG: ${{ steps.version.outputs.tag }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
           SIGNING_NOTE: ${{ steps.signing.outputs.signing_note }}
+          EPHEMERAL_WARNING: ${{ steps.signing.outputs.ephemeral_warning }}
           APK_FILE: ${{ steps.apk.outputs.apk_file }}
           REPO: ${{ github.repository }}
         run: |
-          PREV_TAG=$(git tag --sort=-creatordate | head -n1 || true)
+          PREV_TAG=$(git tag --sort=-creatordate | grep -v '^_koreds-signing-vault$' | head -n1 || true)
           export PREV_TAG
           if [ -n "$PREV_TAG" ]; then
             export COMMIT_RANGE="${PREV_TAG}..HEAD"
@@ -152,11 +256,14 @@ jobs:
 
           custom = os.environ.get("CUSTOM_SUMMARY", "").strip()
           tag = os.environ["CURRENT_TAG"]
+          version_code = os.environ["VERSION_CODE"]
           signing_note = os.environ["SIGNING_NOTE"]
+          ephemeral_warning = os.environ.get("EPHEMERAL_WARNING", "false") == "true"
           apk_file = os.environ["APK_FILE"]
           prev_tag = os.environ.get("PREV_TAG", "").strip()
           commit_range = os.environ.get("COMMIT_RANGE", "HEAD")
           diff_link = os.environ.get("DIFF_LINK", "")
+          repo = os.environ.get("REPO", "")
 
           raw = subprocess.check_output(
               ["git", "log", commit_range, "--no-merges", "--pretty=format:%s"],
@@ -188,8 +295,15 @@ jobs:
           lines = [
               f"## KoreDS `{tag}` — Pre-Release Summary",
               "",
-              "### What Changed in This Update",
           ]
+
+          if ephemeral_warning:
+              lines.extend([
+                  "> ⚠️ **Action Needed Once for Seamless Updates (Public Repo)**: Add a repository secret named **`KORE_SIGNING_SECRET`** (set to any secret passphrase you choose) under **Settings → Secrets and variables → Actions** in `" + repo + "`. Without it, public GitHub runners generate a new temporary signing key on every build, which forces Android to require uninstalling the previous APK.",
+                  "",
+              ])
+
+          lines.append("### What Changed in This Update")
 
           if custom:
               lines.append(custom)
@@ -222,13 +336,24 @@ jobs:
               lines.append("")
 
           lines.append("### Build & Install Notes")
-          lines.append(f"- **APK Asset**: `{apk_file}`")
+          lines.append(f"- **APK Asset**: `{apk_file}` (Build `{version_code}`)")
           lines.append(f"- **Signing**: {signing_note}")
           if diff_link:
               lines.append(f"- **Full Commit Comparison**: {diff_link}")
 
           print("\n".join(lines))
           PY
+
+          if [ "$EPHEMERAL_WARNING" = "true" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### ⚠️ Enable Seamless In-Place APK Updates"
+              echo "Add **one** repository secret in **Settings → Secrets and variables → Actions**:"
+              echo "- **Name**: \`KORE_SIGNING_SECRET\`"
+              echo "- **Secret**: Any secret password/passphrase you choose (no \`keytool\` or PC required)."
+              echo ""
+              echo "Once set, every future GitHub Pre-Release will sign with the exact same RSA-2048 certificate so Android updates KoreDS in-place without uninstalling."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Publish GitHub Pre-Release
         uses: softprops/action-gh-release@v2

@@ -1,5 +1,6 @@
 package com.example.data.remote
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
@@ -493,11 +494,28 @@ class GitHubUpdateClient(
             @Suppress("DEPRECATION")
             return Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(contentUri, "application/vnd.android.package-archive")
+                clipData = ClipData.newRawUri("apk", contentUri)
                 putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
                 putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, context.packageName)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
+        }
+
+        fun shortCertFingerprint(fingerprint: String): String {
+            val bytes = fingerprint.trim().split(':').filter { it.isNotBlank() }
+            return if (bytes.size >= 4) {
+                bytes.take(4).joinToString(":") { it.uppercase() }
+            } else {
+                fingerprint.trim().uppercase()
+            }
+        }
+
+        fun getInstalledSigningKeyShortId(context: Context): String {
+            return runCatching {
+                val info = getInstalledPackageInfo(context.packageManager, context.packageName)
+                extractCertFingerprints(info).firstOrNull()?.let(::shortCertFingerprint).orEmpty()
+            }.getOrDefault("")
         }
 
         /**
@@ -527,8 +545,10 @@ class GitHubUpdateClient(
                 archiveCertFingerprints.isNotEmpty() &&
                 installedCertFingerprints.intersect(archiveCertFingerprints).isEmpty()
             ) {
+                val installedShort = shortCertFingerprint(installedCertFingerprints.first())
+                val archiveShort = shortCertFingerprint(archiveCertFingerprints.first())
                 return ApkInstallPreflight.SignatureMismatch(
-                    "Your current KoreDS install was signed with an older one-time build key. Export a Full Backup in Settings → Storage & Backup, uninstall KoreDS once, and install this update—all future updates will install directly without uninstalling."
+                    "Signing key mismatch (Installed $installedShort vs Update $archiveShort). Ensure KORE_SIGNING_SECRET is set in your GitHub repo's Settings → Secrets → Actions so every build keeps one permanent key, then export a backup and uninstall once to switch keys."
                 )
             }
             if (installedVersionCode > 0L && archiveVersionCode > 0L && archiveVersionCode < installedVersionCode) {
@@ -606,15 +626,23 @@ class GitHubUpdateClient(
             if (info == null) return emptySet()
             val rawSigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val signingInfo = info.signingInfo
-                when {
-                    signingInfo == null -> null
-                    signingInfo.hasMultipleSigners() -> signingInfo.apkContentsSigners
-                    else -> signingInfo.signingCertificateHistory
+                val combined = buildList {
+                    if (signingInfo != null) {
+                        addAll(signingInfo.apkContentsSigners.orEmpty())
+                        addAll(signingInfo.signingCertificateHistory.orEmpty())
+                    }
+                }
+                if (combined.isNotEmpty()) {
+                    combined
+                } else {
+                    @Suppress("DEPRECATION")
+                    info.signatures?.toList().orEmpty()
                 }
             } else {
                 @Suppress("DEPRECATION")
-                info.signatures
-            } ?: return emptySet()
+                info.signatures?.toList().orEmpty()
+            }
+            if (rawSigs.isEmpty()) return emptySet()
 
             return rawSigs.mapNotNull { sig ->
                 runCatching {
