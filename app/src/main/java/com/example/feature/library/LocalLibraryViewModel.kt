@@ -51,6 +51,7 @@ enum class GameSortOrder {
 sealed class LibraryShelf {
     data object AllConsoles : LibraryShelf()
     data object Favorites : LibraryShelf()
+    data object ContinuePlaying : LibraryShelf()
     data class CustomCollection(val collectionId: String) : LibraryShelf()
 }
 
@@ -151,51 +152,44 @@ object LocalLibraryDomain {
         games: List<GameEntity>,
         overrides: Map<String, ConsoleOverrideEntity>,
         query: String,
-        hideEmptyConsoles: Boolean = false,
+        @Suppress("UNUSED_PARAMETER") hideEmptyConsoles: Boolean = true,
         showHidden: Boolean = false
     ): List<ConsoleFolderItem> {
         val visibleGames = if (showHidden) games else games.filterNot { it.isHidden }
         val counts = visibleGames.groupingBy { it.consoleSlug }.eachCount()
-        val hasAnyIndexedGames = visibleGames.isNotEmpty()
-        val items = ConsoleCatalog.systems.map { sys ->
-            val ov = overrides[sys.slug]
-            ConsoleFolderItem(
-                system = sys,
-                gameCount = counts[sys.slug] ?: 0,
-                customCoverUri = ov?.customCoverUri,
-                preferredPresetId = ov?.preferredPresetId,
-                customEmulatorPackage = ov?.customEmulatorPackage
-            )
+        val populatedItems = ConsoleCatalog.systems.mapNotNull { sys ->
+            val count = counts[sys.slug] ?: 0
+            if (count <= 0) {
+                null
+            } else {
+                val ov = overrides[sys.slug]
+                ConsoleFolderItem(
+                    system = sys,
+                    gameCount = count,
+                    customCoverUri = ov?.customCoverUri,
+                    preferredPresetId = ov?.preferredPresetId,
+                    customEmulatorPackage = ov?.customEmulatorPackage
+                )
+            }
         }
-        val queryFiltered = if (query.isBlank()) {
-            items
+        return if (query.isBlank()) {
+            populatedItems
         } else {
-            items.filter {
+            populatedItems.filter {
                 it.system.displayName.contains(query, ignoreCase = true) ||
                     it.system.slug.contains(query, ignoreCase = true) ||
                     it.system.shortBadge.contains(query, ignoreCase = true) ||
                     ConsoleCatalog.esdeFolderNameFor(it.system.slug).contains(query, ignoreCase = true)
             }
         }
-        val visibilityFiltered = if (hideEmptyConsoles && hasAnyIndexedGames && query.isBlank()) {
-            queryFiltered.filter { it.gameCount > 0 }
-        } else {
-            queryFiltered
-        }
-        return visibilityFiltered.sortedByDescending { it.gameCount > 0 }
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun countHiddenEmptyConsoles(
         games: List<GameEntity>,
         hideEmptyConsoles: Boolean,
         showHidden: Boolean
-    ): Int {
-        if (!hideEmptyConsoles) return 0
-        val visibleGames = if (showHidden) games else games.filterNot { it.isHidden }
-        if (visibleGames.isEmpty()) return 0
-        val populatedSlugs = visibleGames.mapTo(HashSet()) { it.consoleSlug }
-        return ConsoleCatalog.systems.count { it.slug !in populatedSlugs }
-    }
+    ): Int = 0
 
     /**
      * Global Home Search: matches game titles, custom titles, filenames, or console badges
@@ -236,6 +230,7 @@ object LocalLibraryDomain {
         val basePool = when {
             consoleSlug != null -> visibilityPool.filter { it.consoleSlug == consoleSlug }
             shelf is LibraryShelf.Favorites -> visibilityPool.filter { it.isFavorite }
+            shelf is LibraryShelf.ContinuePlaying -> visibilityPool.filter { it.lastPlayedAt != null }
             shelf is LibraryShelf.CustomCollection -> visibilityPool.filter { it.id in collectionGameIds }
             else -> return emptyList()
         }
@@ -549,6 +544,26 @@ class LocalLibraryViewModel(
                 checkForPendingLibraryChanges()
             }
         }
+        // Auto-return to Home if all visible games inside an open console are hidden or removed
+        viewModelScope.launch {
+            combine(
+                allGames,
+                _selectedConsoleSlug,
+                _searchQuery,
+                libraryPrefsSlice
+            ) { games, selectedSlug, query, (_, showHidden) ->
+                if (selectedSlug == null || query.isNotBlank()) {
+                    false
+                } else {
+                    games.none { g -> g.consoleSlug == selectedSlug && (showHidden || !g.isHidden) }
+                }
+            }.collect { shouldCloseEmptyConsole ->
+                if (shouldCloseEmptyConsole && !_isScanning.value) {
+                    _selectedConsoleSlug.value = null
+                    _highlightedGame.value = null
+                }
+            }
+        }
     }
 
     fun rescanEmulators(silent: Boolean = false, respectCooldown: Boolean = false) {
@@ -690,6 +705,13 @@ class LocalLibraryViewModel(
             LibraryShelf.Favorites -> {
                 val firstFav = allGames.value.firstOrNull { it.isFavorite && !it.isHidden }
                 setHighlightedGame(firstFav, onGameHighlightedCallback)
+            }
+            LibraryShelf.ContinuePlaying -> {
+                _sortOrder.value = GameSortOrder.RECENTLY_PLAYED
+                val firstRecent = allGames.value
+                    .filter { !it.isHidden && it.lastPlayedAt != null }
+                    .maxByOrNull { it.lastPlayedAt ?: 0L }
+                setHighlightedGame(firstRecent, onGameHighlightedCallback)
             }
             is LibraryShelf.CustomCollection -> {
                 val ids = collectionGameRefs.value

@@ -80,6 +80,8 @@ data class UserSettings(
     val smoothRepeatScroll: Boolean = true,
     val uiSoundsEnabled: Boolean = true,
     val landscapeTopBarMode: LandscapeTopBarMode = LandscapeTopBarMode.AUTO,
+    val immersiveMode: Boolean = true,
+    val swapPhysicalAbSignals: Boolean = false,
     val lastRomFingerprint: String = "",
     val lastUpdatesFingerprint: String = ""
 ) {
@@ -174,6 +176,8 @@ class KorePreferences(private val context: Context) {
         val SMOOTH_REPEAT_SCROLL = booleanPreferencesKey("smooth_repeat_scroll")
         val UI_SOUNDS_ENABLED = booleanPreferencesKey("ui_sounds_enabled")
         val LANDSCAPE_TOP_BAR_MODE = stringPreferencesKey("landscape_top_bar_mode")
+        val IMMERSIVE_MODE = booleanPreferencesKey("immersive_mode")
+        val SWAP_PHYSICAL_AB_SIGNALS = booleanPreferencesKey("swap_physical_ab_signals")
         val LAST_ROM_FINGERPRINT = stringPreferencesKey("last_rom_fingerprint")
         val LAST_UPDATES_FINGERPRINT = stringPreferencesKey("last_updates_fingerprint")
     }
@@ -265,6 +269,8 @@ class KorePreferences(private val context: Context) {
                     prefs[Keys.LANDSCAPE_TOP_BAR_MODE] ?: LandscapeTopBarMode.AUTO.name
                 )
             }.getOrDefault(LandscapeTopBarMode.AUTO),
+            immersiveMode = prefs[Keys.IMMERSIVE_MODE] ?: true,
+            swapPhysicalAbSignals = prefs[Keys.SWAP_PHYSICAL_AB_SIGNALS] ?: false,
             lastRomFingerprint = prefs[Keys.LAST_ROM_FINGERPRINT] ?: "",
             lastUpdatesFingerprint = prefs[Keys.LAST_UPDATES_FINGERPRINT] ?: ""
         )
@@ -368,6 +374,14 @@ class KorePreferences(private val context: Context) {
         context.koreDataStore.edit { it[Keys.LANDSCAPE_TOP_BAR_MODE] = mode.name }
     }
 
+    suspend fun setImmersiveMode(enabled: Boolean) {
+        context.koreDataStore.edit { it[Keys.IMMERSIVE_MODE] = enabled }
+    }
+
+    suspend fun setSwapPhysicalAbSignals(enabled: Boolean) {
+        context.koreDataStore.edit { it[Keys.SWAP_PHYSICAL_AB_SIGNALS] = enabled }
+    }
+
     suspend fun setLastRomFingerprint(fingerprint: String) {
         context.koreDataStore.edit { it[Keys.LAST_ROM_FINGERPRINT] = fingerprint }
     }
@@ -393,6 +407,8 @@ class KorePreferences(private val context: Context) {
         smoothRepeatScroll: Boolean,
         uiSoundsEnabled: Boolean,
         landscapeTopBarMode: LandscapeTopBarMode = LandscapeTopBarMode.AUTO,
+        immersiveMode: Boolean = true,
+        swapPhysicalAbSignals: Boolean = false,
         workspaceRootPath: String?,
         useCustomRomsPath: Boolean?,
         customRomsPath: String?,
@@ -412,13 +428,15 @@ class KorePreferences(private val context: Context) {
             prefs[Keys.PERSISTENT_SECONDARY_OVERLAY] = persistentOverlay
             prefs[Keys.AUTO_GAMING_DND] = autoGamingDnd
             prefs[Keys.SHOW_COMPANION_TICKER] = showCompanionTicker
-            prefs[Keys.HIDE_EMPTY_CONSOLES] = hideEmptyConsoles
+            prefs[Keys.HIDE_EMPTY_CONSOLES] = true
             prefs[Keys.SHOW_HIDDEN_GAMES] = showHiddenGames
             prefs[Keys.COMPANION_OLED_DIM_SECONDS] = companionOledDimSeconds.coerceIn(0, 600)
             prefs[Keys.ANALOG_DEADZONE] = analogDeadzone.coerceIn(0.10f, 0.45f)
             prefs[Keys.SMOOTH_REPEAT_SCROLL] = smoothRepeatScroll
             prefs[Keys.UI_SOUNDS_ENABLED] = uiSoundsEnabled
             prefs[Keys.LANDSCAPE_TOP_BAR_MODE] = landscapeTopBarMode.name
+            prefs[Keys.IMMERSIVE_MODE] = immersiveMode
+            prefs[Keys.SWAP_PHYSICAL_AB_SIGNALS] = swapPhysicalAbSignals
             if (!workspaceRootPath.isNullOrBlank()) prefs[Keys.WORKSPACE_ROOT_PATH] = workspaceRootPath.trim()
             if (useCustomRomsPath != null) prefs[Keys.USE_CUSTOM_ROMS_PATH] = useCustomRomsPath
             if (!customRomsPath.isNullOrBlank()) prefs[Keys.ROOT_ROMS_PATH] = customRomsPath.trim()

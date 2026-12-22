@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,7 +31,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CollectionsBookmark
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,7 +48,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
@@ -77,7 +85,7 @@ import com.example.system.VoiceSearchController
 import com.example.system.VoiceSearchState
 import com.example.ui.adaptive.computeAdaptiveLayout
 import com.example.ui.components.AllAppsDrawerDialog
-import com.example.ui.components.ControllerPromptBar
+import com.example.ui.components.FloatingCornerPromptsOverlay
 import com.example.ui.components.GitHubUpdateBanner
 import com.example.ui.components.GitHubUpdateDialog
 import com.example.ui.components.LocalTopScreenModalHost
@@ -85,6 +93,8 @@ import com.example.ui.components.TopScreenModalHostState
 import com.example.ui.components.TopScreenModalOverlayHost
 import com.example.ui.screens.CloudLibraryScreen
 import com.example.ui.screens.RetroAchievementsScreen
+import com.example.ui.theme.CloudEmerald
+import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.KoreCyan
 import java.io.File
 
@@ -148,6 +158,11 @@ fun PrimaryDisplayHost(
 
         val outerDensity = LocalDensity.current
         val isImeVisible = WindowInsets.ime.getBottom(outerDensity) > 0
+        val activeWindowInsets = if (settings.immersiveMode) {
+            WindowInsets.displayCutout
+        } else {
+            WindowInsets.safeDrawing
+        }
 
         when {
             usePhysicalHardwareDualScreen && swapActive -> {
@@ -155,7 +170,7 @@ fun PrimaryDisplayHost(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
-                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .windowInsetsPadding(activeWindowInsets)
                         .testTag("primary_swapped_companion_host")
                 ) {
                     CompanionDeckHost(
@@ -190,7 +205,7 @@ fun PrimaryDisplayHost(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(Color.Black)
-                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .windowInsetsPadding(activeWindowInsets)
                         .windowInsetsPadding(WindowInsets.ime)
                         .testTag("portrait_thor_simulator_host")
                 ) {
@@ -396,7 +411,7 @@ fun PrimaryDisplayHost(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
-                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .windowInsetsPadding(activeWindowInsets)
                         .testTag("split_dual_screen_host")
                 ) {
                     if (swapActive) {
@@ -574,6 +589,7 @@ fun MainAppDeck(
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     val focusSearchRequestTick by shellViewModel.focusSearchRequestTick.collectAsStateWithLifecycle()
     val quickActionBarRequestTick by shellViewModel.quickActionBarRequestTick.collectAsStateWithLifecycle()
+    val isSettingsTextEditing by shellViewModel.isSettingsTextEditing.collectAsStateWithLifecycle()
 
     val settings = settingsState.settings
     val availableRelease = (settingsState.updateCheckState as? UpdateCheckState.UpdateAvailable)?.release
@@ -642,10 +658,136 @@ fun MainAppDeck(
         )
 
         val isAnyDualCompanionVisible = isDualScreenActive
-        val topScreenModalHost = if (constrainModalsToTopScreen) {
-            remember { TopScreenModalHostState() }
+        // Always host KoreDialog / KoreAlertDialog inline inside the active window so physical
+        // controller mappings (e.g. Nintendo East=Confirm / South=Back) and Immersion Mode never revert.
+        val topScreenModalHost = remember { TopScreenModalHostState() }
+        val hasInlineModal = topScreenModalHost.hasActiveModals
+        LaunchedEffect(hasInlineModal) {
+            shellViewModel.updateInlineModalHostState(
+                hasActiveModal = hasInlineModal,
+                onDismissTop = { topScreenModalHost.dismissTopModal() }
+            )
+        }
+        DisposableEffect(topScreenModalHost) {
+            onDispose {
+                shellViewModel.updateInlineModalHostState(false, null)
+            }
+        }
+
+        val isShowingGameGrid = libraryState.selectedConsoleSlug != null ||
+            libraryState.activeShelf != LibraryShelf.AllConsoles
+        var focusedHomeShelfIndex by remember { mutableStateOf<Int?>(null) }
+        var homeConsolePageInfo by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+
+        LaunchedEffect(shellState.currentTab, isShowingGameGrid) {
+            if (shellState.currentTab != KoreTab.LOCAL_LIBRARY || isShowingGameGrid) {
+                focusedHomeShelfIndex = null
+                homeConsolePageInfo = null
+            }
+        }
+        BackHandler(enabled = focusedHomeShelfIndex != null) {
+            focusedHomeShelfIndex = null
+        }
+
+        val selectShelfCoordinated: (LibraryShelf) -> Unit = { shelf ->
+            focusedHomeShelfIndex = null
+            libraryViewModel.selectShelf(shelf) { game ->
+                raViewModel.onLocalGameHighlighted(game, settings)
+            }
+        }
+        val triggerSurpriseMeCoordinated: (String?) -> Unit = { excludeId ->
+            focusedHomeShelfIndex = null
+            val picked = libraryViewModel.pickRandomGame(excludeId)
+            if (picked != null) {
+                shellViewModel.openSurpriseMeDialog(picked.id)
+            }
+        }
+
+        val homeShelfActions = if (shellState.currentTab == KoreTab.LOCAL_LIBRARY && !isShowingGameGrid) {
+            buildList {
+                add(
+                    HomeShelfActionSpec(
+                        id = "consoles",
+                        label = "Consoles",
+                        selected = libraryState.activeShelf == LibraryShelf.AllConsoles,
+                        testTag = "shelf_all_consoles_chip",
+                        onClick = { selectShelfCoordinated(LibraryShelf.AllConsoles) }
+                    )
+                )
+                add(
+                    HomeShelfActionSpec(
+                        id = "favorites",
+                        label = "Favorites (${libraryState.libraryStats.favoritesCount})",
+                        selected = libraryState.activeShelf == LibraryShelf.Favorites,
+                        icon = Icons.Default.Star,
+                        iconTint = HardcoreGold,
+                        testTag = "shelf_favorites_chip",
+                        onClick = { selectShelfCoordinated(LibraryShelf.Favorites) }
+                    )
+                )
+                if (!isAnyDualCompanionVisible && libraryState.libraryStats.recentGames.isNotEmpty()) {
+                    add(
+                        HomeShelfActionSpec(
+                            id = "continue_playing",
+                            label = "Continue (${libraryState.libraryStats.recentGames.size})",
+                            selected = libraryState.activeShelf == LibraryShelf.ContinuePlaying,
+                            icon = Icons.Default.PlayArrow,
+                            iconTint = CloudEmerald,
+                            testTag = "shelf_continue_playing_chip",
+                            onClick = { selectShelfCoordinated(LibraryShelf.ContinuePlaying) }
+                        )
+                    )
+                }
+                libraryState.collections.forEach { coll ->
+                    add(
+                        HomeShelfActionSpec(
+                            id = "coll_${coll.id}",
+                            label = coll.name,
+                            selected = libraryState.activeShelf == LibraryShelf.CustomCollection(coll.id),
+                            testTag = "shelf_collection_${coll.id}",
+                            onClick = { selectShelfCoordinated(LibraryShelf.CustomCollection(coll.id)) }
+                        )
+                    )
+                }
+                add(
+                    HomeShelfActionSpec(
+                        id = "manage_collections",
+                        label = "Collections",
+                        icon = Icons.Default.CollectionsBookmark,
+                        testTag = "manage_collections_chip",
+                        onClick = {
+                            focusedHomeShelfIndex = null
+                            shellViewModel.openCollectionsManager()
+                        }
+                    )
+                )
+                add(
+                    HomeShelfActionSpec(
+                        id = "curate_android",
+                        label = "Android",
+                        icon = Icons.Default.Android,
+                        testTag = "curate_android_button",
+                        onClick = {
+                            focusedHomeShelfIndex = null
+                            shellViewModel.openAndroidPickerDialog()
+                        }
+                    )
+                )
+                if (libraryState.libraryStats.totalGames > 0) {
+                    add(
+                        HomeShelfActionSpec(
+                            id = "surprise_me",
+                            label = "Surprise Me",
+                            icon = Icons.Default.Casino,
+                            iconTint = KoreCyan,
+                            testTag = "surprise_me_chip",
+                            onClick = { triggerSurpriseMeCoordinated(null) }
+                        )
+                    )
+                }
+            }
         } else {
-            null
+            emptyList()
         }
         val edgeProgressState = remember(
             libraryState.isScanning,
@@ -857,6 +999,16 @@ fun MainAppDeck(
                                 onConsumeCustomCoverPickerRequest = shellViewModel::consumeCustomCoverPickerRequest,
                                 onNavigateToSettings = { selectTabCoordinated(KoreTab.SETTINGS) },
                                 onRefreshStoragePermission = refreshPermissionsAndStatus,
+                                topShelfItemCount = homeShelfActions.size,
+                                focusedTopShelfIndex = focusedHomeShelfIndex,
+                                onFocusedTopShelfIndexChanged = { focusedHomeShelfIndex = it },
+                                onActivateTopShelfItem = { idx ->
+                                    homeShelfActions.getOrNull(idx)?.onClick?.invoke()
+                                },
+                                onConsolePageInfoChanged = { current1Based, total ->
+                                    homeConsolePageInfo = if (total > 1) current1Based to total else null
+                                },
+                                onCornerOverlapChanged = shellViewModel::updateCornerCursorOverlap,
                                 modifier = tabModifier
                             )
 
@@ -969,18 +1121,15 @@ fun MainAppDeck(
                                         scrapeProgress = libraryState.scrapeProgress,
                                         adaptiveLayout = adaptiveLayout,
                                         onSelectCategory = shellViewModel::selectSettingsCategory,
+                                        onSetImmersiveMode = settingsViewModel::setImmersiveMode,
                                         onSetDisplayMode = settingsViewModel::setDisplayMode,
                                         onSetSwapPrimaryAndSecondaryScreens = settingsViewModel::setSwapPrimaryAndSecondaryScreens,
                                         onSetAppRefreshRate = settingsViewModel::setAppRefreshRate,
                                         onSetGridDensity = settingsViewModel::setGridDensity,
-                                        onSetLandscapeTopBarMode = { mode ->
-                                            settingsViewModel.setLandscapeTopBarMode(mode)
-                                            shellViewModel.onLandscapeTopBarModeChanged(mode)
-                                        },
-                                        onSetHideEmptyConsoles = settingsViewModel::setHideEmptyConsoles,
                                         onSetShowHiddenGames = settingsViewModel::setShowHiddenGames,
                                         onSetCompanionOledDimSeconds = settingsViewModel::setCompanionOledDimSeconds,
                                         onSetButtonLayout = settingsViewModel::setButtonLayout,
+                                        onSetSwapPhysicalAbSignals = settingsViewModel::setSwapPhysicalAbSignals,
                                         onSetFocusHaptics = settingsViewModel::setFocusHaptics,
                                         onSetUiSoundsEnabled = settingsViewModel::setUiSoundsEnabled,
                                         onSetSmoothRepeatScroll = settingsViewModel::setSmoothRepeatScroll,
@@ -1057,6 +1206,10 @@ fun MainAppDeck(
                                         isScanningEmulators = libraryState.isScanningEmulators,
                                         onOpenEmulatorManager = { shellViewModel.openEmulatorManager() },
                                         onRescanEmulatorsNow = { libraryViewModel.rescanEmulators(silent = false) },
+                                        isSettingsTextEditing = isSettingsTextEditing,
+                                        settingsNavEvents = shellViewModel.settingsNavEvents,
+                                        onSetSettingsTextEditing = shellViewModel::setSettingsTextEditing,
+                                        onCornerOverlapChanged = shellViewModel::updateCornerCursorOverlap,
                                         modifier = tabModifier
                                     )
                                 }
@@ -1069,7 +1222,11 @@ fun MainAppDeck(
             }
         }
 
-        val insets = if (applySafeDrawingInsets) WindowInsets.safeDrawing else WindowInsets(0, 0, 0, 0)
+        val insets = if (applySafeDrawingInsets) {
+            if (settings.immersiveMode) WindowInsets.displayCutout else WindowInsets.safeDrawing
+        } else {
+            WindowInsets(0, 0, 0, 0)
+        }
 
         val (dynamicLegendHints, dynamicConfirmLabel, dynamicBackLabel) = remember(
             shellState.currentTab,
@@ -1115,12 +1272,13 @@ fun MainAppDeck(
                     "Open",
                     null
                 )
-                else -> Triple(emptyList(), null, null)
+                else -> Triple(emptyList(), null, "Home")
             }
         }
 
         LaunchedEffect(Unit) {
             shellViewModel.onLandscapeEntered(settings.landscapeTopBarMode)
+            shellViewModel.onUserActivityForCornerPrompts()
         }
 
         CompositionLocalProvider(LocalTopScreenModalHost provides topScreenModalHost) {
@@ -1132,8 +1290,13 @@ fun MainAppDeck(
                         awaitPointerEventScope {
                             while (true) {
                                 val event = awaitPointerEvent(PointerEventPass.Initial)
-                                if (event.changes.any { it.pressed && !it.previousPressed }) {
+                                val anyTouchActivity = event.changes.any { change ->
+                                    (change.pressed && !change.previousPressed) ||
+                                        (change.pressed && change.position != change.previousPosition)
+                                }
+                                if (anyTouchActivity) {
                                     shellViewModel.onPrimaryScreenTouched(settings.landscapeTopBarMode)
+                                    shellViewModel.onUserActivityForCornerPrompts()
                                 }
                             }
                         }
@@ -1142,13 +1305,16 @@ fun MainAppDeck(
                 Column(
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    KoreTopDeckHeader(
-                        useHardwareDualScreen = useHardwareDualScreen,
-                        useSplitDualScreen = useSplitDualScreen,
-                        swapActive = settings.swapPrimaryAndSecondaryScreens,
-                        overlayActive = shellState.isSecondaryOverlayActive,
-                        showHeaderAllAppsFallback = !isAnyDualCompanionVisible,
+                    KoreUnifiedSlimTopBar(
+                        tabs = shellState.tabs,
+                        currentTab = shellState.currentTab,
+                        inputMode = shellState.activeInputMode,
+                        shelfActions = homeShelfActions,
+                        focusedShelfIndex = focusedHomeShelfIndex,
+                        pageBadgeText = homeConsolePageInfo?.let { (cur, tot) -> "Page $cur / $tot" },
+                        showSingleScreenUtilities = !isAnyDualCompanionVisible,
                         deviceQuickStatus = shellState.deviceQuickStatus,
+                        onSelectTab = selectTabCoordinated,
                         onOpenAllApps = {
                             shellViewModel.openAllAppsSheet(libraryViewModel::ensureInstalledAppsLoaded)
                         }
@@ -1158,22 +1324,17 @@ fun MainAppDeck(
                             .fillMaxWidth()
                             .weight(1f)
                     )
-                    ControllerPromptBar(
-                        buttonLayout = settings.buttonLayout,
-                        compactMode = adaptiveLayout.showCompactPromptBar,
-                        extraHints = dynamicLegendHints,
-                        confirmActionLabel = dynamicConfirmLabel,
-                        backActionLabel = dynamicBackLabel
-                    )
                 }
 
-                KoreLandscapeFloatingPageBar(
-                    tabs = shellState.tabs,
-                    currentTab = shellState.currentTab,
-                    visible = shellState.isLandscapePageBarVisible,
-                    inputMode = shellState.activeInputMode,
-                    onSelectTab = selectTabCoordinated,
-                    modifier = Modifier.align(Alignment.TopCenter)
+                // Floating 0.6s-idle bottom-left and bottom-right corner glyphs (25% ghost opacity on cursor overlap)
+                FloatingCornerPromptsOverlay(
+                    visible = shellState.areCornerPromptsVisible,
+                    overlapBottomLeft = shellState.cornerCursorOverlap.bottomLeft,
+                    overlapBottomRight = shellState.cornerCursorOverlap.bottomRight,
+                    extraHints = dynamicLegendHints,
+                    confirmActionLabel = dynamicConfirmLabel,
+                    backActionLabel = dynamicBackLabel,
+                    modifier = Modifier.fillMaxSize()
                 )
 
                 // Edge-to-edge ambient AMOLED progress lines along top (Cyan) and bottom (Green + Light Purple)
@@ -1235,13 +1396,11 @@ fun MainAppDeck(
                     )
                 }
 
-                // Inline Top-Screen-constrained overlay host for modals during Portrait Thor Simulator
-                if (topScreenModalHost != null) {
-                    TopScreenModalOverlayHost(
-                        state = topScreenModalHost,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+                // Universal single-window inline modal overlay host
+                TopScreenModalOverlayHost(
+                    state = topScreenModalHost,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
     }

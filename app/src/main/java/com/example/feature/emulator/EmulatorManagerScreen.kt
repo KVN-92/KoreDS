@@ -487,13 +487,21 @@ fun EmulatorManagerScreen(
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "No consoles match '${activeFilter.label}'",
+                                text = if (allRows.isEmpty()) {
+                                    "No consoles with indexed games yet"
+                                } else {
+                                    "No consoles match '${activeFilter.label}'"
+                                },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Press L2 / R2 or tap All to view all 18 systems.",
+                                text = if (allRows.isEmpty()) {
+                                    "Scan your ROM folders on Home so KoreDS can show emulator assignments for your consoles."
+                                } else {
+                                    "Press L2 / R2 or tap All to view your ${allRows.size} populated console(s)."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

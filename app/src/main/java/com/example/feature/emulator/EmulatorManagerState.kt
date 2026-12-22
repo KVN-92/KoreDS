@@ -12,7 +12,6 @@ import com.example.model.SecondScreenLaunchPolicy
 
 enum class EmulatorManagerFilter(val label: String) {
     ALL("All"),
-    HAS_GAMES("Has Games"),
     NEEDS_EMULATOR("Needs Emulator"),
     MANUAL_OVERRIDES("Manual")
 }
@@ -64,24 +63,28 @@ object EmulatorManagerDomain {
             .filter { !it.isAndroidApp }
             .groupBy { it.consoleSlug }
 
-        return ConsoleCatalog.supportedRomSystems.map { system ->
+        return ConsoleCatalog.supportedRomSystems.mapNotNull { system ->
             val consoleGames = gamesByConsole[system.slug].orEmpty()
-            val ov = overrides[system.slug]
-            val resolved = SmartEmulatorResolver.resolveForConsole(
-                consoleSlug = system.slug,
-                consoleOverride = ov,
-                inventory = inventory
-            )
-            val customGames = consoleGames.filter { it.hasManualEmulatorOverride }
-            ConsoleEmulatorRowSummary(
-                system = system,
-                resolved = resolved,
-                consoleOverride = ov,
-                secondScreenPolicy = SecondScreenLaunchPolicy.fromStorageKey(ov?.secondScreenMode),
-                gameCount = consoleGames.size,
-                installedMatchCount = inventory.installedCountForConsole(system.slug),
-                perGameOverrides = customGames
-            )
+            if (consoleGames.isEmpty()) {
+                null
+            } else {
+                val ov = overrides[system.slug]
+                val resolved = SmartEmulatorResolver.resolveForConsole(
+                    consoleSlug = system.slug,
+                    consoleOverride = ov,
+                    inventory = inventory
+                )
+                val customGames = consoleGames.filter { it.hasManualEmulatorOverride }
+                ConsoleEmulatorRowSummary(
+                    system = system,
+                    resolved = resolved,
+                    consoleOverride = ov,
+                    secondScreenPolicy = SecondScreenLaunchPolicy.fromStorageKey(ov?.secondScreenMode),
+                    gameCount = consoleGames.size,
+                    installedMatchCount = inventory.installedCountForConsole(system.slug),
+                    perGameOverrides = customGames
+                )
+            }
         }
     }
 
@@ -90,7 +93,6 @@ object EmulatorManagerDomain {
         filter: EmulatorManagerFilter
     ): List<ConsoleEmulatorRowSummary> = when (filter) {
         EmulatorManagerFilter.ALL -> allRows
-        EmulatorManagerFilter.HAS_GAMES -> allRows.filter { it.gameCount > 0 }
         EmulatorManagerFilter.NEEDS_EMULATOR -> allRows.filter { !it.resolved.isInstalled }
         EmulatorManagerFilter.MANUAL_OVERRIDES -> allRows.filter { it.hasAnyManualOverride }
     }

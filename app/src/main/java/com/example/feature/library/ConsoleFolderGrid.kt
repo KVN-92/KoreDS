@@ -3,8 +3,7 @@ package com.example.feature.library
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,36 +20,28 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Android
-import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NewReleases
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,63 +52,112 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.R
-import com.example.data.local.CollectionEntity
 import com.example.data.local.GameEntity
+import com.example.data.local.GridDensity
 import com.example.data.remote.ScrapeProgress
 import com.example.feature.shell.GridNavEvent
 import com.example.model.ConsoleCatalog
-import com.example.system.PlaytimeTracker
 import com.example.system.VoiceSearchState
 import com.example.ui.adaptive.KoreAdaptiveLayout
 import com.example.ui.components.ConsoleFolderCard
 import com.example.ui.components.GamePosterCard
 import com.example.ui.theme.AmoledBlack
-import com.example.ui.theme.CloudEmerald
-import com.example.ui.theme.HardcoreGold
-import com.example.ui.theme.ObsidianDeck
-import com.example.ui.theme.consoleAccentColor
 import com.example.util.HapticHelper
 import com.example.util.UiSoundEffect
 import com.example.util.UiSoundEngine
 import kotlinx.coroutines.flow.SharedFlow
 
+@Immutable
+data class ExactFitConsoleGridSpec(
+    val columns: Int,
+    val rows: Int,
+    val cardHeight: Dp,
+    val spacing: Dp
+) {
+    val pageSize: Int
+        get() = (columns * rows).coerceAtLeast(1)
+}
+
+/**
+ * Computes an exact-fit `columns × rows` page geometry from the live container dimensions and
+ * [GridDensity] so every visible console card fits cleanly on screen with zero vertical cut-off
+ * across 16:9 Top Screen, 31:27 Swapped Companion Screen, Single-Screen, and Split postures.
+ */
+fun computeExactFitConsoleGridSpec(
+    availableWidth: Dp,
+    availableHeight: Dp,
+    consoleMinCellWidth: Dp,
+    gridSpacing: Dp,
+    gridDensity: GridDensity
+): ExactFitConsoleGridSpec {
+    val safeWidth = availableWidth.coerceAtLeast(160.dp)
+    // Reserve 6dp vertical breathing room so active 1.03x hover scaling never clips against container edges
+    val safeHeight = (availableHeight - 6.dp).coerceAtLeast(64.dp)
+
+    val (minCardHeight, maxCardHeight) = when (gridDensity) {
+        GridDensity.COMPACT -> 104.dp to 186.dp
+        GridDensity.COZY -> 122.dp to 214.dp
+        GridDensity.SPACIOUS -> 144.dp to 240.dp
+    }
+
+    val columns = ((safeWidth + gridSpacing) / (consoleMinCellWidth + gridSpacing))
+        .toInt()
+        .coerceIn(1, 6)
+
+    val rows = ((safeHeight + gridSpacing) / (minCardHeight + gridSpacing))
+        .toInt()
+        .coerceIn(1, 4)
+
+    val rawRowHeight = (safeHeight - gridSpacing * (rows - 1)) / rows
+    val maxPermitted = maxCardHeight.coerceAtMost(rawRowHeight)
+    val cardHeight = rawRowHeight.coerceAtMost(maxPermitted).coerceAtLeast(56.dp.coerceAtMost(rawRowHeight))
+
+    return ExactFitConsoleGridSpec(
+        columns = columns,
+        rows = rows,
+        cardHeight = cardHeight,
+        spacing = gridSpacing
+    )
+}
+
 /**
  * Top-level Console Folder grid for Local Library.
- * Features index-locked D-pad navigation with 1-row lookahead framing & edge boundary thuds,
- * Favorites/Custom Collection shelves, Show Empty toggle, Single-Screen Continue Playing strip,
- * Global Home Search across all consoles, Surprise Me, and startup new-ROM/APK prompt banners.
+ *
+ * - Permanently displays only consoles with `gameCount > 0` (or the full Onboarding Hero Card when 0 games exist).
+ * - Fits populated consoles dynamically into exact-fit `columns × rows` pages with zero card cut-off,
+ *   adapting live when swapping between 16:9 and 31:27 displays.
+ * - Supports pressing `Up` from Row 0 of Page 1 to highlight and activate the inline Home shelf actions
+ *   in [com.example.feature.shell.KoreUnifiedSlimTopBar].
  */
 @Composable
 internal fun ConsoleFolderGrid(
     consoleFolders: List<ConsoleFolderItem>,
-    hiddenEmptyConsoleCount: Int,
-    hideEmptyConsoles: Boolean,
     totalIndexedGames: Int,
-    favoritesCount: Int,
-    recentGames: List<GameEntity>,
     globalSearchGames: List<GameEntity>,
-    collections: List<CollectionEntity>,
-    activeShelf: LibraryShelf,
     pendingChangePrompt: PendingLibraryChangePrompt?,
     scrapeProgress: ScrapeProgress,
     highlightedConsoleSlug: String?,
@@ -133,6 +172,12 @@ internal fun ConsoleFolderGrid(
     gridNavEvents: SharedFlow<GridNavEvent>,
     focusSearchRequestTick: Int,
     quickActionBarRequestTick: Int,
+    topShelfItemCount: Int,
+    focusedTopShelfIndex: Int?,
+    onFocusedTopShelfIndexChanged: (Int?) -> Unit,
+    onActivateTopShelfItem: (Int) -> Unit,
+    onConsolePageInfoChanged: (currentPage1Based: Int, totalPages: Int) -> Unit,
+    onCornerOverlapChanged: (bottomLeft: Boolean, bottomRight: Boolean) -> Unit,
     onSearchQueryChanged: (String) -> Unit,
     onVoiceSearchClick: () -> Unit,
     onScanFolders: () -> Unit,
@@ -144,9 +189,7 @@ internal fun ConsoleFolderGrid(
     onNavigateToSettings: () -> Unit,
     onConsoleFocused: (String) -> Unit,
     onOpenConsole: (String) -> Unit,
-    onSelectShelf: (LibraryShelf) -> Unit,
     onOpenCollectionsManager: () -> Unit,
-    onToggleHideEmptyConsoles: () -> Unit,
     onSurpriseMe: () -> Unit,
     onGameFocused: (GameEntity) -> Unit,
     onLaunchGame: (GameEntity) -> Unit,
@@ -155,12 +198,20 @@ internal fun ConsoleFolderGrid(
 ) {
     val context = LocalContext.current
     val searchFocusRequester = remember { FocusRequester() }
-    val gridState = rememberLazyGridState()
+    val searchGridState = rememberLazyGridState()
 
     val latestFolders by rememberUpdatedState(consoleFolders)
     val latestHighlightedSlug by rememberUpdatedState(highlightedConsoleSlug)
     val latestHaptics by rememberUpdatedState(hapticsEnabled)
     val latestSounds by rememberUpdatedState(uiSoundsEnabled)
+    val latestTopShelfCount by rememberUpdatedState(topShelfItemCount)
+    val latestFocusedTopShelfIndex by rememberUpdatedState(focusedTopShelfIndex)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            onCornerOverlapChanged(false, false)
+        }
+    }
 
     // Auto-focus first or remembered console card whenever folders list mounts/changes
     LaunchedEffect(consoleFolders) {
@@ -180,7 +231,7 @@ internal fun ConsoleFolderGrid(
         }
     }
 
-    // Start/Menu button -> Surprise Me when games exist, or All Apps/Collections quick action
+    // Start/Menu button -> Surprise Me when games exist, or Collections quick action
     LaunchedEffect(quickActionBarRequestTick) {
         if (quickActionBarRequestTick > 0) {
             if (totalIndexedGames > 0) {
@@ -191,7 +242,7 @@ internal fun ConsoleFolderGrid(
         }
     }
 
-    Spacer(modifier = Modifier.height(if (adaptiveLayout.isCompactHeight) 6.dp else 10.dp))
+    Spacer(modifier = Modifier.height(if (adaptiveLayout.isCompactHeight) 4.dp else 8.dp))
 
     // One-time startup/resume detection banner (New ROMs or Update APK)
     if (pendingChangePrompt != null) {
@@ -201,7 +252,7 @@ internal fun ConsoleFolderGrid(
             onInstallApk = onInstallDetectedApk,
             onDismiss = onDismissPendingPrompt
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
     }
 
     if (!isDualCompanionVisible) {
@@ -220,242 +271,436 @@ internal fun ConsoleFolderGrid(
         Spacer(modifier = Modifier.height(6.dp))
     }
 
-    // Compact Shelves + Show Empty + Surprise Me strip
-    LibraryShelvesStrip(
-        activeShelf = activeShelf,
-        favoritesCount = favoritesCount,
-        collections = collections,
-        hiddenEmptyConsoleCount = hiddenEmptyConsoleCount,
-        hideEmptyConsoles = hideEmptyConsoles,
-        hasAnyGames = totalIndexedGames > 0,
-        onSelectShelf = onSelectShelf,
-        onOpenCollectionsManager = onOpenCollectionsManager,
-        onToggleHideEmptyConsoles = onToggleHideEmptyConsoles,
-        onSurpriseMe = onSurpriseMe
-    )
-    Spacer(modifier = Modifier.height(6.dp))
-
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val columns = maxOf(1, (maxWidth / adaptiveLayout.consoleMinCellWidth).toInt())
-        val latestColumns by rememberUpdatedState(columns)
-
-        val showOnboardingHeader = totalIndexedGames == 0 && !isDualCompanionVisible
-        val showContinueStrip = !isDualCompanionVisible && recentGames.isNotEmpty() && searchQuery.isBlank()
-        val showGlobalGamesSection = searchQuery.isNotBlank() && globalSearchGames.isNotEmpty()
-        val showConsolesTitleRow = totalIndexedGames > 0 && !isDualCompanionVisible
-
-        val headerItemOffset = remember(
-            showOnboardingHeader,
-            showContinueStrip,
-            showGlobalGamesSection,
-            globalSearchGames.size,
-            showConsolesTitleRow
-        ) {
-            var count = 0
-            if (showOnboardingHeader) count++
-            if (showContinueStrip) count++
-            if (showGlobalGamesSection) count += 1 + globalSearchGames.size
-            if (showConsolesTitleRow) count++
-            count
-        }
-        val latestHeaderOffset by rememberUpdatedState(headerItemOffset)
-
-        // Index-locked D-pad navigation with 1-row lookahead framing & hard-stop row edges
-        LaunchedEffect(gridNavEvents) {
-            gridNavEvents.collect { event ->
-                val folders = latestFolders
-                if (folders.isEmpty()) return@collect
-                val cols = latestColumns.coerceAtLeast(1)
-                val currentIndex = folders.indexOfFirst { it.system.slug == latestHighlightedSlug }
-                    .let { if (it < 0) 0 else it }
-                val row = currentIndex / cols
-                val col = currentIndex % cols
-                val lastIndex = folders.lastIndex
-                val totalRows = (folders.size + cols - 1) / cols
-
-                when (event) {
-                    GridNavEvent.CONFIRM -> {
-                        onOpenConsole(folders[currentIndex].system.slug)
-                    }
-                    GridNavEvent.MOVE_LEFT -> {
-                        if (col == 0) {
-                            HapticHelper.performBoundaryThud(context, latestHaptics)
-                            UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
-                        } else {
-                            val nextIdx = currentIndex - 1
-                            HapticHelper.performFocusTick(context, latestHaptics)
-                            UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                            onConsoleFocused(folders[nextIdx].system.slug)
-                            scrollGridWithLookahead(gridState, nextIdx + latestHeaderOffset, cols, movingDown = false)
-                        }
-                    }
-                    GridNavEvent.MOVE_RIGHT -> {
-                        if (col == cols - 1 || currentIndex == lastIndex) {
-                            HapticHelper.performBoundaryThud(context, latestHaptics)
-                            UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
-                        } else {
-                            val nextIdx = currentIndex + 1
-                            HapticHelper.performFocusTick(context, latestHaptics)
-                            UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                            onConsoleFocused(folders[nextIdx].system.slug)
-                            scrollGridWithLookahead(gridState, nextIdx + latestHeaderOffset, cols, movingDown = true)
-                        }
-                    }
-                    GridNavEvent.MOVE_UP -> {
-                        if (row == 0) {
-                            HapticHelper.performBoundaryThud(context, latestHaptics)
-                            UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
-                        } else {
-                            val nextIdx = (currentIndex - cols).coerceAtLeast(0)
-                            HapticHelper.performFocusTick(context, latestHaptics)
-                            UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                            onConsoleFocused(folders[nextIdx].system.slug)
-                            scrollGridWithLookahead(gridState, nextIdx + latestHeaderOffset, cols, movingDown = false)
-                        }
-                    }
-                    GridNavEvent.MOVE_DOWN -> {
-                        if (row >= totalRows - 1) {
-                            HapticHelper.performBoundaryThud(context, latestHaptics)
-                            UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
-                        } else {
-                            val nextIdx = (currentIndex + cols).coerceAtMost(lastIndex)
-                            HapticHelper.performFocusTick(context, latestHaptics)
-                            UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                            onConsoleFocused(folders[nextIdx].system.slug)
-                            scrollGridWithLookahead(gridState, nextIdx + latestHeaderOffset, cols, movingDown = true)
-                        }
-                    }
-                    GridNavEvent.PAGE_UP -> {
-                        val nextIdx = (currentIndex - cols * 3).coerceAtLeast(0)
-                        if (nextIdx == currentIndex) {
-                            HapticHelper.performBoundaryThud(context, latestHaptics)
-                        } else {
-                            HapticHelper.performFocusTick(context, latestHaptics)
-                            onConsoleFocused(folders[nextIdx].system.slug)
-                            scrollGridWithLookahead(gridState, nextIdx + latestHeaderOffset, cols, movingDown = false)
-                        }
-                    }
-                    GridNavEvent.PAGE_DOWN -> {
-                        val nextIdx = (currentIndex + cols * 3).coerceAtMost(lastIndex)
-                        if (nextIdx == currentIndex) {
-                            HapticHelper.performBoundaryThud(context, latestHaptics)
-                        } else {
-                            HapticHelper.performFocusTick(context, latestHaptics)
-                            onConsoleFocused(folders[nextIdx].system.slug)
-                            scrollGridWithLookahead(gridState, nextIdx + latestHeaderOffset, cols, movingDown = true)
-                        }
-                    }
-                }
+    when {
+        // 1. Zero games indexed across all consoles -> Onboarding Hero Card (both Single & Dual-Screen)
+        totalIndexedGames == 0 -> {
+            LaunchedEffect(Unit) {
+                onConsolePageInfoChanged(1, 1)
+                onCornerOverlapChanged(false, false)
             }
-        }
-
-        LazyVerticalGrid(
-            state = gridState,
-            columns = GridCells.Fixed(columns),
-            verticalArrangement = Arrangement.spacedBy(adaptiveLayout.gridSpacing),
-            horizontalArrangement = Arrangement.spacedBy(adaptiveLayout.gridSpacing),
-            contentPadding = PaddingValues(bottom = 20.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("console_folders_grid")
-        ) {
-            if (showOnboardingHeader) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    OnboardingHeroCard(
-                        hasAllFilesAccess = hasAllFilesAccess,
-                        heroHeight = adaptiveLayout.onboardingHeroHeight,
-                        onRequestAllFilesAccess = onRequestStorageAccess,
-                        onGenerateFolders = onGenerateSlugFolders,
-                        onCurateAndroidApps = onOpenAndroidPicker,
-                        onOpenSettings = onNavigateToSettings
-                    )
-                }
-            }
-
-            // Single-Screen Continue Playing Quick-Resume Strip
-            if (showContinueStrip) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    ContinuePlayingStrip(
-                        recentGames = recentGames,
-                        onLaunchGame = onLaunchGame
-                    )
-                }
-            }
-
-            // Global Home Search across ALL consoles
-            if (showGlobalGamesSection) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        text = "Matching Games (${globalSearchGames.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.testTag("global_search_games_header")
-                    )
-                }
-                items(globalSearchGames, key = { "global_${it.id}" }) { game ->
-                    GamePosterCard(
-                        game = game,
-                        consoleSystem = ConsoleCatalog.getBySlug(game.consoleSlug),
-                        isHighlighted = highlightedGame?.id == game.id,
-                        hapticsEnabled = hapticsEnabled,
-                        uiSoundsEnabled = uiSoundsEnabled,
-                        pureArtMode = false,
-                        onFocused = { onGameFocused(game) },
-                        onClick = {
-                            if (highlightedGame?.id == game.id) {
-                                onLaunchGame(game)
-                            } else {
-                                onGameFocused(game)
-                            }
-                        }
-                    )
-                }
-            }
-
-            if (showConsolesTitleRow) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "${stringResource(R.string.local_consoles_header)} • $totalIndexedGames Titles",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+            LaunchedEffect(gridNavEvents) {
+                gridNavEvents.collect { event ->
+                    val shelfIdx = latestFocusedTopShelfIndex
+                    if (shelfIdx != null) {
+                        handleTopShelfNavEvent(
+                            event = event,
+                            currentShelfIdx = shelfIdx,
+                            shelfCount = latestTopShelfCount,
+                            context = context,
+                            haptics = latestHaptics,
+                            sounds = latestSounds,
+                            onFocusedTopShelfIndexChanged = onFocusedTopShelfIndexChanged,
+                            onActivateTopShelfItem = onActivateTopShelfItem
                         )
-                        TextButton(
-                            onClick = onOpenAndroidPicker,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("curate_android_button")
-                        ) {
-                            Icon(Icons.Default.Android, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
+                    } else if (event == GridNavEvent.MOVE_UP && latestTopShelfCount > 0) {
+                        HapticHelper.performFocusTick(context, latestHaptics)
+                        UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
+                        onFocusedTopShelfIndexChanged(0)
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 12.dp)
+                    .testTag("console_folders_grid")
+            ) {
+                OnboardingHeroCard(
+                    hasAllFilesAccess = hasAllFilesAccess,
+                    heroHeight = adaptiveLayout.onboardingHeroHeight,
+                    onRequestAllFilesAccess = onRequestStorageAccess,
+                    onGenerateFolders = onGenerateSlugFolders,
+                    onCurateAndroidApps = onOpenAndroidPicker,
+                    onOpenSettings = onNavigateToSettings
+                )
+            }
+        }
+
+        // 2. Active Global Home Search -> scrollable matching games + matching populated consoles
+        searchQuery.isNotBlank() -> {
+            LaunchedEffect(Unit) {
+                onConsolePageInfoChanged(1, 1)
+                onCornerOverlapChanged(false, false)
+            }
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val searchColumns = maxOf(1, (maxWidth / adaptiveLayout.consoleMinCellWidth).toInt())
+                LazyVerticalGrid(
+                    state = searchGridState,
+                    columns = GridCells.Fixed(searchColumns),
+                    verticalArrangement = Arrangement.spacedBy(adaptiveLayout.gridSpacing),
+                    horizontalArrangement = Arrangement.spacedBy(adaptiveLayout.gridSpacing),
+                    contentPadding = PaddingValues(bottom = 16.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("console_folders_grid")
+                ) {
+                    if (globalSearchGames.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
                             Text(
-                                text = stringResource(R.string.local_add_android_games),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                text = "Matching Games (${globalSearchGames.size})",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.testTag("global_search_games_header")
+                            )
+                        }
+                        items(globalSearchGames, key = { "global_${it.id}" }) { game ->
+                            GamePosterCard(
+                                game = game,
+                                consoleSystem = ConsoleCatalog.getBySlug(game.consoleSlug),
+                                isHighlighted = highlightedGame?.id == game.id,
+                                hapticsEnabled = hapticsEnabled,
+                                uiSoundsEnabled = uiSoundsEnabled,
+                                pureArtMode = false,
+                                onFocused = { onGameFocused(game) },
+                                onClick = {
+                                    if (highlightedGame?.id == game.id) {
+                                        onLaunchGame(game)
+                                    } else {
+                                        onGameFocused(game)
+                                    }
+                                }
                             )
                         }
                     }
+
+                    items(consoleFolders, key = { it.system.slug }) { folder ->
+                        ConsoleFolderCard(
+                            item = folder,
+                            isHighlighted = highlightedConsoleSlug == folder.system.slug,
+                            hapticsEnabled = hapticsEnabled,
+                            uiSoundsEnabled = uiSoundsEnabled,
+                            cardHeight = adaptiveLayout.consoleCardHeight,
+                            onFocused = { onConsoleFocused(folder.system.slug) },
+                            onClick = { onOpenConsole(folder.system.slug) }
+                        )
+                    }
                 }
             }
+        }
 
-            items(consoleFolders, key = { it.system.slug }) { folder ->
-                ConsoleFolderCard(
-                    item = folder,
-                    isHighlighted = highlightedConsoleSlug == folder.system.slug,
-                    hapticsEnabled = hapticsEnabled,
-                    uiSoundsEnabled = uiSoundsEnabled,
-                    cardHeight = adaptiveLayout.consoleCardHeight,
-                    onFocused = { onConsoleFocused(folder.system.slug) },
-                    onClick = { onOpenConsole(folder.system.slug) }
-                )
+        // 3. Swap-Aware Exact-Fit Paged Home Console Grid (zero card cut-off)
+        else -> {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = 6.dp)
+                    .testTag("console_folders_grid")
+            ) {
+                val spec = remember(
+                    maxWidth,
+                    maxHeight,
+                    adaptiveLayout.consoleMinCellWidth,
+                    adaptiveLayout.gridSpacing,
+                    adaptiveLayout.gridDensity
+                ) {
+                    computeExactFitConsoleGridSpec(
+                        availableWidth = maxWidth,
+                        availableHeight = maxHeight,
+                        consoleMinCellWidth = adaptiveLayout.consoleMinCellWidth,
+                        gridSpacing = adaptiveLayout.gridSpacing,
+                        gridDensity = adaptiveLayout.gridDensity
+                    )
+                }
+
+                val pageSize = spec.pageSize
+                val totalPages = remember(consoleFolders.size, pageSize) {
+                    ((consoleFolders.size + pageSize - 1) / pageSize).coerceAtLeast(1)
+                }
+                val focusedIndex = remember(consoleFolders, highlightedConsoleSlug) {
+                    consoleFolders.indexOfFirst { it.system.slug == highlightedConsoleSlug }
+                        .let { if (it < 0) 0 else it }
+                }
+                val currentPage = (focusedIndex / pageSize).coerceIn(0, totalPages - 1)
+
+                val latestSpec by rememberUpdatedState(spec)
+                val latestTotalPages by rememberUpdatedState(totalPages)
+
+                LaunchedEffect(currentPage, totalPages) {
+                    onConsolePageInfoChanged(currentPage + 1, totalPages)
+                }
+
+                // Report cursor overlap with bottom-left and bottom-right floating corner prompts
+                val localIdx = (focusedIndex - currentPage * pageSize).coerceAtLeast(0)
+                val localRow = localIdx / spec.columns
+                val localCol = localIdx % spec.columns
+                val isBottomPhysicalRow = localRow == spec.rows - 1
+                val overlapBottomLeft = focusedTopShelfIndex == null &&
+                    consoleFolders.isNotEmpty() &&
+                    isBottomPhysicalRow &&
+                    localCol == 0
+                val overlapBottomRight = focusedTopShelfIndex == null &&
+                    consoleFolders.isNotEmpty() &&
+                    isBottomPhysicalRow &&
+                    localCol == spec.columns - 1
+
+                LaunchedEffect(overlapBottomLeft, overlapBottomRight) {
+                    onCornerOverlapChanged(overlapBottomLeft, overlapBottomRight)
+                }
+
+                // Index-locked D-pad & top-bar shelf navigation across exact-fit pages
+                LaunchedEffect(gridNavEvents) {
+                    gridNavEvents.collect { event ->
+                        val shelfIdx = latestFocusedTopShelfIndex
+                        if (shelfIdx != null) {
+                            handleTopShelfNavEvent(
+                                event = event,
+                                currentShelfIdx = shelfIdx,
+                                shelfCount = latestTopShelfCount,
+                                context = context,
+                                haptics = latestHaptics,
+                                sounds = latestSounds,
+                                onFocusedTopShelfIndexChanged = onFocusedTopShelfIndexChanged,
+                                onActivateTopShelfItem = onActivateTopShelfItem
+                            )
+                            return@collect
+                        }
+
+                        val folders = latestFolders
+                        if (folders.isEmpty()) return@collect
+                        val activeSpec = latestSpec
+                        val cols = activeSpec.columns.coerceAtLeast(1)
+                        val pSize = activeSpec.pageSize
+                        val curIdx = folders.indexOfFirst { it.system.slug == latestHighlightedSlug }
+                            .let { if (it < 0) 0 else it }
+                        val curPage = (curIdx / pSize).coerceIn(0, (latestTotalPages - 1).coerceAtLeast(0))
+                        val curLocalIdx = curIdx - curPage * pSize
+                        val curLocalRow = curLocalIdx / cols
+                        val curLocalCol = curLocalIdx % cols
+                        val lastIndex = folders.lastIndex
+
+                        when (event) {
+                            GridNavEvent.CONFIRM -> {
+                                onOpenConsole(folders[curIdx].system.slug)
+                            }
+                            GridNavEvent.MOVE_LEFT -> {
+                                if (curLocalCol > 0) {
+                                    val nextIdx = curIdx - 1
+                                    HapticHelper.performFocusTick(context, latestHaptics)
+                                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
+                                    onConsoleFocused(folders[nextIdx].system.slug)
+                                } else if (curPage > 0) {
+                                    val prevPageTarget = ((curPage - 1) * pSize + curLocalRow * cols + (cols - 1))
+                                        .coerceAtMost(lastIndex)
+                                    HapticHelper.performFocusTick(context, latestHaptics)
+                                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
+                                    onConsoleFocused(folders[prevPageTarget].system.slug)
+                                } else {
+                                    HapticHelper.performBoundaryThud(context, latestHaptics)
+                                    UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
+                                }
+                            }
+                            GridNavEvent.MOVE_RIGHT -> {
+                                if (curLocalCol < cols - 1 && curIdx < lastIndex) {
+                                    val nextIdx = curIdx + 1
+                                    HapticHelper.performFocusTick(context, latestHaptics)
+                                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
+                                    onConsoleFocused(folders[nextIdx].system.slug)
+                                } else if (curPage < latestTotalPages - 1) {
+                                    val nextPageTarget = ((curPage + 1) * pSize + curLocalRow * cols)
+                                        .coerceAtMost(lastIndex)
+                                    HapticHelper.performFocusTick(context, latestHaptics)
+                                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
+                                    onConsoleFocused(folders[nextPageTarget].system.slug)
+                                } else {
+                                    HapticHelper.performBoundaryThud(context, latestHaptics)
+                                    UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
+                                }
+                            }
+                            GridNavEvent.MOVE_UP -> {
+                                if (curIdx - cols >= 0) {
+                                    val nextIdx = curIdx - cols
+                                    HapticHelper.performFocusTick(context, latestHaptics)
+                                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
+                                    onConsoleFocused(folders[nextIdx].system.slug)
+                                } else if (latestTopShelfCount > 0) {
+                                    HapticHelper.performFocusTick(context, latestHaptics)
+                                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
+                                    onFocusedTopShelfIndexChanged(0)
+                                } else {
+                                    HapticHelper.performBoundaryThud(context, latestHaptics)
+                                    UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
+                                }
+                            }
+                            GridNavEvent.MOVE_DOWN -> {
+                                val directDown = curIdx + cols
+                                val curGlobalRow = curIdx / cols
+                                val lastGlobalRow = lastIndex / cols
+                                if (directDown <= lastIndex) {
+                                    HapticHelper.performFocusTick(context, latestHaptics)
+                                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
+                                    onConsoleFocused(folders[directDown].system.slug)
+                                } else if (curGlobalRow < lastGlobalRow) {
+                                    HapticHelper.performFocusTick(context, latestHaptics)
+                                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
+                                    onConsoleFocused(folders[lastIndex].system.slug)
+                                } else {
+                                    HapticHelper.performBoundaryThud(context, latestHaptics)
+                                    UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
+                                }
+                            }
+                            GridNavEvent.PAGE_UP -> {
+                                val nextIdx = (curIdx - pSize).coerceAtLeast(0)
+                                if (nextIdx == curIdx) {
+                                    HapticHelper.performBoundaryThud(context, latestHaptics)
+                                    UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
+                                } else {
+                                    HapticHelper.performFocusTick(context, latestHaptics)
+                                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
+                                    onConsoleFocused(folders[nextIdx].system.slug)
+                                }
+                            }
+                            GridNavEvent.PAGE_DOWN -> {
+                                val nextIdx = (curIdx + pSize).coerceAtMost(lastIndex)
+                                if (nextIdx == curIdx) {
+                                    HapticHelper.performBoundaryThud(context, latestHaptics)
+                                    UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
+                                } else {
+                                    HapticHelper.performFocusTick(context, latestHaptics)
+                                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
+                                    onConsoleFocused(folders[nextIdx].system.slug)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val density = LocalDensity.current
+                val swipeThresholdPx = with(density) { 48.dp.toPx() }
+                var accumulatedDragX by remember { mutableFloatStateOf(0f) }
+
+                val pageFolders = remember(consoleFolders, currentPage, pageSize) {
+                    consoleFolders.drop(currentPage * pageSize).take(pageSize)
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(vertical = 3.dp)
+                        .let { base ->
+                            if (totalPages > 1) {
+                                base.pointerInput(totalPages, currentPage, pageSize, consoleFolders.size) {
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { accumulatedDragX = 0f },
+                                        onDragEnd = {
+                                            if (accumulatedDragX <= -swipeThresholdPx && currentPage < totalPages - 1) {
+                                                val target = ((currentPage + 1) * pageSize).coerceAtMost(consoleFolders.lastIndex)
+                                                onConsoleFocused(consoleFolders[target].system.slug)
+                                            } else if (accumulatedDragX >= swipeThresholdPx && currentPage > 0) {
+                                                val target = ((currentPage - 1) * pageSize).coerceAtLeast(0)
+                                                onConsoleFocused(consoleFolders[target].system.slug)
+                                            }
+                                            accumulatedDragX = 0f
+                                        },
+                                        onHorizontalDrag = { _, dragAmount ->
+                                            accumulatedDragX += dragAmount
+                                        }
+                                    )
+                                }
+                            } else {
+                                base
+                            }
+                        },
+                    verticalArrangement = Arrangement.spacedBy(spec.spacing)
+                ) {
+                    for (rowIdx in 0 until spec.rows) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(spec.spacing)
+                        ) {
+                            for (colIdx in 0 until spec.columns) {
+                                val slotIndex = rowIdx * spec.columns + colIdx
+                                val folder = pageFolders.getOrNull(slotIndex)
+                                if (folder != null) {
+                                    ConsoleFolderCard(
+                                        item = folder,
+                                        isHighlighted = focusedTopShelfIndex == null &&
+                                            highlightedConsoleSlug == folder.system.slug,
+                                        hapticsEnabled = hapticsEnabled,
+                                        uiSoundsEnabled = uiSoundsEnabled,
+                                        cardHeight = spec.cardHeight,
+                                        onFocused = {
+                                            if (focusedTopShelfIndex != null) {
+                                                onFocusedTopShelfIndexChanged(null)
+                                            }
+                                            onConsoleFocused(folder.system.slug)
+                                        },
+                                        onClick = {
+                                            if (focusedTopShelfIndex != null) {
+                                                onFocusedTopShelfIndexChanged(null)
+                                            }
+                                            onOpenConsole(folder.system.slug)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                } else {
+                                    Spacer(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(spec.cardHeight)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
+        }
+    }
+}
+
+private fun handleTopShelfNavEvent(
+    event: GridNavEvent,
+    currentShelfIdx: Int,
+    shelfCount: Int,
+    context: android.content.Context,
+    haptics: Boolean,
+    sounds: Boolean,
+    onFocusedTopShelfIndexChanged: (Int?) -> Unit,
+    onActivateTopShelfItem: (Int) -> Unit
+) {
+    if (shelfCount <= 0) {
+        onFocusedTopShelfIndexChanged(null)
+        return
+    }
+    val safeIdx = currentShelfIdx.coerceIn(0, shelfCount - 1)
+    when (event) {
+        GridNavEvent.MOVE_LEFT -> {
+            if (safeIdx > 0) {
+                HapticHelper.performFocusTick(context, haptics)
+                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, sounds)
+                onFocusedTopShelfIndexChanged(safeIdx - 1)
+            } else {
+                HapticHelper.performBoundaryThud(context, haptics)
+                UiSoundEngine.play(UiSoundEffect.BOUNDARY, sounds)
+            }
+        }
+        GridNavEvent.MOVE_RIGHT -> {
+            if (safeIdx < shelfCount - 1) {
+                HapticHelper.performFocusTick(context, haptics)
+                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, sounds)
+                onFocusedTopShelfIndexChanged(safeIdx + 1)
+            } else {
+                HapticHelper.performBoundaryThud(context, haptics)
+                UiSoundEngine.play(UiSoundEffect.BOUNDARY, sounds)
+            }
+        }
+        GridNavEvent.CONFIRM -> {
+            HapticHelper.performConfirmClick(context, haptics)
+            UiSoundEngine.play(UiSoundEffect.CONFIRM, sounds)
+            onActivateTopShelfItem(safeIdx)
+        }
+        GridNavEvent.MOVE_DOWN,
+        GridNavEvent.PAGE_DOWN -> {
+            HapticHelper.performFocusTick(context, haptics)
+            UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, sounds)
+            onFocusedTopShelfIndexChanged(null)
+        }
+        GridNavEvent.MOVE_UP,
+        GridNavEvent.PAGE_UP -> {
+            HapticHelper.performBoundaryThud(context, haptics)
+            UiSoundEngine.play(UiSoundEffect.BOUNDARY, sounds)
         }
     }
 }
@@ -547,212 +792,6 @@ private fun PendingLibraryChangeBanner(
             }
             IconButton(onClick = onDismiss) {
                 Icon(Icons.Default.Close, contentDescription = "Dismiss prompt", modifier = Modifier.size(18.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun LibraryShelvesStrip(
-    activeShelf: LibraryShelf,
-    favoritesCount: Int,
-    collections: List<CollectionEntity>,
-    hiddenEmptyConsoleCount: Int,
-    hideEmptyConsoles: Boolean,
-    hasAnyGames: Boolean,
-    onSelectShelf: (LibraryShelf) -> Unit,
-    onOpenCollectionsManager: () -> Unit,
-    onToggleHideEmptyConsoles: () -> Unit,
-    onSurpriseMe: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .testTag("library_shelves_strip"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        FilterChip(
-            selected = activeShelf == LibraryShelf.AllConsoles,
-            onClick = { onSelectShelf(LibraryShelf.AllConsoles) },
-            label = { Text("Consoles") },
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .testTag("shelf_all_consoles_chip")
-        )
-        FilterChip(
-            selected = activeShelf == LibraryShelf.Favorites,
-            onClick = { onSelectShelf(LibraryShelf.Favorites) },
-            leadingIcon = {
-                Icon(
-                    Icons.Default.Star,
-                    contentDescription = null,
-                    tint = HardcoreGold,
-                    modifier = Modifier.size(16.dp)
-                )
-            },
-            label = { Text("Favorites ($favoritesCount)") },
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .testTag("shelf_favorites_chip")
-        )
-        collections.forEach { coll ->
-            FilterChip(
-                selected = activeShelf == LibraryShelf.CustomCollection(coll.id),
-                onClick = { onSelectShelf(LibraryShelf.CustomCollection(coll.id)) },
-                label = { Text(coll.name) },
-                modifier = Modifier.heightIn(min = 48.dp)
-            )
-        }
-        FilterChip(
-            selected = false,
-            onClick = onOpenCollectionsManager,
-            leadingIcon = {
-                Icon(Icons.Default.CollectionsBookmark, contentDescription = null, modifier = Modifier.size(16.dp))
-            },
-            label = { Text("Collections") },
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .testTag("manage_collections_chip")
-        )
-        if (hasAnyGames && (hiddenEmptyConsoleCount > 0 || !hideEmptyConsoles)) {
-            FilterChip(
-                selected = !hideEmptyConsoles,
-                onClick = onToggleHideEmptyConsoles,
-                leadingIcon = {
-                    Icon(
-                        imageVector = if (hideEmptyConsoles) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                },
-                label = {
-                    Text(
-                        if (hideEmptyConsoles) "Show Empty ($hiddenEmptyConsoleCount)"
-                        else "Hide Empty"
-                    )
-                },
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("toggle_empty_consoles_chip")
-            )
-        }
-        if (hasAnyGames) {
-            FilterChip(
-                selected = false,
-                onClick = onSurpriseMe,
-                leadingIcon = {
-                    Icon(
-                        Icons.Default.Casino,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                },
-                label = { Text("Surprise Me") },
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("surprise_me_chip")
-            )
-        }
-    }
-}
-
-@Composable
-private fun ContinuePlayingStrip(
-    recentGames: List<GameEntity>,
-    onLaunchGame: (GameEntity) -> Unit
-) {
-    val context = LocalContext.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("single_screen_continue_playing_strip"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(
-            text = "Continue Playing",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary
-        )
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(recentGames.take(6), key = { "recent_${it.id}" }) { game ->
-                val sys = ConsoleCatalog.getBySlug(game.consoleSlug)
-                val accent = consoleAccentColor(sys?.accentColorHex ?: 0xFF00E5FF)
-                val cover = game.boxartUrl ?: game.titleScreenUrl
-                val coverReq = remember(cover) {
-                    cover?.let {
-                        ImageRequest.Builder(context)
-                            .data(it)
-                            .size(200, 260)
-                            .crossfade(100)
-                            .build()
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
-                    modifier = Modifier
-                        .width(224.dp)
-                        .heightIn(min = 78.dp)
-                        .clickable { onLaunchGame(game) }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = ObsidianDeck,
-                            modifier = Modifier
-                                .height(60.dp)
-                                .aspectRatio(0.8f)
-                        ) {
-                            if (coverReq != null) {
-                                AsyncImage(
-                                    model = coverReq,
-                                    contentDescription = game.displayTitle,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = accent)
-                                }
-                            }
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = game.displayTitle,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            val pt = PlaytimeTracker.formatPlayTime(game.totalPlayTimeMs).ifBlank { "${game.launchCount}x" }
-                            Text(
-                                text = "${sys?.shortBadge ?: game.consoleSlug.uppercase()} • $pt",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = CloudEmerald,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Default.PlayArrow,
-                            contentDescription = "Resume ${game.displayTitle}",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
             }
         }
     }

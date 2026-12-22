@@ -1,5 +1,8 @@
 package com.example
 
+import android.view.KeyEvent
+import androidx.compose.ui.unit.dp
+import com.example.core.plugins.KoreTab
 import com.example.core.storage.FullBackupCodec
 import com.example.core.storage.KoreWorkspaceManager
 import com.example.data.launcher.DetectedStandaloneEmulator
@@ -20,7 +23,15 @@ import com.example.data.scanner.MultiDiscFilter
 import com.example.feature.library.GameSortOrder
 import com.example.feature.library.LibraryShelf
 import com.example.feature.library.LocalLibraryDomain
+import com.example.feature.library.computeExactFitConsoleGridSpec
+import com.example.feature.settings.SettingsControllerNavigatorState
+import com.example.feature.settings.SettingsNavOutcome
+import com.example.feature.settings.SettingsRowBehavior
+import com.example.feature.settings.SettingsRowSpec
+import com.example.feature.shell.ControllerInputRouter
 import com.example.feature.shell.ControllerMotionEngine
+import com.example.feature.shell.ControllerRouteDecision
+import com.example.feature.shell.GridNavEvent
 import com.example.feature.shell.LandscapeTopBarStateMachine
 import com.example.feature.shell.NavDirection
 import com.example.feature.shell.ShellInputMode
@@ -300,16 +311,16 @@ class CoreUpgradesUnitTest {
         val ndsGame = sampleGame(id = "g3", consoleSlug = "nds", title = "Advance Wars DS", fileName = "awds.nds", customTitle = "Advance Wars: Dual Strike")
         val games = listOf(gbaFav, snesHidden, ndsGame)
 
-        // Hide empty consoles leaves only populated visible systems (gba, nds; snes has only hidden game)
+        // Empty consoles are permanently hidden regardless of legacy hideEmptyConsoles flag
         val folders = LocalLibraryDomain.buildConsoleFolders(
             games = games,
             overrides = emptyMap(),
             query = "",
-            hideEmptyConsoles = true,
+            hideEmptyConsoles = false,
             showHidden = false
         )
         assertEquals(setOf("gba", "nds"), folders.map { it.system.slug }.toSet())
-        assertTrue(LocalLibraryDomain.countHiddenEmptyConsoles(games, hideEmptyConsoles = true, showHidden = false) > 0)
+        assertEquals(0, LocalLibraryDomain.countHiddenEmptyConsoles(games, hideEmptyConsoles = true, showHidden = false))
 
         // Global Home Search matches customTitle and hides hidden games when showHidden=false
         val searchHits = LocalLibraryDomain.filterGlobalSearchGames(games, query = "Dual Strike", showHidden = false)
@@ -406,6 +417,280 @@ class CoreUpgradesUnitTest {
             LandscapeTopBarMode.ALWAYS_AUTO_HIDE
         )
         assertFalse(autoHideExpired.isVisible)
+    }
+
+    @Test
+    fun controllerMotionEngine_deduplicatesCompositeAnalogAndDigitalL2R2AndArbitratesStickVsDpad() {
+        var nowMs = 5_000L
+        val steps = mutableListOf<NavDirection>()
+        var l2Count = 0
+        var r2Count = 0
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val engine = ControllerMotionEngine(
+                scope = scope,
+                onDirectionalStep = { steps.add(it) },
+                onTriggerL2 = { l2Count++ },
+                onTriggerR2 = { r2Count++ },
+                onRightStickCompanionScroll = {},
+                onRightStickPage = {},
+                clockMs = { nowMs }
+            )
+
+            // 1. Composite L2: Analog AXIS_LTRIGGER crosses 0.55f, then digital KEYCODE_BUTTON_L2 fires 6ms later -> single fire
+            engine.onAxesChanged(0f, 0f, 0f, 0f, 0.82f, 0f, 0f, 0f, 0.25f, true, false, true)
+            nowMs += 6L
+            engine.onDigitalTrigger(isLeft = true, isDown = true)
+            assertEquals(1, l2Count)
+
+            // Releasing only digital while analog stays pressed keeps latch closed
+            nowMs += 20L
+            engine.onDigitalTrigger(isLeft = true, isDown = false)
+            engine.onDigitalTrigger(isLeft = true, isDown = true)
+            assertEquals(1, l2Count)
+
+            // Full release of both analog (<= 0.20f) and digital + > 140ms post-fire lockout allows next clean fire
+            engine.onDigitalTrigger(isLeft = true, isDown = false)
+            engine.onAxesChanged(0f, 0f, 0f, 0f, 0.0f, 0f, 0f, 0f, 0.25f, true, false, true)
+            nowMs += 160L
+            engine.onDigitalTrigger(isLeft = true, isDown = true)
+            assertEquals(2, l2Count)
+            engine.onDigitalTrigger(isLeft = true, isDown = false)
+
+            // 2. Reverse composite R2: Digital KEYCODE_BUTTON_R2 down first, then analog AXIS_RTRIGGER crosses 0.55f -> single fire
+            nowMs += 200L
+            engine.onDigitalTrigger(isLeft = false, isDown = true)
+            nowMs += 8L
+            engine.onAxesChanged(0f, 0f, 0f, 0f, 0f, 0.91f, 0f, 0f, 0.25f, true, false, true)
+            assertEquals(1, r2Count)
+            engine.onDigitalTrigger(isLeft = false, isDown = false)
+            engine.onAxesChanged(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0.25f, true, false, true)
+
+            // 3. Stick + synthetic/digital D-pad mutual hold arbitration -> single step, zero double-step
+            nowMs += 250L
+            engine.onAxesChanged(0f, 0.85f, 0f, 0f, 0f, 0f, 0f, 0f, 0.25f, true, false, true)
+            assertEquals(listOf(NavDirection.DOWN), steps)
+            nowMs += 12L
+            engine.onDigitalDpadDown(NavDirection.DOWN, smoothRampEnabled = true)
+            assertEquals("Synthetic/simultaneous DPAD_DOWN while stick is held must not double-step", 1, steps.size)
+            engine.onDigitalDpadUp(NavDirection.DOWN)
+            engine.onAxesChanged(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0.25f, true, false, true)
+
+            // Trailing synthetic DPAD_DOWN within 85ms of analog release is also absorbed
+            nowMs += 40L
+            engine.onDigitalDpadDown(NavDirection.DOWN, smoothRampEnabled = true)
+            assertEquals(1, steps.size)
+            engine.onDigitalDpadUp(NavDirection.DOWN)
+
+            engine.reset()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun controllerInputRouter_mapsNintendoEastConfirmSouthBackAndSupportsSwapAbOverride() {
+        // Swap Physical A/B Signals override swaps positional A <-> B cleanly
+        assertEquals(
+            KeyEvent.KEYCODE_BUTTON_B,
+            ControllerInputRouter.resolvePositionalKeyCode(
+                keyCode = KeyEvent.KEYCODE_BUTTON_A,
+                device = null,
+                swapPhysicalAbSignals = true
+            )
+        )
+        assertEquals(
+            KeyEvent.KEYCODE_BUTTON_A,
+            ControllerInputRouter.resolvePositionalKeyCode(
+                keyCode = KeyEvent.KEYCODE_BUTTON_B,
+                device = null,
+                swapPhysicalAbSignals = true
+            )
+        )
+        assertEquals(
+            KeyEvent.KEYCODE_BUTTON_X,
+            ControllerInputRouter.resolvePositionalKeyCode(
+                keyCode = KeyEvent.KEYCODE_BUTTON_X,
+                device = null,
+                swapPhysicalAbSignals = true
+            )
+        )
+
+        // Nintendo Layout: Physical East (KEYCODE_BUTTON_B) = SynthesizeConfirm; held repeats consumed; Physical South (KEYCODE_BUTTON_A) = Back
+        val ninConfirmDown = ControllerInputRouter.routeKeyEvent(
+            keyCode = KeyEvent.KEYCODE_BUTTON_B,
+            action = KeyEvent.ACTION_DOWN,
+            repeatCount = 0,
+            currentTab = KoreTab.SETTINGS,
+            isPadTestCapturing = false,
+            isTextEditing = false,
+            buttonLayout = FaceButtonLayout.NINTENDO,
+            onPadTestKey = { _, _ -> },
+            onCycleTab = {},
+            onBackAction = { false }
+        )
+        assertEquals(ControllerRouteDecision.SynthesizeConfirm, ninConfirmDown)
+
+        val ninConfirmRepeat = ControllerInputRouter.routeKeyEvent(
+            keyCode = KeyEvent.KEYCODE_BUTTON_B,
+            action = KeyEvent.ACTION_DOWN,
+            repeatCount = 2,
+            currentTab = KoreTab.SETTINGS,
+            isPadTestCapturing = false,
+            isTextEditing = false,
+            buttonLayout = FaceButtonLayout.NINTENDO,
+            onPadTestKey = { _, _ -> },
+            onCycleTab = {},
+            onBackAction = { false }
+        )
+        assertEquals(ControllerRouteDecision.Consumed, ninConfirmRepeat)
+
+        var ninBackFired = false
+        val ninBackDown = ControllerInputRouter.routeKeyEvent(
+            keyCode = KeyEvent.KEYCODE_BUTTON_A,
+            action = KeyEvent.ACTION_DOWN,
+            repeatCount = 0,
+            currentTab = KoreTab.SETTINGS,
+            isPadTestCapturing = false,
+            isTextEditing = false,
+            buttonLayout = FaceButtonLayout.NINTENDO,
+            onPadTestKey = { _, _ -> },
+            onCycleTab = {},
+            onBackAction = { ninBackFired = true; true }
+        )
+        assertEquals(ControllerRouteDecision.Consumed, ninBackDown)
+        assertTrue(ninBackFired)
+
+        // Xbox Layout: Physical South (KEYCODE_BUTTON_A) = SynthesizeConfirm; Physical East (KEYCODE_BUTTON_B) = Back
+        val xboxConfirmDown = ControllerInputRouter.routeKeyEvent(
+            keyCode = KeyEvent.KEYCODE_BUTTON_A,
+            action = KeyEvent.ACTION_DOWN,
+            repeatCount = 0,
+            currentTab = KoreTab.SETTINGS,
+            isPadTestCapturing = false,
+            isTextEditing = false,
+            buttonLayout = FaceButtonLayout.XBOX,
+            onPadTestKey = { _, _ -> },
+            onCycleTab = {},
+            onBackAction = { false }
+        )
+        assertEquals(ControllerRouteDecision.SynthesizeConfirm, xboxConfirmDown)
+    }
+
+    @Test
+    fun exactFitConsoleGridSpec_fitsZeroCutOffAcross16x9TopAndSwapped31x27CompanionScreens() {
+        for (density in GridDensity.entries) {
+            val top16x9 = computeExactFitConsoleGridSpec(
+                availableWidth = 936.dp,
+                availableHeight = 484.dp,
+                consoleMinCellWidth = 172.dp,
+                gridSpacing = 12.dp,
+                gridDensity = density
+            )
+            val totalHeight16x9 = top16x9.cardHeight * top16x9.rows + top16x9.spacing * (top16x9.rows - 1)
+            assertTrue("16:9 total height ($totalHeight16x9) must never exceed 484.dp", totalHeight16x9 <= 484.dp)
+
+            val swapped31x27 = computeExactFitConsoleGridSpec(
+                availableWidth = 596.dp,
+                availableHeight = 484.dp,
+                consoleMinCellWidth = 172.dp,
+                gridSpacing = 12.dp,
+                gridDensity = density
+            )
+            val totalHeight31x27 = swapped31x27.cardHeight * swapped31x27.rows + swapped31x27.spacing * (swapped31x27.rows - 1)
+            assertTrue("31:27 total height ($totalHeight31x27) must never exceed 484.dp", totalHeight31x27 <= 484.dp)
+            assertTrue("16:9 should fit more columns than narrower 31:27 swapped display", top16x9.columns > swapped31x27.columns)
+        }
+    }
+
+    @Test
+    fun settingsControllerNavigator_stepsRowsCyclesOptionsTogglesSwitchesAndSubActions() {
+        var immersive = true
+        var densityIdx = 1
+        var deadzone = 0.25f
+        val firedSubActions = mutableListOf<Int>()
+
+        val nav = SettingsControllerNavigatorState()
+        nav.updateRows(
+            listOf(
+                SettingsRowSpec("immersive_mode", SettingsRowBehavior.Toggle({ immersive }, { immersive = it })),
+                SettingsRowSpec("grid_density", SettingsRowBehavior.Cycle(3, { densityIdx }, { densityIdx = it })),
+                SettingsRowSpec(
+                    "analog_deadzone",
+                    SettingsRowBehavior.Stepper(
+                        onStepLeft = { deadzone -= 0.05f; true },
+                        onStepRight = { deadzone += 0.05f; true }
+                    )
+                ),
+                SettingsRowSpec("esde_folders", SettingsRowBehavior.ActionGroup(subActionCount = 3))
+            )
+        )
+        nav.registerAction("esde_folders", 0) { firedSubActions.add(0) }
+        nav.registerAction("esde_folders", 1) { firedSubActions.add(1) }
+        nav.registerAction("esde_folders", 2) { firedSubActions.add(2) }
+
+        assertEquals("immersive_mode", nav.focusedRowId)
+        assertFalse(nav.isOnBottomRow)
+
+        // Toggle via Left (OFF) and Confirm (back ON)
+        assertEquals(SettingsNavOutcome.ADJUSTED_VALUE, nav.dispatch(GridNavEvent.MOVE_LEFT))
+        assertFalse(immersive)
+        assertEquals(SettingsNavOutcome.ACTIVATED, nav.dispatch(GridNavEvent.CONFIRM))
+        assertTrue(immersive)
+
+        // Move Down to Cycle row and step Right
+        assertEquals(SettingsNavOutcome.MOVED_FOCUS, nav.dispatch(GridNavEvent.MOVE_DOWN))
+        assertEquals("grid_density", nav.focusedRowId)
+        assertEquals(SettingsNavOutcome.ADJUSTED_VALUE, nav.dispatch(GridNavEvent.MOVE_RIGHT))
+        assertEquals(2, densityIdx)
+
+        // Move Down to Stepper row
+        assertEquals(SettingsNavOutcome.MOVED_FOCUS, nav.dispatch(GridNavEvent.MOVE_DOWN))
+        assertEquals("analog_deadzone", nav.focusedRowId)
+        assertEquals(SettingsNavOutcome.ADJUSTED_VALUE, nav.dispatch(GridNavEvent.MOVE_RIGHT))
+        assertEquals(0.30f, deadzone, 0.001f)
+
+        // Move Down to bottom ActionGroup(3) row -> select sub-button 2 via Right, Right -> Confirm
+        assertEquals(SettingsNavOutcome.MOVED_FOCUS, nav.dispatch(GridNavEvent.MOVE_DOWN))
+        assertEquals("esde_folders", nav.focusedRowId)
+        assertTrue(nav.isOnBottomRow)
+        assertEquals(SettingsNavOutcome.MOVED_FOCUS, nav.dispatch(GridNavEvent.MOVE_RIGHT))
+        assertEquals(SettingsNavOutcome.MOVED_FOCUS, nav.dispatch(GridNavEvent.MOVE_RIGHT))
+        assertEquals(2, nav.focusedSubIndex)
+        assertEquals(SettingsNavOutcome.ACTIVATED, nav.dispatch(GridNavEvent.CONFIRM))
+        assertEquals(listOf(2), firedSubActions)
+    }
+
+    @Test
+    fun defaultUserSettings_enablesImmersionModeByDefaultAndRoundTripsInBackup() {
+        val defaults = UserSettings(
+            rootRomsPath = "/storage/emulated/0/KoreDS/ROMs",
+            buttonLayout = FaceButtonLayout.NINTENDO,
+            focusHapticsEnabled = true,
+            rommBaseUrl = "",
+            rommAuthMode = RommAuthMode.OAUTH,
+            rommUsername = "",
+            rommAccessToken = "",
+            rommApiToken = "",
+            raUsername = "",
+            raApiKey = ""
+        )
+        assertTrue("Immersion Mode must default to ON", defaults.immersiveMode)
+        assertFalse("Swap Physical A/B Signals must default to OFF", defaults.swapPhysicalAbSignals)
+        assertEquals(FaceButtonLayout.NINTENDO, defaults.buttonLayout)
+
+        val custom = defaults.copy(immersiveMode = false, swapPhysicalAbSignals = true)
+        val json = FullBackupCodec.serialize(
+            settings = custom,
+            consoleOverrides = emptyList(),
+            games = emptyList(),
+            collections = emptyList(),
+            collectionRefs = emptyList(),
+            exportedAtMs = 1234L
+        )
+        val restored = requireNotNull(FullBackupCodec.deserialize(json))
+        assertFalse(restored.settings.immersiveMode)
+        assertTrue(restored.settings.swapPhysicalAbSignals)
     }
 
     private fun sampleGame(

@@ -315,6 +315,8 @@ class SettingsViewModel(
                 landscapeTopBarMode = runCatching {
                     LandscapeTopBarMode.valueOf(s.landscapeTopBarMode)
                 }.getOrDefault(LandscapeTopBarMode.AUTO),
+                immersiveMode = s.immersiveMode,
+                swapPhysicalAbSignals = s.swapPhysicalAbSignals,
                 workspaceRootPath = s.workspaceRootPath,
                 useCustomRomsPath = s.useCustomRomsPath,
                 customRomsPath = s.customRomsPath,
@@ -544,6 +546,14 @@ class SettingsViewModel(
 
     fun setLandscapeTopBarMode(mode: LandscapeTopBarMode) {
         viewModelScope.launch { preferences.setLandscapeTopBarMode(mode) }
+    }
+
+    fun setImmersiveMode(enabled: Boolean) {
+        viewModelScope.launch { preferences.setImmersiveMode(enabled) }
+    }
+
+    fun setSwapPhysicalAbSignals(enabled: Boolean) {
+        viewModelScope.launch { preferences.setSwapPhysicalAbSignals(enabled) }
     }
 
     fun isSafeGitHubUrl(url: String): Boolean = githubUpdateClient.isSafeGitHubUrl(url)

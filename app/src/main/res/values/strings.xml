@@ -230,4 +230,8 @@
     <string name="settings_emulators_desc">Auto-matches standalone emulators and downloaded RetroArch cores to each console and ROM format, with locked per-console and per-game overrides.</string>
     <string name="settings_open_emulator_manager">Open Emulator Manager</string>
     <string name="settings_emulator_autoscan_now">Auto-Scan Now</string>
+    <string name="settings_immersive_mode_title">Immersion Mode (True Full Screen)</string>
+    <string name="settings_immersive_mode_desc">Hide Android top status bar and bottom navigation bar (swipe from screen edge to peek)</string>
+    <string name="settings_swap_ab_signals_title">Swap Physical A/B Signals</string>
+    <string name="settings_swap_ab_signals_desc">Flip physical East/South button codes if your handheld OS already swaps A/B at the firmware level</string>
 </resources>

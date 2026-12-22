@@ -39,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -80,8 +81,10 @@ internal fun StorageSettingsCard(
     onCreateAllFolders: () -> Unit,
     onCreateRomFolders: () -> Unit,
     onCreateMediaFolders: () -> Unit,
-    onSaveAndScan: () -> Unit
+    onSaveAndScan: () -> Unit,
+    onSetTextEditing: (Boolean) -> Unit = {}
 ) {
+    val navigator = LocalSettingsNavigator.current
     val defaultRomsPreview = File(
         workspaceRootInput.trim().ifBlank { "/storage/emulated/0/KoreDS" },
         KoreWorkspaceManager.ROMS_DIR_NAME
@@ -108,25 +111,41 @@ internal fun StorageSettingsCard(
         )
 
         // Unified KoreDS Root Folder selector
-        OutlinedTextField(
-            value = workspaceRootInput,
-            onValueChange = onWorkspaceRootChange,
-            label = { Text(stringResource(R.string.settings_workspace_root_label)) },
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("settings_workspace_root_input")
-        )
+        SettingsRowContainer(
+            rowId = "workspace_root_input",
+            onSetTextEditing = onSetTextEditing
+        ) { _, _, focusRequester ->
+            OutlinedTextField(
+                value = workspaceRootInput,
+                onValueChange = onWorkspaceRootChange,
+                label = { Text(stringResource(R.string.settings_workspace_root_label)) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .settingsNavigableTextField(
+                        rowId = "workspace_root_input",
+                        navigator = navigator,
+                        focusRequester = focusRequester,
+                        onSetTextEditing = onSetTextEditing
+                    )
+                    .testTag("settings_workspace_root_input")
+            )
+        }
 
-        OutlinedButton(
-            onClick = onBrowseWorkspaceRoot,
-            modifier = Modifier
-                .height(48.dp)
-                .testTag("settings_browse_root_button")
-        ) {
-            Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(stringResource(R.string.settings_browse_root))
+        SideEffect {
+            navigator?.registerAction("browse_workspace_root", 0, onBrowseWorkspaceRoot)
+        }
+        SettingsRowContainer(rowId = "browse_workspace_root") { _, _, _ ->
+            OutlinedButton(
+                onClick = onBrowseWorkspaceRoot,
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("settings_browse_root_button")
+            ) {
+                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(stringResource(R.string.settings_browse_root))
+            }
         }
 
         // Live Workspace Readiness Chips
@@ -158,228 +177,308 @@ internal fun StorageSettingsCard(
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
 
         // Three Dedicated ES-DE Folder Creation Buttons
-        Text(
-            text = stringResource(R.string.settings_esde_create_title),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Text(
-            text = "Creates missing ES-DE system folders (n3ds, nds, gba, dreamcast, megadrive, ps2…) and all 10 ES-DE media subfolders without overwriting existing files.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Button(
-                onClick = onCreateAllFolders,
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("settings_create_all_esde_button")
-            ) {
-                Icon(Icons.Default.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.settings_esde_create_all))
-            }
-            FilledTonalButton(
-                onClick = onCreateRomFolders,
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("settings_create_esde_roms_button")
-            ) {
-                Icon(Icons.Default.SportsEsports, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.settings_esde_create_roms))
-            }
-            FilledTonalButton(
-                onClick = onCreateMediaFolders,
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("settings_create_esde_media_button")
-            ) {
-                Icon(Icons.Default.PermMedia, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.settings_esde_create_media))
+        SideEffect {
+            navigator?.registerAction("create_esde_folders", 0, onCreateAllFolders)
+            navigator?.registerAction("create_esde_folders", 1, onCreateRomFolders)
+            navigator?.registerAction("create_esde_folders", 2, onCreateMediaFolders)
+        }
+        SettingsRowContainer(rowId = "create_esde_folders") { isFocused, subIdx, _ ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(R.string.settings_esde_create_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "Creates missing ES-DE system folders (n3ds, nds, gba, dreamcast, megadrive, ps2…) and all 10 ES-DE media subfolders without overwriting existing files.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onCreateAllFolders,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .settingsSubActionHighlight(isFocused && subIdx == 0)
+                            .testTag("settings_create_all_esde_button")
+                    ) {
+                        Icon(Icons.Default.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.settings_esde_create_all))
+                    }
+                    FilledTonalButton(
+                        onClick = onCreateRomFolders,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .settingsSubActionHighlight(isFocused && subIdx == 1)
+                            .testTag("settings_create_esde_roms_button")
+                    ) {
+                        Icon(Icons.Default.SportsEsports, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.settings_esde_create_roms))
+                    }
+                    FilledTonalButton(
+                        onClick = onCreateMediaFolders,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .settingsSubActionHighlight(isFocused && subIdx == 2)
+                            .testTag("settings_create_esde_media_button")
+                    ) {
+                        Icon(Icons.Default.PermMedia, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.settings_esde_create_media))
+                    }
+                }
             }
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
 
         // Primary Custom ROMs Folder Override
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                Text(
-                    text = stringResource(R.string.settings_custom_roms_title),
-                    style = MaterialTheme.typography.titleSmall
-                )
-                Text(
-                    text = if (useCustomRomsInput) {
-                        stringResource(R.string.settings_custom_roms_desc)
-                    } else {
-                        "Default: $defaultRomsPreview"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+        SettingsRowContainer(rowId = "use_custom_roms") { _, _, _ ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_custom_roms_title),
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = if (useCustomRomsInput) {
+                            stringResource(R.string.settings_custom_roms_desc)
+                        } else {
+                            "Default: $defaultRomsPreview"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Switch(
+                    checked = useCustomRomsInput,
+                    onCheckedChange = onToggleCustomRoms,
+                    modifier = Modifier.testTag("settings_custom_roms_switch")
                 )
             }
-            Switch(
-                checked = useCustomRomsInput,
-                onCheckedChange = onToggleCustomRoms,
-                modifier = Modifier.testTag("settings_custom_roms_switch")
-            )
         }
 
         if (useCustomRomsInput) {
-            OutlinedTextField(
-                value = customRomsInput,
-                onValueChange = onCustomRomsChange,
-                label = { Text(stringResource(R.string.settings_root_path_label)) },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("settings_root_path_input")
-            )
-            OutlinedButton(
-                onClick = onBrowseCustomRoms,
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("settings_browse_roms_button")
-            ) {
-                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.settings_browse_roms))
+            SettingsRowContainer(
+                rowId = "custom_roms_input",
+                onSetTextEditing = onSetTextEditing
+            ) { _, _, focusRequester ->
+                OutlinedTextField(
+                    value = customRomsInput,
+                    onValueChange = onCustomRomsChange,
+                    label = { Text(stringResource(R.string.settings_root_path_label)) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .settingsNavigableTextField(
+                            rowId = "custom_roms_input",
+                            navigator = navigator,
+                            focusRequester = focusRequester,
+                            onSetTextEditing = onSetTextEditing
+                        )
+                        .testTag("settings_root_path_input")
+                )
+            }
+            SideEffect {
+                navigator?.registerAction("browse_custom_roms", 0, onBrowseCustomRoms)
+            }
+            SettingsRowContainer(rowId = "browse_custom_roms") { _, _, _ ->
+                OutlinedButton(
+                    onClick = onBrowseCustomRoms,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("settings_browse_roms_button")
+                ) {
+                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(R.string.settings_browse_roms))
+                }
             }
         }
 
         // Optional Secondary microSD ROMs Path
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                Text(
-                    text = "Secondary microSD ROMs Path",
-                    style = MaterialTheme.typography.titleSmall
-                )
-                Text(
-                    text = "Index ROMs split across internal storage and a microSD card (safely skipped if unmounted).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+        SettingsRowContainer(rowId = "use_secondary_roms") { _, _, _ ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "Secondary microSD ROMs Path",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = "Index ROMs split across internal storage and a microSD card (safely skipped if unmounted).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Switch(
+                    checked = useSecondaryRomsInput,
+                    onCheckedChange = onToggleSecondaryRoms,
+                    modifier = Modifier.testTag("settings_secondary_roms_switch")
                 )
             }
-            Switch(
-                checked = useSecondaryRomsInput,
-                onCheckedChange = onToggleSecondaryRoms,
-                modifier = Modifier.testTag("settings_secondary_roms_switch")
-            )
         }
 
         if (useSecondaryRomsInput) {
-            OutlinedTextField(
-                value = secondaryRomsInput,
-                onValueChange = onSecondaryRomsChange,
-                label = { Text("Secondary ROMs Root (e.g. /storage/XXXX-XXXX/ROMs)") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("settings_secondary_roms_input")
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onBrowseSecondaryRoms,
+            SettingsRowContainer(
+                rowId = "secondary_roms_input",
+                onSetTextEditing = onSetTextEditing
+            ) { _, _, focusRequester ->
+                OutlinedTextField(
+                    value = secondaryRomsInput,
+                    onValueChange = onSecondaryRomsChange,
+                    label = { Text("Secondary ROMs Root (e.g. /storage/XXXX-XXXX/ROMs)") },
+                    singleLine = true,
                     modifier = Modifier
-                        .height(48.dp)
-                        .testTag("settings_browse_secondary_roms_button")
-                ) {
-                    Icon(Icons.Default.SdStorage, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Browse microSD")
-                }
-                removableVolumes.forEach { volPath ->
+                        .fillMaxWidth()
+                        .settingsNavigableTextField(
+                            rowId = "secondary_roms_input",
+                            navigator = navigator,
+                            focusRequester = focusRequester,
+                            onSetTextEditing = onSetTextEditing
+                        )
+                        .testTag("settings_secondary_roms_input")
+                )
+            }
+            SideEffect {
+                navigator?.registerAction("browse_secondary_roms", 0, onBrowseSecondaryRoms)
+                removableVolumes.forEachIndexed { idx, volPath ->
                     val candidate = File(volPath, "ROMs").path
-                    FilterChip(
-                        selected = secondaryRomsInput.equals(candidate, ignoreCase = true),
-                        onClick = { onSecondaryRomsChange(candidate) },
-                        leadingIcon = { Icon(Icons.Default.SdStorage, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text(File(volPath).name + "/ROMs") },
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    )
+                    navigator?.registerAction("browse_secondary_roms", idx + 1) {
+                        onSecondaryRomsChange(candidate)
+                    }
+                }
+            }
+            SettingsRowContainer(rowId = "browse_secondary_roms") { isFocused, subIdx, _ ->
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onBrowseSecondaryRoms,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .settingsSubActionHighlight(isFocused && subIdx == 0 && removableVolumes.isNotEmpty())
+                            .testTag("settings_browse_secondary_roms_button")
+                    ) {
+                        Icon(Icons.Default.SdStorage, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Browse microSD")
+                    }
+                    removableVolumes.forEachIndexed { idx, volPath ->
+                        val candidate = File(volPath, "ROMs").path
+                        FilterChip(
+                            selected = secondaryRomsInput.equals(candidate, ignoreCase = true),
+                            onClick = { onSecondaryRomsChange(candidate) },
+                            leadingIcon = { Icon(Icons.Default.SdStorage, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text(File(volPath).name + "/ROMs") },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .settingsSubActionHighlight(isFocused && subIdx == idx + 1)
+                        )
+                    }
                 }
             }
         }
 
         // Custom Scraped Media Folder Override
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                Text(
-                    text = stringResource(R.string.settings_custom_media_title),
-                    style = MaterialTheme.typography.titleSmall
-                )
-                Text(
-                    text = if (useCustomMediaInput) {
-                        stringResource(R.string.settings_custom_media_desc)
-                    } else {
-                        "Default: $defaultMediaPreview"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+        SettingsRowContainer(rowId = "use_custom_media") { _, _, _ ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_custom_media_title),
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = if (useCustomMediaInput) {
+                            stringResource(R.string.settings_custom_media_desc)
+                        } else {
+                            "Default: $defaultMediaPreview"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Switch(
+                    checked = useCustomMediaInput,
+                    onCheckedChange = onToggleCustomMedia,
+                    modifier = Modifier.testTag("settings_custom_media_switch")
                 )
             }
-            Switch(
-                checked = useCustomMediaInput,
-                onCheckedChange = onToggleCustomMedia,
-                modifier = Modifier.testTag("settings_custom_media_switch")
-            )
         }
 
         if (useCustomMediaInput) {
-            OutlinedTextField(
-                value = customMediaInput,
-                onValueChange = onCustomMediaChange,
-                label = { Text(stringResource(R.string.settings_media_path_label)) },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("settings_media_path_input")
-            )
-            OutlinedButton(
-                onClick = onBrowseCustomMedia,
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("settings_browse_media_button")
-            ) {
-                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.settings_browse_media))
+            SettingsRowContainer(
+                rowId = "custom_media_input",
+                onSetTextEditing = onSetTextEditing
+            ) { _, _, focusRequester ->
+                OutlinedTextField(
+                    value = customMediaInput,
+                    onValueChange = onCustomMediaChange,
+                    label = { Text(stringResource(R.string.settings_media_path_label)) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .settingsNavigableTextField(
+                            rowId = "custom_media_input",
+                            navigator = navigator,
+                            focusRequester = focusRequester,
+                            onSetTextEditing = onSetTextEditing
+                        )
+                        .testTag("settings_media_path_input")
+                )
+            }
+            SideEffect {
+                navigator?.registerAction("browse_custom_media", 0, onBrowseCustomMedia)
+            }
+            SettingsRowContainer(rowId = "browse_custom_media") { _, _, _ ->
+                OutlinedButton(
+                    onClick = onBrowseCustomMedia,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("settings_browse_media_button")
+                ) {
+                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(R.string.settings_browse_media))
+                }
             }
         }
 
-        Button(
-            onClick = onSaveAndScan,
-            modifier = Modifier
-                .height(48.dp)
-                .testTag("settings_save_scan_button")
-        ) {
-            Text(stringResource(R.string.settings_save_and_scan))
+        SideEffect {
+            navigator?.registerAction("save_and_scan", 0, onSaveAndScan)
+        }
+        SettingsRowContainer(rowId = "save_and_scan") { _, _, _ ->
+            Button(
+                onClick = onSaveAndScan,
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("settings_save_scan_button")
+            ) {
+                Text(stringResource(R.string.settings_save_and_scan))
+            }
         }
     }
 }
@@ -427,6 +526,16 @@ internal fun ScraperSettingsCard(
     onRescrapeAll: () -> Unit,
     onCancelScrape: () -> Unit
 ) {
+    val navigator = LocalSettingsNavigator.current
+    SideEffect {
+        if (scrapeProgress.isScraping) {
+            navigator?.registerAction("scraper_actions", 0, onCancelScrape)
+        } else {
+            navigator?.registerAction("scraper_actions", 0, onScrapeMissing)
+            navigator?.registerAction("scraper_actions", 1, onRescrapeAll)
+        }
+    }
+
     SettingsCard(
         title = stringResource(R.string.settings_section_scraper),
         icon = {
@@ -453,36 +562,42 @@ internal fun ScraperSettingsCard(
                 modifier = Modifier.fillMaxWidth()
             )
         }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Button(
-                onClick = onScrapeMissing,
-                enabled = !scrapeProgress.isScraping,
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("settings_scrape_missing_button")
+        SettingsRowContainer(rowId = "scraper_actions") { isFocused, subIdx, _ ->
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(stringResource(R.string.settings_scrape_missing))
-            }
-            OutlinedButton(
-                onClick = onRescrapeAll,
-                enabled = !scrapeProgress.isScraping,
-                modifier = Modifier.height(48.dp)
-            ) {
-                Text(stringResource(R.string.settings_rescrape_all))
-            }
-            if (scrapeProgress.isScraping) {
-                OutlinedButton(
-                    onClick = onCancelScrape,
+                Button(
+                    onClick = onScrapeMissing,
+                    enabled = !scrapeProgress.isScraping,
                     modifier = Modifier
                         .height(48.dp)
-                        .testTag("settings_cancel_scrape_button")
+                        .settingsSubActionHighlight(isFocused && !scrapeProgress.isScraping && subIdx == 0)
+                        .testTag("settings_scrape_missing_button")
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Cancel Scrape")
+                    Text(stringResource(R.string.settings_scrape_missing))
+                }
+                OutlinedButton(
+                    onClick = onRescrapeAll,
+                    enabled = !scrapeProgress.isScraping,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .settingsSubActionHighlight(isFocused && !scrapeProgress.isScraping && subIdx == 1)
+                ) {
+                    Text(stringResource(R.string.settings_rescrape_all))
+                }
+                if (scrapeProgress.isScraping) {
+                    OutlinedButton(
+                        onClick = onCancelScrape,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .settingsSubActionHighlight(isFocused && subIdx == 0)
+                            .testTag("settings_cancel_scrape_button")
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Cancel Scrape")
+                    }
                 }
             }
         }
@@ -502,6 +617,14 @@ internal fun BackupAndConfigHubCard(
     onExportEmulatorConfig: () -> Unit,
     onImportEmulatorConfig: () -> Unit
 ) {
+    val navigator = LocalSettingsNavigator.current
+    SideEffect {
+        navigator?.registerAction("full_backup_actions", 0, onExportFullBackup)
+        navigator?.registerAction("full_backup_actions", 1, onPrepareFullBackupRestore)
+        navigator?.registerAction("emulator_json_actions", 0, onExportEmulatorConfig)
+        navigator?.registerAction("emulator_json_actions", 1, onImportEmulatorConfig)
+    }
+
     SettingsCard(
         title = "Backup & Portable Config Hub",
         icon = {
@@ -517,29 +640,33 @@ internal fun BackupAndConfigHubCard(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Button(
-                onClick = onExportFullBackup,
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("settings_export_full_backup_button")
+        SettingsRowContainer(rowId = "full_backup_actions") { isFocused, subIdx, _ ->
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Export Full Backup")
-            }
-            FilledTonalButton(
-                onClick = onPrepareFullBackupRestore,
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("settings_restore_full_backup_button")
-            ) {
-                Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Restore Full Backup")
+                Button(
+                    onClick = onExportFullBackup,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .settingsSubActionHighlight(isFocused && subIdx == 0)
+                        .testTag("settings_export_full_backup_button")
+                ) {
+                    Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Export Full Backup")
+                }
+                FilledTonalButton(
+                    onClick = onPrepareFullBackupRestore,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .settingsSubActionHighlight(isFocused && subIdx == 1)
+                        .testTag("settings_restore_full_backup_button")
+                ) {
+                    Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Restore Full Backup")
+                }
             }
         }
 
@@ -550,21 +677,27 @@ internal fun BackupAndConfigHubCard(
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedButton(
-                onClick = onExportEmulatorConfig,
-                modifier = Modifier.height(48.dp)
+        SettingsRowContainer(rowId = "emulator_json_actions") { isFocused, subIdx, _ ->
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Export emulators.json")
-            }
-            OutlinedButton(
-                onClick = onImportEmulatorConfig,
-                modifier = Modifier.height(48.dp)
-            ) {
-                Text("Import emulators.json")
+                OutlinedButton(
+                    onClick = onExportEmulatorConfig,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .settingsSubActionHighlight(isFocused && subIdx == 0)
+                ) {
+                    Text("Export emulators.json")
+                }
+                OutlinedButton(
+                    onClick = onImportEmulatorConfig,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .settingsSubActionHighlight(isFocused && subIdx == 1)
+                ) {
+                    Text("Import emulators.json")
+                }
             }
         }
     }
@@ -580,6 +713,15 @@ internal fun StorageMaintenanceCard(
     onClearImageCache: () -> Unit,
     onClearUpdateApks: () -> Unit
 ) {
+    val navigator = LocalSettingsNavigator.current
+    val hasOldApks = snapshot.updateApksCount > 0
+    SideEffect {
+        navigator?.registerAction("storage_maintenance_actions", 0, onClearImageCache)
+        if (hasOldApks) {
+            navigator?.registerAction("storage_maintenance_actions", 1, onClearUpdateApks)
+        }
+    }
+
     SettingsCard(
         title = "Storage Maintenance Cleaner",
         icon = {
@@ -595,32 +737,36 @@ internal fun StorageMaintenanceCard(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedButton(
-                onClick = onClearImageCache,
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("settings_clear_image_cache_button")
+        SettingsRowContainer(rowId = "storage_maintenance_actions") { isFocused, subIdx, _ ->
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Clear Image Cache (${KoreFormatters.formatBytes(snapshot.imageCacheBytes, zeroPlaceholder = "0 B")})")
-            }
-            OutlinedButton(
-                onClick = onClearUpdateApks,
-                enabled = snapshot.updateApksCount > 0,
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("settings_clear_update_apks_button")
-            ) {
-                Text(
-                    if (snapshot.updateApksCount > 0) {
-                        "Delete ${snapshot.updateApksCount} Old APK(s) (${KoreFormatters.formatBytes(snapshot.updateApksBytes, zeroPlaceholder = "0 B")})"
-                    } else {
-                        "No Old Update APKs"
-                    }
-                )
+                OutlinedButton(
+                    onClick = onClearImageCache,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .settingsSubActionHighlight(isFocused && subIdx == 0 && hasOldApks)
+                        .testTag("settings_clear_image_cache_button")
+                ) {
+                    Text("Clear Image Cache (${KoreFormatters.formatBytes(snapshot.imageCacheBytes, zeroPlaceholder = "0 B")})")
+                }
+                OutlinedButton(
+                    onClick = onClearUpdateApks,
+                    enabled = hasOldApks,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .settingsSubActionHighlight(isFocused && subIdx == 1 && hasOldApks)
+                        .testTag("settings_clear_update_apks_button")
+                ) {
+                    Text(
+                        if (hasOldApks) {
+                            "Delete ${snapshot.updateApksCount} Old APK(s) (${KoreFormatters.formatBytes(snapshot.updateApksBytes, zeroPlaceholder = "0 B")})"
+                        } else {
+                            "No Old Update APKs"
+                        }
+                    )
+                }
             }
         }
     }
@@ -636,6 +782,14 @@ internal fun EmulatorManagerSettingsCard(
     onOpenEmulatorManager: () -> Unit,
     onAutoScanNow: () -> Unit
 ) {
+    val navigator = LocalSettingsNavigator.current
+    SideEffect {
+        navigator?.registerAction("emulator_actions", 0, onOpenEmulatorManager)
+        if (!isScanningEmulators) {
+            navigator?.registerAction("emulator_actions", 1, onAutoScanNow)
+        }
+    }
+
     SettingsCard(
         title = stringResource(R.string.settings_section_emulators),
         icon = {
@@ -668,29 +822,33 @@ internal fun EmulatorManagerSettingsCard(
                 ready = manualOverrideCount > 0
             )
         }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Button(
-                onClick = onOpenEmulatorManager,
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("settings_open_emulator_manager_button")
+        SettingsRowContainer(rowId = "emulator_actions") { isFocused, subIdx, _ ->
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(stringResource(R.string.settings_open_emulator_manager))
-            }
-            OutlinedButton(
-                onClick = onAutoScanNow,
-                enabled = !isScanningEmulators,
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("settings_emulator_autoscan_button")
-            ) {
-                Text(
-                    if (isScanningEmulators) "Scanning…"
-                    else stringResource(R.string.settings_emulator_autoscan_now)
-                )
+                Button(
+                    onClick = onOpenEmulatorManager,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .settingsSubActionHighlight(isFocused && subIdx == 0 && !isScanningEmulators)
+                        .testTag("settings_open_emulator_manager_button")
+                ) {
+                    Text(stringResource(R.string.settings_open_emulator_manager))
+                }
+                OutlinedButton(
+                    onClick = onAutoScanNow,
+                    enabled = !isScanningEmulators,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .settingsSubActionHighlight(isFocused && subIdx == 1 && !isScanningEmulators)
+                        .testTag("settings_emulator_autoscan_button")
+                ) {
+                    Text(
+                        if (isScanningEmulators) "Scanning…"
+                        else stringResource(R.string.settings_emulator_autoscan_now)
+                    )
+                }
             }
         }
     }

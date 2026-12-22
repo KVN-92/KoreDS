@@ -124,7 +124,13 @@ fun LocalLibraryScreen(
     onDismissConsoleEmulatorDialog: () -> Unit = {},
     onConsumeCustomCoverPickerRequest: () -> Unit = {},
     onNavigateToSettings: () -> Unit,
-    onRefreshStoragePermission: () -> Unit
+    onRefreshStoragePermission: () -> Unit,
+    topShelfItemCount: Int = 0,
+    focusedTopShelfIndex: Int? = null,
+    onFocusedTopShelfIndexChanged: (Int?) -> Unit = {},
+    onActivateTopShelfItem: (Int) -> Unit = {},
+    onConsolePageInfoChanged: (Int, Int) -> Unit = { _, _ -> },
+    onCornerOverlapChanged: (Boolean, Boolean) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     var singleGameEmulatorPicker by remember { mutableStateOf<GameEntity?>(null) }
@@ -217,14 +223,8 @@ fun LocalLibraryScreen(
         if (!isShowingGameGrid) {
             ConsoleFolderGrid(
                 consoleFolders = uiState.consoleFolders,
-                hiddenEmptyConsoleCount = uiState.hiddenEmptyConsoleCount,
-                hideEmptyConsoles = hideEmptyConsoles,
                 totalIndexedGames = uiState.libraryStats.totalGames,
-                favoritesCount = uiState.libraryStats.favoritesCount,
-                recentGames = uiState.libraryStats.recentGames,
                 globalSearchGames = uiState.globalSearchGames,
-                collections = uiState.collections,
-                activeShelf = uiState.activeShelf,
                 pendingChangePrompt = uiState.pendingChangePrompt,
                 scrapeProgress = uiState.scrapeProgress,
                 highlightedConsoleSlug = uiState.highlightedConsoleSlug,
@@ -239,6 +239,12 @@ fun LocalLibraryScreen(
                 gridNavEvents = gridNavEvents,
                 focusSearchRequestTick = focusSearchRequestTick,
                 quickActionBarRequestTick = quickActionBarRequestTick,
+                topShelfItemCount = topShelfItemCount,
+                focusedTopShelfIndex = focusedTopShelfIndex,
+                onFocusedTopShelfIndexChanged = onFocusedTopShelfIndexChanged,
+                onActivateTopShelfItem = onActivateTopShelfItem,
+                onConsolePageInfoChanged = onConsolePageInfoChanged,
+                onCornerOverlapChanged = onCornerOverlapChanged,
                 onSearchQueryChanged = onSearchQueryChanged,
                 onVoiceSearchClick = onVoiceSearchClick,
                 onScanFolders = onScanFolders,
@@ -250,9 +256,7 @@ fun LocalLibraryScreen(
                 onNavigateToSettings = onNavigateToSettings,
                 onConsoleFocused = onConsoleFocused,
                 onOpenConsole = onOpenConsole,
-                onSelectShelf = onSelectShelf,
                 onOpenCollectionsManager = onOpenCollectionsManager,
-                onToggleHideEmptyConsoles = onToggleHideEmptyConsoles,
                 onSurpriseMe = { onTriggerSurpriseMe(null) },
                 onGameFocused = onGameFocused,
                 onLaunchGame = onLaunchGame,
@@ -301,7 +305,8 @@ fun LocalLibraryScreen(
                 onToggleFavorite = onToggleFavorite,
                 onOpenQuickActions = onOpenQuickActions,
                 onScrapeSingleGame = onScrapeSingleGame,
-                onPickSingleGameEmulator = { singleGameEmulatorPicker = it }
+                onPickSingleGameEmulator = { singleGameEmulatorPicker = it },
+                onCornerOverlapChanged = onCornerOverlapChanged
             )
         }
     }

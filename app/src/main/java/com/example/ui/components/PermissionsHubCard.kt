@@ -44,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -54,6 +55,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.UserSettings
+import com.example.feature.settings.LocalSettingsNavigator
+import com.example.feature.settings.SettingsRowContainer
+import com.example.feature.settings.settingsSubActionHighlight
 import com.example.system.SystemPermissionState
 import com.example.system.SystemPermissionsManager
 import com.example.ui.theme.CloudEmerald
@@ -73,6 +77,7 @@ fun PermissionsHubCard(
     showDualScreenPermissions: Boolean = true
 ) {
     val context = LocalContext.current
+    val navigator = LocalSettingsNavigator.current
     val effectiveTotalCount = if (showDualScreenPermissions) {
         permissionState.totalCount
     } else {
@@ -117,7 +122,7 @@ fun PermissionsHubCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -189,70 +194,82 @@ fun PermissionsHubCard(
             )
 
             // Featured Default Home Launcher Action Row
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(
-                    1.dp,
-                    if (permissionState.isDefaultHome) {
-                        CloudEmerald.copy(alpha = 0.55f)
-                    } else {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                    }
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+            val requestDefaultHome = { launchSystemIntent(permissionsManager.createRequestHomeRoleIntent()) }
+            val switchLauncher = { launchSystemIntent(permissionsManager.createSwitchHomeLauncherIntent()) }
+            SideEffect {
+                navigator?.registerAction("perm_default_home", 0, requestDefaultHome)
+                navigator?.registerAction("perm_default_home", 1, switchLauncher)
+            }
+            SettingsRowContainer(rowId = "perm_default_home") { isFocused, subIdx, _ ->
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (permissionState.isDefaultHome) {
+                            CloudEmerald.copy(alpha = 0.55f)
+                        } else {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                        }
+                    ),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Home,
-                                contentDescription = null,
-                                tint = if (permissionState.isDefaultHome) CloudEmerald else MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = stringResource(R.string.permission_home_title),
-                                style = MaterialTheme.typography.titleMedium
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Home,
+                                    contentDescription = null,
+                                    tint = if (permissionState.isDefaultHome) CloudEmerald else MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = stringResource(R.string.permission_home_title),
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                            }
+                            PermissionStatusPill(
+                                granted = permissionState.isDefaultHome,
+                                grantedLabel = stringResource(R.string.permission_status_active_home)
                             )
                         }
-                        PermissionStatusPill(
-                            granted = permissionState.isDefaultHome,
-                            grantedLabel = stringResource(R.string.permission_status_active_home)
+                        Text(
+                            text = stringResource(R.string.permission_home_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
-                    Text(
-                        text = stringResource(R.string.permission_home_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Button(
-                            onClick = { launchSystemIntent(permissionsManager.createRequestHomeRoleIntent()) },
-                            modifier = Modifier.testTag("permission_set_default_home")
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(Icons.Default.Home, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.permission_home_set_button))
-                        }
-                        OutlinedButton(
-                            onClick = { launchSystemIntent(permissionsManager.createSwitchHomeLauncherIntent()) },
-                            modifier = Modifier.testTag("permission_switch_launcher")
-                        ) {
-                            Text(stringResource(R.string.permission_home_switch_button))
+                            Button(
+                                onClick = requestDefaultHome,
+                                modifier = Modifier
+                                    .settingsSubActionHighlight(isFocused && subIdx == 0)
+                                    .testTag("permission_set_default_home")
+                            ) {
+                                Icon(Icons.Default.Home, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(R.string.permission_home_set_button))
+                            }
+                            OutlinedButton(
+                                onClick = switchLauncher,
+                                modifier = Modifier
+                                    .settingsSubActionHighlight(isFocused && subIdx == 1)
+                                    .testTag("permission_switch_launcher")
+                            ) {
+                                Text(stringResource(R.string.permission_home_switch_button))
+                            }
                         }
                     }
                 }
@@ -262,6 +279,7 @@ fun PermissionsHubCard(
 
             // Individual Manual Permissions List
             PermissionActionRow(
+                rowId = "perm_storage",
                 icon = Icons.Default.FolderOpen,
                 title = stringResource(R.string.permission_storage_title),
                 description = stringResource(R.string.permission_storage_desc),
@@ -270,6 +288,7 @@ fun PermissionsHubCard(
                 onRequest = { launchSystemIntent(permissionsManager.createAllFilesIntent()) }
             )
             PermissionActionRow(
+                rowId = "perm_install_apk",
                 icon = Icons.Default.SystemUpdateAlt,
                 title = stringResource(R.string.permission_install_title),
                 description = stringResource(R.string.permission_install_desc),
@@ -278,6 +297,7 @@ fun PermissionsHubCard(
                 onRequest = { launchSystemIntent(permissionsManager.createInstallUnknownAppsIntent()) }
             )
             PermissionActionRow(
+                rowId = "perm_usage_stats",
                 icon = Icons.Default.QueryStats,
                 title = stringResource(R.string.permission_usage_title),
                 description = stringResource(R.string.permission_usage_desc),
@@ -286,6 +306,7 @@ fun PermissionsHubCard(
                 onRequest = { launchSystemIntent(permissionsManager.createUsageAccessIntent()) }
             )
             PermissionActionRow(
+                rowId = "perm_notifications",
                 icon = Icons.Default.NotificationsActive,
                 title = stringResource(R.string.permission_notifications_title),
                 description = stringResource(R.string.permission_notifications_desc),
@@ -302,6 +323,7 @@ fun PermissionsHubCard(
                 }
             )
             PermissionActionRow(
+                rowId = "perm_battery",
                 icon = Icons.Default.BatteryChargingFull,
                 title = stringResource(R.string.permission_battery_title),
                 description = stringResource(R.string.permission_battery_desc),
@@ -311,6 +333,7 @@ fun PermissionsHubCard(
             )
             if (showDualScreenPermissions) {
                 PermissionActionRow(
+                    rowId = "perm_overlay",
                     icon = Icons.Default.Layers,
                     title = stringResource(R.string.permission_overlay_title),
                     description = stringResource(R.string.permission_overlay_desc),
@@ -320,6 +343,7 @@ fun PermissionsHubCard(
                 )
             }
             PermissionActionRow(
+                rowId = "perm_dnd",
                 icon = Icons.Default.DoNotDisturbOn,
                 title = stringResource(R.string.permission_dnd_title),
                 description = stringResource(R.string.permission_dnd_desc),
@@ -328,6 +352,7 @@ fun PermissionsHubCard(
                 onRequest = { launchSystemIntent(permissionsManager.createDndAccessIntent()) }
             )
             PermissionActionRow(
+                rowId = "perm_brightness",
                 icon = Icons.Default.Brightness6,
                 title = stringResource(R.string.permission_brightness_title),
                 description = stringResource(R.string.permission_brightness_desc),
@@ -336,6 +361,7 @@ fun PermissionsHubCard(
                 onRequest = { launchSystemIntent(permissionsManager.createWriteSettingsIntent()) }
             )
             PermissionActionRow(
+                rowId = "perm_bluetooth",
                 icon = Icons.Default.Bluetooth,
                 title = stringResource(R.string.permission_bluetooth_title),
                 description = stringResource(R.string.permission_bluetooth_desc),
@@ -352,6 +378,7 @@ fun PermissionsHubCard(
                 }
             )
             PermissionActionRow(
+                rowId = "perm_notification_listener",
                 icon = Icons.Default.MusicNote,
                 title = stringResource(R.string.permission_notif_listener_title),
                 description = stringResource(R.string.permission_notif_listener_desc),
@@ -360,6 +387,7 @@ fun PermissionsHubCard(
                 onRequest = { launchSystemIntent(permissionsManager.createNotificationListenerIntent()) }
             )
             PermissionActionRow(
+                rowId = "perm_microphone",
                 icon = Icons.Default.Mic,
                 title = stringResource(R.string.permission_mic_title),
                 description = stringResource(R.string.permission_mic_desc),
@@ -373,6 +401,7 @@ fun PermissionsHubCard(
             // Feature Behavior Toggles
             if (showDualScreenPermissions) {
                 PermissionFeatureToggleRow(
+                    rowId = "perm_toggle_persistent_overlay",
                     title = stringResource(R.string.toggle_persistent_overlay_title),
                     description = stringResource(R.string.toggle_persistent_overlay_desc),
                     checked = settings.persistentSecondaryOverlay,
@@ -386,6 +415,7 @@ fun PermissionsHubCard(
                 )
             }
             PermissionFeatureToggleRow(
+                rowId = "perm_toggle_auto_dnd",
                 title = stringResource(R.string.toggle_auto_dnd_title),
                 description = stringResource(R.string.toggle_auto_dnd_desc),
                 checked = settings.autoGamingDnd,
@@ -398,6 +428,7 @@ fun PermissionsHubCard(
                 }
             )
             PermissionFeatureToggleRow(
+                rowId = "perm_toggle_companion_ticker",
                 title = stringResource(R.string.toggle_companion_ticker_title),
                 description = stringResource(R.string.toggle_companion_ticker_desc),
                 checked = settings.showCompanionTicker,
@@ -415,6 +446,7 @@ fun PermissionsHubCard(
 
 @Composable
 private fun PermissionActionRow(
+    rowId: String,
     icon: ImageVector,
     title: String,
     description: String,
@@ -422,45 +454,51 @@ private fun PermissionActionRow(
     testTag: String,
     onRequest: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(testTag),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (granted) CloudEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp)
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+    val navigator = LocalSettingsNavigator.current
+    SideEffect {
+        navigator?.registerAction(rowId, 0, onRequest)
+    }
+    SettingsRowContainer(rowId = rowId) { _, _, _ ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(testTag),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (granted) CloudEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
             )
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        if (granted) {
-            PermissionStatusPill(
-                granted = true,
-                grantedLabel = stringResource(R.string.permission_status_granted)
-            )
-        } else {
-            FilledTonalButton(
-                onClick = onRequest,
-                modifier = Modifier.testTag("${testTag}_allow")
-            ) {
-                Text(stringResource(R.string.permission_status_allow))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (granted) {
+                PermissionStatusPill(
+                    granted = true,
+                    grantedLabel = stringResource(R.string.permission_status_granted)
+                )
+            } else {
+                FilledTonalButton(
+                    onClick = onRequest,
+                    modifier = Modifier.testTag("${testTag}_allow")
+                ) {
+                    Text(stringResource(R.string.permission_status_allow))
+                }
             }
         }
     }
@@ -501,29 +539,36 @@ private fun PermissionStatusPill(
 
 @Composable
 private fun PermissionFeatureToggleRow(
+    rowId: String,
     title: String,
     description: String,
     checked: Boolean,
     testTag: String,
     onCheckedChange: (Boolean) -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-            Text(text = title, style = MaterialTheme.typography.titleSmall)
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+    val navigator = LocalSettingsNavigator.current
+    SideEffect {
+        navigator?.registerAction(rowId, 0) { onCheckedChange(!checked) }
+    }
+    SettingsRowContainer(rowId = rowId) { _, _, _ ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                Text(text = title, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                modifier = Modifier.testTag(testTag)
             )
         }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier = Modifier.testTag(testTag)
-        )
     }
 }

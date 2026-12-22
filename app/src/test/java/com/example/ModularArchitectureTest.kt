@@ -260,8 +260,9 @@ class ModularArchitectureTest {
             overrides = mapOf("nds" to ConsoleOverrideEntity(consoleSlug = "nds", customCoverUri = "content://cover")),
             query = ""
         )
-        // Populated consoles sort before empty consoles
-        assertTrue(folders.take(2).all { it.gameCount > 0 })
+        // Only populated consoles (gameCount > 0) are ever shown
+        assertEquals(2, folders.size)
+        assertTrue(folders.all { it.gameCount > 0 })
         assertEquals("content://cover", folders.first { it.system.slug == "nds" }.customCoverUri)
 
         val searchFolders = LocalLibraryDomain.buildConsoleFolders(all, emptyMap(), query = "gba")
@@ -841,16 +842,17 @@ class ModularArchitectureTest {
             scannedAtMs = 1L
         )
         val allRows = EmulatorManagerDomain.buildAllConsoleRows(games, emptyMap(), inventory)
-        assertEquals(ConsoleCatalog.supportedRomSystems.size, allRows.size)
+        assertEquals(2, allRows.size)
+        assertEquals(setOf("gba", "ps2"), allRows.map { it.system.slug }.toSet())
 
         val sections = EmulatorManagerDomain.groupByManufacturer(allRows)
-        assertEquals(listOf("Nintendo", "Sony", "Sega", "Arcade"), sections.map { it.manufacturer })
+        assertEquals(listOf("Nintendo", "Sony"), sections.map { it.manufacturer })
 
-        assertEquals(2, EmulatorManagerDomain.filterRows(allRows, EmulatorManagerFilter.HAS_GAMES).size)
+        assertEquals(2, EmulatorManagerDomain.filterRows(allRows, EmulatorManagerFilter.ALL).size)
         assertEquals(1, EmulatorManagerDomain.filterRows(allRows, EmulatorManagerFilter.MANUAL_OVERRIDES).size)
         assertTrue(EmulatorManagerDomain.filterRows(allRows, EmulatorManagerFilter.NEEDS_EMULATOR).none { it.system.slug == "ps2" })
 
-        assertEquals(EmulatorManagerFilter.HAS_GAMES, EmulatorManagerDomain.cycleFilter(EmulatorManagerFilter.ALL, 1))
+        assertEquals(EmulatorManagerFilter.NEEDS_EMULATOR, EmulatorManagerDomain.cycleFilter(EmulatorManagerFilter.ALL, 1))
         assertEquals(EmulatorManagerFilter.MANUAL_OVERRIDES, EmulatorManagerDomain.cycleFilter(EmulatorManagerFilter.ALL, -1))
         assertEquals(17, EmulatorManagerDomain.wrapIndex(0, -1, 18))
         assertEquals(0, EmulatorManagerDomain.wrapIndex(17, 1, 18))

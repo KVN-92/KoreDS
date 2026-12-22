@@ -71,8 +71,10 @@ import com.example.feature.shell.GridNavEvent
 import com.example.model.ConsoleCatalog
 import com.example.system.VoiceSearchState
 import com.example.ui.adaptive.KoreAdaptiveLayout
+import androidx.compose.runtime.derivedStateOf
 import com.example.ui.components.GamePosterCard
 import com.example.ui.theme.AmoledBlack
+import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.consoleAccentColor
 import com.example.util.HapticHelper
@@ -125,7 +127,8 @@ internal fun ColumnScope.GamePosterGrid(
     onToggleFavorite: (GameEntity) -> Unit,
     onOpenQuickActions: (GameEntity) -> Unit,
     onScrapeSingleGame: (GameEntity) -> Unit,
-    onPickSingleGameEmulator: (GameEntity) -> Unit
+    onPickSingleGameEmulator: (GameEntity) -> Unit,
+    onCornerOverlapChanged: (bottomLeft: Boolean, bottomRight: Boolean) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val system = selectedConsoleSlug?.let { ConsoleCatalog.getBySlug(it) }
@@ -133,6 +136,7 @@ internal fun ColumnScope.GamePosterGrid(
         when {
             selectedConsoleSlug != null -> "console::$selectedConsoleSlug"
             activeShelf is LibraryShelf.Favorites -> "shelf::favorites"
+            activeShelf is LibraryShelf.ContinuePlaying -> "shelf::continue_playing"
             activeShelf is LibraryShelf.CustomCollection -> "shelf::${activeShelf.collectionId}"
             else -> "shelf::root"
         }
@@ -155,6 +159,7 @@ internal fun ColumnScope.GamePosterGrid(
         system != null -> system.displayName
         selectedConsoleSlug != null -> selectedConsoleSlug.uppercase()
         activeShelf is LibraryShelf.Favorites -> "Favorites"
+        activeShelf is LibraryShelf.ContinuePlaying -> "Continue Playing"
         shelfCollection != null -> shelfCollection.name
         else -> "Games"
     }
@@ -164,12 +169,14 @@ internal fun ColumnScope.GamePosterGrid(
             "${activeConsoleGames.size} Games • /$esdeFolder/"
         }
         activeShelf is LibraryShelf.Favorites -> "${activeConsoleGames.size} Favorited Titles"
+        activeShelf is LibraryShelf.ContinuePlaying -> "${activeConsoleGames.size} Recently Played Titles"
         shelfCollection != null -> "${activeConsoleGames.size} Titles in Collection"
         else -> "${activeConsoleGames.size} Games"
     }
     val accent = when {
         system != null -> consoleAccentColor(system.accentColorHex)
         activeShelf is LibraryShelf.Favorites -> HardcoreGold
+        activeShelf is LibraryShelf.ContinuePlaying -> CloudEmerald
         shelfCollection != null -> consoleAccentColor(shelfCollection.accentColorHex)
         else -> MaterialTheme.colorScheme.primary
     }
@@ -214,6 +221,7 @@ internal fun ColumnScope.GamePosterGrid(
     // Persist exact scroll + focused game ID when leaving this console/shelf
     DisposableEffect(memoryKey) {
         onDispose {
+            onCornerOverlapChanged(false, false)
             saveScrollMemory(
                 memoryKey,
                 gridState.firstVisibleItemIndex,
@@ -394,6 +402,7 @@ internal fun ColumnScope.GamePosterGrid(
                         system?.isVirtualAndroid == true -> "No native Android games added yet"
                         selectedConsoleSlug != null -> "No ${system?.displayName ?: selectedConsoleSlug} ROMs found"
                         activeShelf is LibraryShelf.Favorites -> "No favorite games yet"
+                        activeShelf is LibraryShelf.ContinuePlaying -> "No recently played games yet"
                         else -> "This collection is empty"
                     },
                     style = MaterialTheme.typography.titleLarge
@@ -408,6 +417,8 @@ internal fun ColumnScope.GamePosterGrid(
                         }
                         activeShelf is LibraryShelf.Favorites ->
                             "Press Y on any highlighted game poster to toggle it as a Favorite."
+                        activeShelf is LibraryShelf.ContinuePlaying ->
+                            "Launch any game from your consoles and it will appear here for instant resume."
                         else ->
                             "Press X on any highlighted game poster to add it to this collection."
                     },
@@ -439,6 +450,30 @@ internal fun ColumnScope.GamePosterGrid(
         ) {
             val columns = maxOf(1, (maxWidth / adaptiveLayout.gameMinCellWidth).toInt())
             val latestColumns by rememberUpdatedState(columns)
+
+            val cornerOverlap by remember(activeConsoleGames, highlightedGame?.id, columns) {
+                derivedStateOf {
+                    val focusedIdx = activeConsoleGames.indexOfFirst { it.id == highlightedGame?.id }
+                    if (focusedIdx < 0) {
+                        false to false
+                    } else {
+                        val visible = gridState.layoutInfo.visibleItemsInfo
+                        val viewportHeight = gridState.layoutInfo.viewportSize.height
+                        val focusedInfo = visible.firstOrNull { it.index == focusedIdx }
+                        val nearBottomViewport = if (focusedInfo != null && viewportHeight > 0) {
+                            (focusedInfo.offset.y + focusedInfo.size.height) >= (viewportHeight - 96)
+                        } else {
+                            val totalRows = (activeConsoleGames.size + columns - 1) / columns
+                            (focusedIdx / columns) == (totalRows - 1)
+                        }
+                        val col = focusedIdx % columns
+                        (nearBottomViewport && col == 0) to (nearBottomViewport && col == columns - 1)
+                    }
+                }
+            }
+            LaunchedEffect(cornerOverlap) {
+                onCornerOverlapChanged(cornerOverlap.first, cornerOverlap.second)
+            }
 
             // Index-locked D-pad & Right Stick paging navigation
             LaunchedEffect(gridNavEvents, memoryKey) {

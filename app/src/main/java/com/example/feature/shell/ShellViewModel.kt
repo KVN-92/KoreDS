@@ -81,6 +81,12 @@ data class LandscapeTopBarState(
     val shouldScheduleAutoHide: Boolean = true
 )
 
+@Immutable
+data class CornerCursorOverlap(
+    val bottomLeft: Boolean = false,
+    val bottomRight: Boolean = false
+)
+
 /**
  * Pure, deterministic state machine governing the landscape floating LB/RB page bar's
  * visibility, touch pinning, controller takeover, and 2.5s idle auto-hide timer.
@@ -222,7 +228,9 @@ data class ShellUiState(
     val deviceQuickStatus: DeviceQuickStatus = DeviceQuickStatus(),
     val voiceSearchState: VoiceSearchState = VoiceSearchState.Idle,
     val activeInputMode: ShellInputMode = ShellInputMode.CONTROLLER,
-    val isLandscapePageBarVisible: Boolean = true
+    val isLandscapePageBarVisible: Boolean = true,
+    val areCornerPromptsVisible: Boolean = false,
+    val cornerCursorOverlap: CornerCursorOverlap = CornerCursorOverlap()
 )
 
 /**
@@ -287,6 +295,10 @@ class ShellViewModel(
     private val _dialogs = MutableStateFlow(ShellDialogState())
     val dialogs: StateFlow<ShellDialogState> = _dialogs.asStateFlow()
 
+    private val _hasInlineModalOpen = MutableStateFlow(false)
+    val hasInlineModalOpen: StateFlow<Boolean> = _hasInlineModalOpen.asStateFlow()
+    private var inlineModalDismissHandler: (() -> Boolean)? = null
+
     private val _deviceQuickStatus = MutableStateFlow(permissionsManager.readQuickStatus())
     val deviceQuickStatus: StateFlow<DeviceQuickStatus> = _deviceQuickStatus.asStateFlow()
 
@@ -298,6 +310,12 @@ class ShellViewModel(
 
     private val _gridNavEvents = MutableSharedFlow<GridNavEvent>(extraBufferCapacity = 24)
     val gridNavEvents: SharedFlow<GridNavEvent> = _gridNavEvents.asSharedFlow()
+
+    private val _settingsNavEvents = MutableSharedFlow<GridNavEvent>(extraBufferCapacity = 24)
+    val settingsNavEvents: SharedFlow<GridNavEvent> = _settingsNavEvents.asSharedFlow()
+
+    private val _isSettingsTextEditing = MutableStateFlow(false)
+    val isSettingsTextEditing: StateFlow<Boolean> = _isSettingsTextEditing.asStateFlow()
 
     private val _companionScrollDelta = MutableSharedFlow<Float>(extraBufferCapacity = 32)
     val companionScrollDelta: SharedFlow<Float> = _companionScrollDelta.asSharedFlow()
@@ -316,6 +334,14 @@ class ShellViewModel(
 
     private val _landscapeTopBarState = MutableStateFlow(LandscapeTopBarState())
     private var landscapeAutoHideJob: Job? = null
+
+    private val _areCornerPromptsVisible = MutableStateFlow(false)
+    val areCornerPromptsVisible: StateFlow<Boolean> = _areCornerPromptsVisible.asStateFlow()
+
+    private val _cornerCursorOverlap = MutableStateFlow(CornerCursorOverlap())
+    val cornerCursorOverlap: StateFlow<CornerCursorOverlap> = _cornerCursorOverlap.asStateFlow()
+
+    private var cornerPromptsIdleJob: Job? = null
 
     private val voiceSearchController = VoiceSearchController(
         context = appContext,
@@ -380,8 +406,11 @@ class ShellViewModel(
         combine(statusBus.statusBanner, _deviceQuickStatus, _voiceSearchState) { banner, quick, voice ->
             ShellStatusSlice(banner, quick, voice)
         },
-        _landscapeTopBarState
-    ) { core, emuNav, dialogs, status, topBar ->
+        combine(_landscapeTopBarState, _areCornerPromptsVisible, _cornerCursorOverlap) { topBar, cornersVisible, overlap ->
+            Triple(topBar, cornersVisible, overlap)
+        }
+    ) { core, emuNav, dialogs, status, chromeHud ->
+        val (topBar, cornersVisible, overlap) = chromeHud
         ShellUiState(
             currentTab = core.tab,
             tabs = tabRegistry.orderedTabs(),
@@ -402,7 +431,9 @@ class ShellViewModel(
             deviceQuickStatus = status.quickStatus,
             voiceSearchState = status.voiceSearch,
             activeInputMode = topBar.inputMode,
-            isLandscapePageBarVisible = topBar.isVisible
+            isLandscapePageBarVisible = topBar.isVisible,
+            areCornerPromptsVisible = cornersVisible,
+            cornerCursorOverlap = overlap
         )
     }.stateIn(
         scope = viewModelScope,
@@ -415,6 +446,7 @@ class ShellViewModel(
 
     init {
         observeBackgroundSyncJobs()
+        onUserActivityForCornerPrompts()
     }
 
     private fun observeBackgroundSyncJobs() {
@@ -483,27 +515,36 @@ class ShellViewModel(
     ) {
         if (tab != KoreTab.SETTINGS) {
             _showEmulatorManager.value = false
+            _isSettingsTextEditing.value = false
             onLeavingSettings()
         }
         if (tab != KoreTab.LOCAL_LIBRARY && _isCompanionSearchEditing.value) {
             _isCompanionSearchEditing.value = false
         }
+        _cornerCursorOverlap.value = CornerCursorOverlap()
         _currentTab.value = tab
         notifyCompanionActivity()
+        onUserActivityForCornerPrompts()
         if (tab == KoreTab.SETTINGS) {
             onEnteringSettings()
         }
     }
 
     fun selectSettingsCategory(category: SettingsCategory) {
+        _isSettingsTextEditing.value = false
+        _cornerCursorOverlap.value = CornerCursorOverlap()
         _activeSettingsCategory.value = category
+        onUserActivityForCornerPrompts()
     }
 
     fun cycleSettingsCategory(delta: Int) {
         val entries = SettingsCategory.entries
         val currentIdx = entries.indexOf(_activeSettingsCategory.value).coerceAtLeast(0)
         val nextIdx = (currentIdx + delta).mod(entries.size)
+        _isSettingsTextEditing.value = false
+        _cornerCursorOverlap.value = CornerCursorOverlap()
         _activeSettingsCategory.value = entries[nextIdx]
+        onUserActivityForCornerPrompts()
     }
 
     fun openEmulatorManager(initialSlug: String? = null) {
@@ -544,25 +585,61 @@ class ShellViewModel(
 
     fun emitGridNavEvent(event: GridNavEvent) {
         notifyCompanionActivity()
+        onUserActivityForCornerPrompts()
         _gridNavEvents.tryEmit(event)
+    }
+
+    fun emitSettingsNavEvent(event: GridNavEvent) {
+        notifyCompanionActivity()
+        onUserActivityForCornerPrompts()
+        _settingsNavEvents.tryEmit(event)
+    }
+
+    fun setSettingsTextEditing(editing: Boolean) {
+        _isSettingsTextEditing.value = editing
+        onUserActivityForCornerPrompts()
+    }
+
+    fun updateCornerCursorOverlap(bottomLeft: Boolean, bottomRight: Boolean) {
+        val next = CornerCursorOverlap(bottomLeft = bottomLeft, bottomRight = bottomRight)
+        if (_cornerCursorOverlap.value != next) {
+            _cornerCursorOverlap.value = next
+        }
+    }
+
+    /**
+     * Immediately hides the floating bottom-left and bottom-right corner glyphs on any controller
+     * or touch activity and schedules them to reappear after 0.6 seconds (600ms) of user idle time.
+     */
+    fun onUserActivityForCornerPrompts() {
+        _areCornerPromptsVisible.value = false
+        cornerPromptsIdleJob?.cancel()
+        cornerPromptsIdleJob = viewModelScope.launch {
+            delay(CORNER_PROMPTS_IDLE_DELAY_MS)
+            _areCornerPromptsVisible.value = true
+        }
     }
 
     fun emitCompanionScrollDelta(deltaPx: Float) {
         notifyCompanionActivity()
+        onUserActivityForCornerPrompts()
         _companionScrollDelta.tryEmit(deltaPx)
     }
 
     fun emitLetterJump(delta: Int) {
         notifyCompanionActivity()
+        onUserActivityForCornerPrompts()
         _letterJumpEvents.tryEmit(delta)
     }
 
     fun requestSearchFocus() {
         _currentTab.value = KoreTab.LOCAL_LIBRARY
+        onUserActivityForCornerPrompts()
         _focusSearchRequestTick.value = _focusSearchRequestTick.value + 1
     }
 
     fun requestQuickActionBar() {
+        onUserActivityForCornerPrompts()
         _quickActionBarRequestTick.value = _quickActionBarRequestTick.value + 1
     }
 
@@ -879,12 +956,24 @@ class ShellViewModel(
     fun dismissCompanionNotification(key: String) =
         CompanionNotificationBridge.dismissNotification(key)
 
+    fun updateInlineModalHostState(hasActiveModal: Boolean, onDismissTop: (() -> Boolean)?) {
+        _hasInlineModalOpen.value = hasActiveModal
+        inlineModalDismissHandler = if (hasActiveModal) onDismissTop else null
+    }
+
     /**
      * Dismisses shell-owned overlays/dialogs/sub-screens first before delegating back navigation to active tabs.
      */
     fun handleShellLevelBack(): Boolean {
         if (_isCompanionSearchEditing.value) {
             _isCompanionSearchEditing.value = false
+            return true
+        }
+        if (_isSettingsTextEditing.value) {
+            _isSettingsTextEditing.value = false
+            return true
+        }
+        if (_hasInlineModalOpen.value && inlineModalDismissHandler?.invoke() == true) {
             return true
         }
         val d = _dialogs.value
@@ -921,6 +1010,10 @@ class ShellViewModel(
             return true
         }
         return false
+    }
+
+    companion object {
+        const val CORNER_PROMPTS_IDLE_DELAY_MS: Long = 600L
     }
 
     private data class SecondaryFlagsSlice(

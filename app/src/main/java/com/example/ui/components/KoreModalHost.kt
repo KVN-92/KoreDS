@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -20,9 +22,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -41,19 +43,24 @@ internal data class HostedModalEntry(
 )
 
 /**
- * Stack-based inline modal host provided inside the Top Screen bezel during Portrait AYN Thor
- * Simulator mode so dialogs and action sheets stay constrained inside the Top Screen while the
- * Companion Screen and Virtual AYN Thor Controller remain visible and interactive underneath.
+ * Stack-based inline modal host rendered inside the active window/screen bezel so dialogs and
+ * action sheets never spawn a separate OS Dialog window (preserving controller mappings and Immersion Mode).
  */
 @Stable
 class TopScreenModalHostState {
     internal val entries = mutableStateListOf<HostedModalEntry>()
 
-    internal fun upsert(entry: HostedModalEntry) {
-        val idx = entries.indexOfFirst { it.id === entry.id }
-        if (idx >= 0) {
-            entries[idx] = entry
-        } else {
+    val hasActiveModals: Boolean
+        get() = entries.isNotEmpty()
+
+    fun dismissTopModal(): Boolean {
+        val top = entries.lastOrNull() ?: return false
+        top.onDismiss()
+        return true
+    }
+
+    internal fun registerIfAbsent(entry: HostedModalEntry) {
+        if (entries.none { it.id === entry.id }) {
             entries.add(entry)
         }
     }
@@ -66,7 +73,8 @@ class TopScreenModalHostState {
 val LocalTopScreenModalHost = compositionLocalOf<TopScreenModalHostState?> { null }
 
 /**
- * Renders any registered inline modals cleanly inside the Top Screen bezel overlay.
+ * Renders any registered inline modals cleanly inside the active window/screen bezel overlay
+ * without spawning a separate OS Dialog window.
  */
 @Composable
 fun TopScreenModalOverlayHost(
@@ -74,19 +82,29 @@ fun TopScreenModalOverlayHost(
     modifier: Modifier = Modifier
 ) {
     val topEntry = state.entries.lastOrNull() ?: return
+    val scrimInteractionSource = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.78f))
-            .clickable(onClick = topEntry.onDismiss)
             .testTag("top_screen_constrained_modal_overlay"),
         contentAlignment = Alignment.Center
     ) {
+        // Backdrop scrim behind the modal card
         Box(
             modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.78f))
+                .clickable(
+                    interactionSource = scrimInteractionSource,
+                    indication = null,
+                    onClick = topEntry.onDismiss
+                )
+        )
+        Box(
+            modifier = Modifier
+                .widthIn(max = 560.dp)
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 8.dp)
-                .clickable(enabled = false, onClick = {})
         ) {
             topEntry.content()
         }
@@ -94,9 +112,8 @@ fun TopScreenModalOverlayHost(
 }
 
 /**
- * Drop-in replacement for Compose [Dialog] that automatically constrains itself inside the
- * Top Screen bezel when Portrait AYN Thor Simulator is active, and falls back to a standard
- * Material 3 [Dialog] in Landscape / Tablet modes.
+ * Drop-in replacement for Compose [Dialog] that hosts modals inline inside [LocalTopScreenModalHost]
+ * when provided, falling back to a standard Material 3 [Dialog] otherwise.
  */
 @Composable
 fun KoreDialog(
@@ -113,15 +130,18 @@ fun KoreDialog(
         )
     } else {
         val id = remember { Any() }
-        val latestDismiss by rememberUpdatedState(onDismissRequest)
-        val latestContent by rememberUpdatedState(content)
-        host.upsert(
+        val latestDismissState = rememberUpdatedState(onDismissRequest)
+        val latestContentState = rememberUpdatedState(content)
+        val entry = remember(id) {
             HostedModalEntry(
                 id = id,
-                onDismiss = { latestDismiss() },
-                content = { latestContent() }
+                onDismiss = { latestDismissState.value.invoke() },
+                content = { latestContentState.value.invoke() }
             )
-        )
+        }
+        SideEffect {
+            host.registerIfAbsent(entry)
+        }
         DisposableEffect(host, id) {
             onDispose { host.remove(id) }
         }
@@ -129,8 +149,8 @@ fun KoreDialog(
 }
 
 /**
- * Drop-in replacement for Material 3 [AlertDialog] that renders inside the Top Screen bezel
- * during Portrait AYN Thor Simulator mode and uses standard M3 [AlertDialog] elsewhere.
+ * Drop-in replacement for Material 3 [AlertDialog] that renders inline inside [LocalTopScreenModalHost]
+ * when provided, falling back to standard M3 [AlertDialog] otherwise.
  */
 @Composable
 fun KoreAlertDialog(

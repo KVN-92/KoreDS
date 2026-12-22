@@ -41,7 +41,10 @@ import com.example.feature.shell.PrimaryDisplayHost
 import com.example.feature.shell.SecondaryDisplayHost
 import com.example.feature.shell.ShellViewModel
 import com.example.feature.thor.VirtualGamepadSink
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import com.example.system.ControllerKeyCatalog
+import com.example.system.ImmersiveModeController
 import com.example.system.RefreshRateController
 import com.example.ui.dualscreen.DualScreenController
 import com.example.ui.theme.KoreDSTheme
@@ -80,32 +83,37 @@ class MainActivity : ComponentActivity() {
             onDirectionalStep = { dir ->
                 val mode = settingsViewModel.settings.value.landscapeTopBarMode
                 shellViewModel.onControllerDirectionalInput(mode)
+                shellViewModel.onUserActivityForCornerPrompts()
                 val gridEvent = when (dir) {
                     NavDirection.UP -> GridNavEvent.MOVE_UP
                     NavDirection.DOWN -> GridNavEvent.MOVE_DOWN
                     NavDirection.LEFT -> GridNavEvent.MOVE_LEFT
                     NavDirection.RIGHT -> GridNavEvent.MOVE_RIGHT
                 }
-                if (isLocalLibraryGridLocked()) {
-                    shellViewModel.emitGridNavEvent(gridEvent)
-                } else {
-                    synthesizeDpadKey(dir)
+                when {
+                    isSettingsNavLocked() -> shellViewModel.emitSettingsNavEvent(gridEvent)
+                    isLocalLibraryGridLocked() -> shellViewModel.emitGridNavEvent(gridEvent)
+                    else -> synthesizeDpadKey(dir)
                 }
             },
             onTriggerL2 = {
                 shellViewModel.onControllerOtherButtonInput(settingsViewModel.settings.value.landscapeTopBarMode)
+                shellViewModel.onUserActivityForCornerPrompts()
                 handleTriggerL2()
             },
             onTriggerR2 = {
                 shellViewModel.onControllerOtherButtonInput(settingsViewModel.settings.value.landscapeTopBarMode)
+                shellViewModel.onUserActivityForCornerPrompts()
                 handleTriggerR2()
             },
             onRightStickCompanionScroll = { deltaPx ->
                 shellViewModel.onControllerOtherButtonInput(settingsViewModel.settings.value.landscapeTopBarMode)
+                shellViewModel.onUserActivityForCornerPrompts()
                 shellViewModel.emitCompanionScrollDelta(deltaPx)
             },
             onRightStickPage = { deltaPages ->
                 shellViewModel.onControllerOtherButtonInput(settingsViewModel.settings.value.landscapeTopBarMode)
+                shellViewModel.onUserActivityForCornerPrompts()
                 if (isLocalLibraryGridLocked()) {
                     shellViewModel.emitGridNavEvent(
                         if (deltaPages < 0) GridNavEvent.PAGE_UP else GridNavEvent.PAGE_DOWN
@@ -150,6 +158,7 @@ class MainActivity : ComponentActivity() {
     private fun hasActiveModal(): Boolean {
         val dialogs = shellViewModel.dialogs.value
         return dialogs.hasAnyModalOpen ||
+            shellViewModel.hasInlineModalOpen.value ||
             libraryViewModel.missingEmulatorPrompt.value != null ||
             settingsViewModel.showUpdateDialog.value ||
             settingsViewModel.pendingFullBackupRestore.value != null
@@ -184,6 +193,12 @@ class MainActivity : ComponentActivity() {
         return shellViewModel.currentTab.value == KoreTab.SETTINGS &&
             !shellViewModel.showEmulatorManager.value &&
             !hasActiveModal()
+    }
+
+    private fun isSettingsNavLocked(): Boolean {
+        return isSettingsTabOpen() &&
+            !shellViewModel.isSettingsTextEditing.value &&
+            currentFocus !is EditText
     }
 
     private fun handleTriggerL2() {
@@ -237,8 +252,14 @@ class MainActivity : ComponentActivity() {
             NavDirection.RIGHT -> KeyEvent.KEYCODE_DPAD_RIGHT
         }
         val now = android.os.SystemClock.uptimeMillis()
-        super.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
-        super.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+        val downEvent = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0)
+        val upEvent = KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0)
+        if (dualScreenController?.dispatchSyntheticKeyToPresentationIfFocused(downEvent) == true) {
+            dualScreenController?.dispatchSyntheticKeyToPresentationIfFocused(upEvent)
+        } else {
+            super.dispatchKeyEvent(downEvent)
+            super.dispatchKeyEvent(upEvent)
+        }
     }
 
     private fun onHostResumedRefresh() {
@@ -315,7 +336,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        RefreshRateController.applyToWindow(window, settingsViewModel.settings.value.appRefreshRate)
+        val initialSettings = settingsViewModel.settings.value
+        RefreshRateController.applyToWindow(window, initialSettings.appRefreshRate)
+        ImmersiveModeController.applyToWindow(window, initialSettings.immersiveMode)
 
         dualScreenController = DualScreenController(
             context = this,
@@ -330,6 +353,19 @@ class MainActivity : ComponentActivity() {
             },
             onManualSleepChanged = { sleeping ->
                 shellViewModel.setSecondaryManuallySleeping(sleeping)
+            },
+            onForwardKeyEvent = { event, presentationSuperDispatch ->
+                handleKeyEventInternal(
+                    keyCode = event.keyCode,
+                    action = event.action,
+                    repeatCount = event.repeatCount,
+                    buttonLayoutOverride = null,
+                    originalEvent = event,
+                    syntheticKeyDispatcher = presentationSuperDispatch
+                )
+            },
+            onForwardMotionEvent = { motionEvent ->
+                dispatchGenericMotionEvent(motionEvent)
             },
             secondaryContent = {
                 CompositionLocalProvider(
@@ -382,6 +418,11 @@ class MainActivity : ComponentActivity() {
                 dualScreenController?.setTargetRefreshRate(settings.appRefreshRate)
             }
 
+            LaunchedEffect(settings.immersiveMode) {
+                ImmersiveModeController.applyToWindow(window, settings.immersiveMode)
+                dualScreenController?.setImmersiveMode(settings.immersiveMode)
+            }
+
             LaunchedEffect(settings.displayMode, swapHardwareScreens, isCompanionSearchEditing) {
                 dualScreenController?.setDualScreenPresentationAllowed(
                     settings.displayMode != DisplayMode.SINGLE_SCREEN
@@ -428,7 +469,9 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         onHostResumedRefresh()
-        RefreshRateController.applyToWindow(window, settingsViewModel.settings.value.appRefreshRate)
+        val current = settingsViewModel.settings.value
+        RefreshRateController.applyToWindow(window, current.appRefreshRate)
+        ImmersiveModeController.applyToWindow(window, current.immersiveMode)
         dualScreenController?.reclaimSecondaryDisplay()
     }
 
@@ -437,7 +480,9 @@ class MainActivity : ComponentActivity() {
         onHostResumedRefresh()
         val current = settingsViewModel.settings.value
         RefreshRateController.applyToWindow(window, current.appRefreshRate)
+        ImmersiveModeController.applyToWindow(window, current.immersiveMode)
         dualScreenController?.setTargetRefreshRate(current.appRefreshRate)
+        dualScreenController?.setImmersiveMode(current.immersiveMode)
         dualScreenController?.setDualScreenPresentationAllowed(
             current.displayMode != DisplayMode.SINGLE_SCREEN
         )
@@ -453,6 +498,7 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
+            ImmersiveModeController.applyToWindow(window, settingsViewModel.settings.value.immersiveMode)
             dualScreenController?.reclaimSecondaryDisplay()
         }
     }
@@ -548,7 +594,7 @@ class MainActivity : ComponentActivity() {
             deadzone = s.analogDeadzone,
             smoothRampEnabled = s.smoothRepeatScroll,
             isDualScreenCompanionVisible = isCompanionActivelyScrollable(),
-            isGameGridActive = isGameGridActive()
+            isGameGridActive = isLocalLibraryGridLocked()
         )
     }
 
@@ -562,7 +608,7 @@ class MainActivity : ComponentActivity() {
             val rightY = ev.getAxisValue(MotionEvent.AXIS_RZ)
             if (settingsViewModel.controllerTesterState.value.isCapturing) {
                 settingsViewModel.onControllerTestStickAxes(leftX, leftY, rightX, rightY)
-                return super.dispatchGenericMotionEvent(ev)
+                return true
             }
             val s = settingsViewModel.settings.value
             val hatX = ev.getAxisValue(MotionEvent.AXIS_HAT_X)
@@ -589,9 +635,14 @@ class MainActivity : ComponentActivity() {
                 deadzone = s.analogDeadzone,
                 smoothRampEnabled = s.smoothRepeatScroll,
                 isDualScreenCompanionVisible = isDualVisible,
-                isGameGridActive = isGameGridActive()
+                isGameGridActive = isLocalLibraryGridLocked()
             )
-            if (handled) return true
+            if (handled) {
+                shellViewModel.onUserActivityForCornerPrompts()
+            }
+            // Always consume joystick motion events so Android's SyntheticJoystickHandler never
+            // injects duplicate KEYCODE_DPAD_* events alongside ControllerMotionEngine.
+            return true
         }
         return super.dispatchGenericMotionEvent(ev)
     }
@@ -613,40 +664,78 @@ class MainActivity : ComponentActivity() {
         action: Int,
         repeatCount: Int,
         buttonLayoutOverride: FaceButtonLayout?,
-        originalEvent: KeyEvent?
+        originalEvent: KeyEvent?,
+        syntheticKeyDispatcher: ((KeyEvent) -> Boolean)? = null
     ): Boolean {
         val currentTab = shellViewModel.currentTab.value
         val s = settingsViewModel.settings.value
         val effectiveButtonLayout = buttonLayoutOverride ?: s.buttonLayout
+        val resolvedKeyCode = ControllerInputRouter.resolvePositionalKeyCode(
+            keyCode = keyCode,
+            device = originalEvent?.device,
+            swapPhysicalAbSignals = s.swapPhysicalAbSignals
+        )
+
+        val isPadCapturing = settingsViewModel.controllerTesterState.value.isCapturing
+        val isNativeEditText = currentFocus is EditText
+        val isAnyTextEditing = isNativeEditText || shellViewModel.isSettingsTextEditing.value
+
+        // Allow gamepad Back (Nintendo physical South / Xbox physical East / Android Back) to exit
+        // an active Settings or Search text field cleanly and restore controller row/grid focus.
+        val isGamepadMappedBack = resolvedKeyCode == KeyEvent.KEYCODE_BACK ||
+            (resolvedKeyCode == KeyEvent.KEYCODE_BUTTON_A && effectiveButtonLayout == FaceButtonLayout.NINTENDO) ||
+            (resolvedKeyCode == KeyEvent.KEYCODE_BUTTON_B && effectiveButtonLayout == FaceButtonLayout.XBOX)
+        if (!isPadCapturing && isAnyTextEditing && isGamepadMappedBack) {
+            if (action == KeyEvent.ACTION_DOWN && repeatCount == 0) {
+                currentFocus?.clearFocus()
+                WindowCompat.getInsetsController(window, window.decorView)
+                    .hide(WindowInsetsCompat.Type.ime())
+                shellViewModel.setSettingsTextEditing(false)
+                shellViewModel.setCompanionSearchEditing(false)
+                UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
+            }
+            return true
+        }
+
         val emuManagerOpen = isEmulatorManagerOpen()
         val gameGridOpen = isGameGridActive()
         val settingsTabOpen = isSettingsTabOpen()
         val gridNavLocked = isLocalLibraryGridLocked()
+        val settingsNavLocked = isSettingsNavLocked()
 
-        val isTextEditing = currentFocus is EditText
-        val isPadCapturing = settingsViewModel.controllerTesterState.value.isCapturing
-        if (!isTextEditing && !isPadCapturing && action == KeyEvent.ACTION_DOWN) {
-            val dpadDir = ControllerInputRouter.keyCodeToNavDirection(keyCode)
-            if (dpadDir != null) {
-                shellViewModel.onControllerDirectionalInput(s.landscapeTopBarMode)
-            } else if (
-                keyCode != KeyEvent.KEYCODE_BUTTON_L1 &&
-                keyCode != KeyEvent.KEYCODE_BUTTON_R1 &&
-                (ControllerKeyCatalog.isTestableGamepadKey(keyCode) ||
-                    KeyEvent.isGamepadButton(keyCode) ||
-                    keyCode == KeyEvent.KEYCODE_DPAD_CENTER)
-            ) {
-                shellViewModel.onControllerOtherButtonInput(s.landscapeTopBarMode)
+        if (!isAnyTextEditing && !isPadCapturing &&
+            (action == KeyEvent.ACTION_DOWN || action == KeyEvent.ACTION_UP)
+        ) {
+            val dpadDir = ControllerInputRouter.keyCodeToNavDirection(resolvedKeyCode)
+            val isRelevantGamepadKey = dpadDir != null ||
+                ControllerKeyCatalog.isTestableGamepadKey(resolvedKeyCode) ||
+                KeyEvent.isGamepadButton(resolvedKeyCode) ||
+                resolvedKeyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                resolvedKeyCode == KeyEvent.KEYCODE_ENTER ||
+                resolvedKeyCode == KeyEvent.KEYCODE_BACK
+            if (isRelevantGamepadKey) {
+                shellViewModel.onUserActivityForCornerPrompts()
+            }
+            if (action == KeyEvent.ACTION_DOWN) {
+                if (dpadDir != null) {
+                    shellViewModel.onControllerDirectionalInput(s.landscapeTopBarMode)
+                } else if (
+                    resolvedKeyCode != KeyEvent.KEYCODE_BUTTON_L1 &&
+                    resolvedKeyCode != KeyEvent.KEYCODE_BUTTON_R1 &&
+                    isRelevantGamepadKey
+                ) {
+                    shellViewModel.onControllerOtherButtonInput(s.landscapeTopBarMode)
+                }
             }
         }
 
         val decision = ControllerInputRouter.routeKeyEvent(
-            keyCode = keyCode,
+            keyCode = resolvedKeyCode,
             action = action,
             repeatCount = repeatCount,
             currentTab = currentTab,
             isPadTestCapturing = isPadCapturing,
-            isTextEditing = isTextEditing,
+            isTextEditing = isAnyTextEditing,
             buttonLayout = effectiveButtonLayout,
             onPadTestKey = settingsViewModel::onControllerTestKeyEvent,
             onCycleTab = { delta ->
@@ -668,7 +757,7 @@ class MainActivity : ComponentActivity() {
             isEmulatorManagerOpen = emuManagerOpen,
             isGameGridOpen = gameGridOpen,
             isSettingsTabOpen = settingsTabOpen,
-            isGridNavLocked = gridNavLocked,
+            isGridNavLocked = gridNavLocked || settingsNavLocked,
             onGridDpadDown = { dir ->
                 controllerMotionEngine.onDigitalDpadDown(dir, s.smoothRepeatScroll)
             },
@@ -678,10 +767,17 @@ class MainActivity : ComponentActivity() {
             onGridConfirm = {
                 HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
                 UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
-                shellViewModel.emitGridNavEvent(GridNavEvent.CONFIRM)
+                if (settingsNavLocked) {
+                    shellViewModel.emitSettingsNavEvent(GridNavEvent.CONFIRM)
+                } else {
+                    shellViewModel.emitGridNavEvent(GridNavEvent.CONFIRM)
+                }
             },
             onTriggerL2 = ::handleTriggerL2,
             onTriggerR2 = ::handleTriggerR2,
+            onTriggerKey = { isLeft, isDown ->
+                controllerMotionEngine.onDigitalTrigger(isLeft = isLeft, isDown = isDown)
+            },
             onButtonX = {
                 if (effectiveButtonLayout == FaceButtonLayout.NINTENDO) {
                     // Physical West cap (printed "Y" on AYN Thor) -> Favorite / Secondary Y action
@@ -764,6 +860,14 @@ class MainActivity : ComponentActivity() {
             }
         )
 
+        val dispatchSynthetic: (KeyEvent) -> Boolean = { synthetic ->
+            when {
+                syntheticKeyDispatcher != null -> syntheticKeyDispatcher(synthetic)
+                dualScreenController?.dispatchSyntheticKeyToPresentationIfFocused(synthetic) == true -> true
+                else -> super.dispatchKeyEvent(synthetic)
+            }
+        }
+
         return when (decision) {
             ControllerRouteDecision.Consumed -> true
             ControllerRouteDecision.SynthesizeConfirm -> {
@@ -771,25 +875,29 @@ class MainActivity : ComponentActivity() {
                 UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
                 val now = originalEvent?.eventTime ?: android.os.SystemClock.uptimeMillis()
                 val downTime = originalEvent?.downTime ?: now
-                super.dispatchKeyEvent(
+                dispatchSynthetic(
                     KeyEvent(downTime, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 0)
                 )
-                super.dispatchKeyEvent(
+                dispatchSynthetic(
                     KeyEvent(downTime, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER, 0)
                 )
                 true
             }
             ControllerRouteDecision.PassThrough -> {
                 if (originalEvent != null) {
-                    super.dispatchKeyEvent(originalEvent)
+                    if (syntheticKeyDispatcher != null) {
+                        syntheticKeyDispatcher(originalEvent)
+                    } else {
+                        super.dispatchKeyEvent(originalEvent)
+                    }
                 } else {
                     val now = android.os.SystemClock.uptimeMillis()
-                    val syntheticKeyCode = if (keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+                    val syntheticKeyCode = if (resolvedKeyCode == KeyEvent.KEYCODE_BUTTON_A) {
                         KeyEvent.KEYCODE_DPAD_CENTER
                     } else {
-                        keyCode
+                        resolvedKeyCode
                     }
-                    super.dispatchKeyEvent(KeyEvent(now, now, action, syntheticKeyCode, 0))
+                    dispatchSynthetic(KeyEvent(now, now, action, syntheticKeyCode, 0))
                 }
             }
         }

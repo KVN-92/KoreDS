@@ -11,6 +11,8 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.Display
 import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.ComposeView
@@ -25,6 +27,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.system.AppRefreshRate
+import com.example.system.ImmersiveModeController
 import com.example.system.RefreshRateController
 
 /**
@@ -38,15 +41,21 @@ class SecondaryScreenPresentation(
     private val lifecycleOwner: LifecycleOwner,
     private val viewModelStoreOwner: ViewModelStoreOwner,
     private val savedStateRegistryOwner: SavedStateRegistryOwner,
-    private val allowFocus: Boolean = false,
+    private var allowFocus: Boolean = false,
     private val targetRefreshRate: AppRefreshRate = AppRefreshRate.HZ_60,
+    private val immersiveMode: Boolean = true,
+    private val onForwardKeyEvent: ((KeyEvent, (KeyEvent) -> Boolean) -> Boolean)? = null,
+    private val onForwardMotionEvent: ((MotionEvent) -> Boolean)? = null,
     private val content: @Composable () -> Unit
 ) : Presentation(outerContext, display) {
+
+    private var dispatchingSyntheticKey: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         updateWindowFlags(allowFocus)
         updateRefreshRate(targetRefreshRate)
+        updateImmersiveMode(immersiveMode)
 
         window?.decorView?.let { decor ->
             decor.setViewTreeLifecycleOwner(lifecycleOwner)
@@ -65,7 +74,33 @@ class SecondaryScreenPresentation(
         setContentView(composeView)
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!dispatchingSyntheticKey && onForwardKeyEvent != null) {
+            return onForwardKeyEvent.invoke(event) { synthetic ->
+                dispatchSyntheticKeyEvent(synthetic)
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (onForwardMotionEvent != null && onForwardMotionEvent.invoke(event)) {
+            return true
+        }
+        return super.dispatchGenericMotionEvent(event)
+    }
+
+    fun dispatchSyntheticKeyEvent(event: KeyEvent): Boolean {
+        dispatchingSyntheticKey = true
+        return try {
+            super.dispatchKeyEvent(event)
+        } finally {
+            dispatchingSyntheticKey = false
+        }
+    }
+
     fun updateWindowFlags(allowFocus: Boolean) {
+        this.allowFocus = allowFocus
         val win = window ?: return
         if (allowFocus) {
             // Allow touch, IME text input, and gamepad focus when the Main App Shell & Settings
@@ -83,6 +118,10 @@ class SecondaryScreenPresentation(
             targetRate = rate,
             explicitDisplay = display
         )
+    }
+
+    fun updateImmersiveMode(enabled: Boolean) {
+        window?.let { ImmersiveModeController.applyToWindow(it, enabled) }
     }
 }
 
@@ -126,6 +165,8 @@ class DualScreenController(
     private val onSecondaryConnectionChanged: (Boolean) -> Unit,
     private val onOverlayActiveChanged: (Boolean) -> Unit = {},
     private val onManualSleepChanged: (Boolean) -> Unit = {},
+    private val onForwardKeyEvent: ((KeyEvent, (KeyEvent) -> Boolean) -> Boolean)? = null,
+    private val onForwardMotionEvent: ((MotionEvent) -> Boolean)? = null,
     private val secondaryContent: @Composable () -> Unit,
     private val overlayContent: @Composable () -> Unit = secondaryContent
 ) {
@@ -144,6 +185,7 @@ class DualScreenController(
     private var manualSleepActive = false
     private var secondaryFocusable = false
     private var targetRefreshRate: AppRefreshRate = AppRefreshRate.HZ_60
+    private var immersiveMode: Boolean = true
 
     private val retrySyncRunnable = Runnable {
         if (!keepOverlayDuringBackground) {
@@ -215,6 +257,19 @@ class DualScreenController(
     fun setTargetRefreshRate(rate: AppRefreshRate) {
         targetRefreshRate = rate
         activePresentation?.updateRefreshRate(rate)
+    }
+
+    fun setImmersiveMode(enabled: Boolean) {
+        immersiveMode = enabled
+        activePresentation?.updateImmersiveMode(enabled)
+    }
+
+    fun dispatchSyntheticKeyToPresentationIfFocused(event: KeyEvent): Boolean {
+        val presentation = activePresentation
+        if (secondaryFocusable && presentation != null && presentation.isShowing) {
+            return presentation.dispatchSyntheticKeyEvent(event)
+        }
+        return false
     }
 
     /**
@@ -359,6 +414,7 @@ class DualScreenController(
         ) {
             activePresentation?.updateWindowFlags(secondaryFocusable)
             activePresentation?.updateRefreshRate(targetRefreshRate)
+            activePresentation?.updateImmersiveMode(immersiveMode)
             return
         }
 
@@ -372,6 +428,9 @@ class DualScreenController(
                 savedStateRegistryOwner = savedStateRegistryOwner,
                 allowFocus = secondaryFocusable,
                 targetRefreshRate = targetRefreshRate,
+                immersiveMode = immersiveMode,
+                onForwardKeyEvent = onForwardKeyEvent,
+                onForwardMotionEvent = onForwardMotionEvent,
                 content = secondaryContent
             ).also { it.show() }
         }

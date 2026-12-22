@@ -51,14 +51,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -177,7 +182,7 @@ fun ConsoleFolderCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = cardHeight)
+                .height(cardHeight)
         ) {
             if (coverRequest != null) {
                 AsyncImage(
@@ -210,10 +215,11 @@ fun ConsoleFolderCard(
                 )
             }
 
+            val isCompactCard = cardHeight < 118.dp
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(14.dp),
+                    .padding(if (isCompactCard) 10.dp else 14.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
@@ -293,7 +299,7 @@ fun ConsoleFolderCard(
                         text = item.system.displayName,
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 2,
+                        maxLines = if (cardHeight < 112.dp) 1 else 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -553,75 +559,128 @@ private fun CornerBadgePill(
     }
 }
 
+val CornerPromptTargetAlphaKey = SemanticsPropertyKey<Float>("CornerPromptTargetAlpha")
+
+private val LeftCornerKeyLabels = setOf("L2/R2", "SELECT", "START", "L1/R1", "LB/RB")
+
+/**
+ * Touch-pass-through floating bottom-left and bottom-right corner button prompts.
+ *
+ * - Hidden immediately on any user input and fades in after 0.6s (600ms) of idle time.
+ * - Attenuates to 25% (0.25f) ghost opacity whenever the active cursor occupies the matching
+ *   bottom corner so card titles and toggle switches remain readable underneath.
+ */
 @Composable
-fun ControllerPromptBar(
-    buttonLayout: FaceButtonLayout,
+fun FloatingCornerPromptsOverlay(
+    visible: Boolean,
+    overlapBottomLeft: Boolean,
+    overlapBottomRight: Boolean,
     modifier: Modifier = Modifier,
-    compactMode: Boolean = false,
     extraHints: List<com.example.feature.emulator.DynamicLegendHint> = emptyList(),
     confirmActionLabel: String? = null,
     backActionLabel: String? = null
 ) {
+    val defaultConfirm = stringResource(R.string.legend_confirm)
+    val leftHints = remember(extraHints) {
+        extraHints.filter { it.keyLabel.uppercase(Locale.US) in LeftCornerKeyLabels }
+    }
+    val rightHints = remember(extraHints, confirmActionLabel, backActionLabel, defaultConfirm) {
+        buildList {
+            add(
+                com.example.feature.emulator.DynamicLegendHint(
+                    keyLabel = "A",
+                    actionLabel = confirmActionLabel ?: defaultConfirm
+                )
+            )
+            if (!backActionLabel.isNullOrBlank()) {
+                add(
+                    com.example.feature.emulator.DynamicLegendHint(
+                        keyLabel = "B",
+                        actionLabel = backActionLabel
+                    )
+                )
+            }
+            extraHints
+                .filterNot { it.keyLabel.uppercase(Locale.US) in LeftCornerKeyLabels }
+                .forEach { add(it) }
+        }
+    }
+
+    val leftTargetAlpha = when {
+        !visible || leftHints.isEmpty() -> 0f
+        overlapBottomLeft -> 0.25f
+        else -> 1f
+    }
+    val rightTargetAlpha = when {
+        !visible || rightHints.isEmpty() -> 0f
+        overlapBottomRight -> 0.25f
+        else -> 1f
+    }
+
+    val leftAlpha by animateFloatAsState(
+        targetValue = leftTargetAlpha,
+        animationSpec = tween(durationMillis = 160),
+        label = "corner_prompt_left_alpha"
+    )
+    val rightAlpha by animateFloatAsState(
+        targetValue = rightTargetAlpha,
+        animationSpec = tween(durationMillis = 160),
+        label = "corner_prompt_right_alpha"
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .focusProperties { canFocus = false }
+    ) {
+        if (leftHints.isNotEmpty() && (visible || leftAlpha > 0.01f)) {
+            FloatingCornerPill(
+                hints = leftHints,
+                alpha = leftAlpha,
+                targetAlpha = leftTargetAlpha,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 12.dp, bottom = 10.dp)
+                    .testTag("corner_prompt_bottom_left")
+            )
+        }
+
+        if (rightHints.isNotEmpty() && (visible || rightAlpha > 0.01f)) {
+            FloatingCornerPill(
+                hints = rightHints,
+                alpha = rightAlpha,
+                targetAlpha = rightTargetAlpha,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 12.dp, bottom = 10.dp)
+                    .testTag("corner_prompt_bottom_right")
+            )
+        }
+    }
+}
+
+@Composable
+private fun FloatingCornerPill(
+    hints: List<com.example.feature.emulator.DynamicLegendHint>,
+    alpha: Float,
+    targetAlpha: Float,
+    modifier: Modifier = Modifier
+) {
     Surface(
         modifier = modifier
-            .fillMaxWidth()
-            .testTag("controller_prompt_bar"),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            .graphicsLayer { this.alpha = alpha }
+            .semantics { this[CornerPromptTargetAlphaKey] = targetAlpha },
+        color = AmoledBlack.copy(alpha = 0.86f),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
     ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val isNarrow = maxWidth < 460.dp
-            val confirmGlyph = when {
-                isNarrow -> "A"
-                buttonLayout == FaceButtonLayout.NINTENDO -> "A (East)"
-                else -> "A (South)"
-            }
-            val backGlyph = when {
-                isNarrow -> "B"
-                buttonLayout == FaceButtonLayout.NINTENDO -> "B (South)"
-                else -> "B (East)"
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        horizontal = if (isNarrow) 10.dp else 16.dp,
-                        vertical = if (compactMode) 4.dp else 7.dp
-                    ),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(if (isNarrow) 10.dp else 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    PromptPill(keyLabel = "L1/R1", actionLabel = stringResource(R.string.legend_tabs))
-                    PromptPill(
-                        keyLabel = confirmGlyph,
-                        actionLabel = confirmActionLabel ?: stringResource(R.string.legend_confirm)
-                    )
-                    PromptPill(
-                        keyLabel = backGlyph,
-                        actionLabel = backActionLabel ?: stringResource(R.string.legend_back)
-                    )
-                    extraHints.forEach { hint ->
-                        PromptPill(keyLabel = hint.keyLabel, actionLabel = hint.actionLabel)
-                    }
-                }
-                if (!isNarrow) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (buttonLayout == FaceButtonLayout.NINTENDO) "NINTENDO ABXY" else "XBOX ABXY",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            hints.forEach { hint ->
+                PromptPill(keyLabel = hint.keyLabel, actionLabel = hint.actionLabel)
             }
         }
     }
