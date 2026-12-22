@@ -270,17 +270,19 @@ class SettingsViewModel(
             val games = dao.getAllGamesOnce()
             val collections = dao.getAllCollectionsOnce()
             val refs = dao.getAllCollectionGameRefsOnce()
+            val companionProfiles = dao.getAllCompanionProfilesOnce()
             FullBackupCodec.exportToWorkspace(
                 workspaceRootPath = current.workspaceRootPath,
                 settings = current,
                 consoleOverrides = consoleOverrides,
                 games = games,
                 collections = collections,
-                collectionRefs = refs
+                collectionRefs = refs,
+                companionProfiles = companionProfiles
             ).onSuccess { file ->
                 statusBus.postInline(
                     "backup",
-                    "Exported backup (${games.count { it.isFavorite }} favs, ${collections.size} collections) to ${file.name} ✓"
+                    "Exported backup (${games.count { it.isFavorite }} favs, ${collections.size} collections, ${companionProfiles.size} companion layouts) to ${file.name} ✓"
                 )
             }.onFailure { err ->
                 statusBus.postInline(
@@ -342,6 +344,10 @@ class SettingsViewModel(
                 showCloudPage = s.showCloudPage,
                 showTrophiesPage = s.showTrophiesPage,
                 hiddenAndroidPackages = s.hiddenAndroidPackages.toSet(),
+                walkthroughSearchEngine = s.walkthroughSearchEngine,
+                companionRaAutoRefresh = s.companionRaAutoRefresh,
+                speedrunShowCentiseconds = s.speedrunShowCentiseconds,
+                speedrunSplitHaptics = s.speedrunSplitHaptics,
                 workspaceRootPath = s.workspaceRootPath,
                 useCustomRomsPath = s.useCustomRomsPath,
                 customRomsPath = s.customRomsPath,
@@ -426,11 +432,29 @@ class SettingsViewModel(
                 }
             }
 
+            backup.companionProfiles.forEach { prof ->
+                val target = byKey[prof.gameKey] ?: return@forEach
+                dao.upsertCompanionProfile(
+                    com.example.data.local.GameCompanionProfileEntity(
+                        gameId = target.id,
+                        enabledWidgetsCsv = prof.enabledWidgetsCsv,
+                        notesText = prof.notesText,
+                        checklistJson = prof.checklistJson,
+                        pinnedAchievementIdsCsv = prof.pinnedAchievementIdsCsv,
+                        pinnedAppPackagesCsv = prof.pinnedAppPackagesCsv,
+                        speedrunSplitsJson = prof.speedrunSplitsJson,
+                        speedrunPbMs = prof.speedrunPbMs,
+                        speedrunAttempts = prof.speedrunAttempts,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+
             refreshWorkspaceStatus()
             onRestored()
             statusBus.postInline(
                 "backup",
-                "Restored ${backup.consoleOverrides.size} console rule(s), $matchedGames game(s), ${backup.collections.size} collection(s) ✓"
+                "Restored ${backup.consoleOverrides.size} console rule(s), $matchedGames game(s), ${backup.collections.size} collection(s), ${backup.companionProfiles.size} companion layout(s) ✓"
             )
         }
     }
@@ -610,6 +634,22 @@ class SettingsViewModel(
 
     fun setAndroidPackageHidden(packageName: String, hidden: Boolean) {
         viewModelScope.launch { preferences.setAndroidPackageHidden(packageName, hidden) }
+    }
+
+    fun setWalkthroughSearchEngine(engineId: String) {
+        viewModelScope.launch { preferences.setWalkthroughSearchEngine(engineId) }
+    }
+
+    fun setCompanionRaAutoRefresh(enabled: Boolean) {
+        viewModelScope.launch { preferences.setCompanionRaAutoRefresh(enabled) }
+    }
+
+    fun setSpeedrunShowCentiseconds(enabled: Boolean) {
+        viewModelScope.launch { preferences.setSpeedrunShowCentiseconds(enabled) }
+    }
+
+    fun setSpeedrunSplitHaptics(enabled: Boolean) {
+        viewModelScope.launch { preferences.setSpeedrunSplitHaptics(enabled) }
     }
 
     fun isSafeGitHubUrl(url: String): Boolean = githubUpdateClient.isSafeGitHubUrl(url)

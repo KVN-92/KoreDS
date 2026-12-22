@@ -183,8 +183,8 @@ fun KoreUnifiedSlimTopBar(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         modifier = Modifier.drawBehind {
                             if (activeBounds != null && animatedGlowWidth > 2f && size.height > 2f) {
-                                val rx = (animatedGlowWidth * 0.64f).coerceAtLeast(32.dp.toPx())
-                                val ry = (size.height * 0.46f).coerceAtLeast(18.dp.toPx())
+                                val rx = (animatedGlowWidth * 0.72f).coerceAtLeast(38.dp.toPx())
+                                val ry = (size.height * 0.54f).coerceAtLeast(22.dp.toPx())
                                 val center = Offset(animatedGlowCenterX, size.height * 0.5f)
                                 withTransform({
                                     scale(
@@ -195,9 +195,9 @@ fun KoreUnifiedSlimTopBar(
                                 }) {
                                     drawCircle(
                                         brush = Brush.radialGradient(
-                                            0.00f to animatedActiveAccent.copy(alpha = 0.28f),
-                                            0.38f to animatedActiveAccent.copy(alpha = 0.16f),
-                                            0.72f to animatedActiveAccent.copy(alpha = 0.06f),
+                                            0.00f to animatedActiveAccent.copy(alpha = 0.44f),
+                                            0.36f to animatedActiveAccent.copy(alpha = 0.25f),
+                                            0.72f to animatedActiveAccent.copy(alpha = 0.09f),
                                             1.00f to Color.Transparent,
                                             center = center,
                                             radius = rx
@@ -221,7 +221,7 @@ fun KoreUnifiedSlimTopBar(
                             }
 
                             val contentScale by animateFloatAsState(
-                                targetValue = if (selected) 1.04f else 1f,
+                                targetValue = if (selected) 1.06f else 1f,
                                 animationSpec = spring(
                                     dampingRatio = Spring.DampingRatioNoBouncy,
                                     stiffness = Spring.StiffnessMedium
@@ -266,7 +266,7 @@ fun KoreUnifiedSlimTopBar(
                                     .widthIn(min = 48.dp)
                                     .clickable(role = Role.Tab) { onSelectTab(descriptor.tab) }
                                     .semantics { this.selected = selected }
-                                    .padding(horizontal = if (selected) 10.dp else 4.dp)
+                                    .padding(horizontal = if (selected) 12.dp else 4.dp)
                                     .testTag(descriptor.testTag),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -286,7 +286,7 @@ fun KoreUnifiedSlimTopBar(
                                             },
                                             contentDescription = fullLabel,
                                             tint = iconTint,
-                                            modifier = Modifier.size(if (selected) 18.dp else 17.dp)
+                                            modifier = Modifier.size(if (selected) 22.dp else 17.dp)
                                         )
                                         if (descriptor.tab == KoreTab.DOWNLOADS && hasActiveDownloadsOrJobs) {
                                             Box(
@@ -310,11 +310,11 @@ fun KoreUnifiedSlimTopBar(
                                         exit = fadeOut(tween(130)) + shrinkHorizontally(tween(150))
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Spacer(modifier = Modifier.width(7.dp))
                                             Text(
                                                 text = descriptor.shortLabel,
                                                 style = MaterialTheme.typography.labelLarge.copy(
-                                                    fontSize = 12.5.sp,
+                                                    fontSize = 15.sp,
                                                     fontWeight = FontWeight.Bold
                                                 ),
                                                 color = labelTint,

@@ -61,6 +61,14 @@ object SettingsGuideCatalog {
             tip = "Press Right or Confirm to customize controller feel or launch the Controller Input Tester."
         )
 
+        SettingsCategory.GAME_COMPANION -> SettingGuideEntry(
+            title = "Game Companion Studio",
+            categoryLabel = "CATEGORY",
+            currentValue = "Home + Up to 4 Tabs Per Game",
+            description = "Customize the second-screen Game Companion that activates when you launch any single-screen game or emulator. Configure per-game tabs (Trophies, Speedrun Timer, Notes & Checklists, Quick Apps, Walkthrough Search, System Vitals), copy layouts between games, or launch a live interactive preview.",
+            tip = "Every game starts with the fixed Home tab and lets you pick up to 4 custom tabs."
+        )
+
         SettingsCategory.EMULATORS -> SettingGuideEntry(
             title = "Emulators & Cores",
             categoryLabel = "CATEGORY",
@@ -358,6 +366,61 @@ object SettingsGuideCatalog {
                 currentValue = if (isControllerTesting) "Capturing Live Inputs" else "Ready",
                 description = "Switches the secondary Companion Deck into a live interactive gamepad diagnostic view that lights up every shoulder, trigger, D-pad, face button, stick click, and analog axis in real time.",
                 tip = "Press Confirm to start testing; tap Stop Test on the 2nd screen when finished."
+            )
+
+            // ── GAME COMPANION ──
+            "companion_overlay_setup" -> SettingGuideEntry(
+                title = "Persistent In-Game Companion Overlay",
+                categoryLabel = cat,
+                currentValue = if (settings.persistentSecondaryOverlay && permissionState.canDrawOverlays) {
+                    "Active on 2nd Screen"
+                } else if (!permissionState.canDrawOverlays) {
+                    "Permission Needed"
+                } else {
+                    "Disabled"
+                },
+                description = "Automatically displays your per-game Companion on the second screen whenever you launch a single-screen game or emulator, without taking controller focus away from the game. Native dual-screen systems (DS/3DS/Wii U) still release Screen 2 automatically.",
+                tip = "Tap Grant Overlay Permission once on Android to unlock seamless 2nd-screen persistence."
+            )
+
+            "companion_ra_auto_refresh" -> SettingGuideEntry(
+                title = "RetroAchievements 60s Auto-Refresh",
+                categoryLabel = cat,
+                currentValue = if (settings.companionRaAutoRefresh) "Every 60 Seconds" else "Manual Refresh Only",
+                description = "When enabled, the Trophies companion tab checks RetroAchievements every 60 seconds during gameplay so newly unlocked achievements light up automatically without tapping Refresh.",
+                tip = "You can also toggle 60s auto-refresh directly inside the Trophies tab while playing."
+            )
+
+            "companion_walkthrough_engine" -> SettingGuideEntry(
+                title = "Default Walkthrough Search Engine",
+                categoryLabel = cat,
+                currentValue = settings.walkthroughSearchEngine,
+                description = "Sets the default site used by the Walkthrough Search tab when looking up guides, bosses, maps, or secrets for your active game. You can still switch engines instantly mid-game.",
+                tip = "Google is selected by default, with one-tap switches for GameFAQs, StrategyWiki, YouTube, and DuckDuckGo."
+            )
+
+            "companion_speedrun_centiseconds" -> SettingGuideEntry(
+                title = "Speedrun Centisecond Precision",
+                categoryLabel = cat,
+                currentValue = if (settings.speedrunShowCentiseconds) "00:00.00" else "00:00",
+                description = "Shows hundredths of a second (.00) on the Speedrun Timer stopwatch and split deltas for frame-tight comparisons against your Personal Best and Gold segments.",
+                tip = "Turn off for a calmer whole-second display during casual runs."
+            )
+
+            "companion_speedrun_haptics" -> SettingGuideEntry(
+                title = "Speedrun Split Haptic Pulse",
+                categoryLabel = cat,
+                currentValue = if (settings.speedrunSplitHaptics) "Enabled" else "Muted",
+                description = "Plays a crisp tactile pulse on your handheld whenever you tap Split, set a Gold best segment, or finish a run on the Speedrun Timer.",
+                tip = "Makes tapping the bottom Split button unmistakable without looking away from the action."
+            )
+
+            "companion_studio_actions" -> SettingGuideEntry(
+                title = "Per-Game Layout Editor & Live Preview",
+                categoryLabel = cat,
+                currentValue = "Per-Game • Copy Layout • Live Preview",
+                description = "Pick any game in your library to customize its up to 4 companion tabs, edit speedrun splits, scratchpad notes, checklists, or pinned quick apps, copy a finished layout from another game, or launch a live interactive preview.",
+                tip = "Changes save instantly to your library and travel inside koreds_backup.json."
             )
 
             // ── EMULATORS ──

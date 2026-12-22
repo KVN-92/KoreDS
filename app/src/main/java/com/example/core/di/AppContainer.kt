@@ -73,6 +73,9 @@ class AppContainer(context: Context) {
     val database: KoreDatabase by lazy { KoreDatabase.getInstance(appContext) }
     val dao: KoreDao by lazy { database.koreDao() }
     val preferences: KorePreferences by lazy { KorePreferences(appContext) }
+    val gameCompanionRepository: com.example.feature.gamecompanion.GameCompanionRepository by lazy {
+        com.example.feature.gamecompanion.GameCompanionRepository(dao)
+    }
 
     val scanner: LocalLibraryScanner by lazy { LocalLibraryScanner(appContext, dao) }
     val emulatorScanner: com.example.data.launcher.EmulatorInventoryScanner by lazy {

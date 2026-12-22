@@ -6,6 +6,7 @@ import com.example.data.local.CollectionGameCrossRef
 import com.example.data.local.ConsoleOverrideEntity
 import com.example.data.local.DisplayMode
 import com.example.data.local.FaceButtonLayout
+import com.example.data.local.GameCompanionProfileEntity
 import com.example.data.local.GameEntity
 import com.example.data.local.GridDensity
 import com.example.data.local.LandscapeTopBarMode
@@ -25,7 +26,7 @@ data class PortableNonSecretSettings(
     val gridDensity: String = GridDensity.COZY.name,
     val buttonLayout: String = FaceButtonLayout.NINTENDO.name,
     val focusHapticsEnabled: Boolean = true,
-    val persistentSecondaryOverlay: Boolean = false,
+    val persistentSecondaryOverlay: Boolean = true,
     val autoGamingDnd: Boolean = false,
     val showCompanionTicker: Boolean = true,
     val hideEmptyConsoles: Boolean = true,
@@ -40,6 +41,10 @@ data class PortableNonSecretSettings(
     val showCloudPage: Boolean = true,
     val showTrophiesPage: Boolean = true,
     val hiddenAndroidPackages: List<String> = emptyList(),
+    val walkthroughSearchEngine: String = "GOOGLE",
+    val companionRaAutoRefresh: Boolean = false,
+    val speedrunShowCentiseconds: Boolean = true,
+    val speedrunSplitHaptics: Boolean = true,
     val workspaceRootPath: String? = null,
     val useCustomRomsPath: Boolean? = null,
     val customRomsPath: String? = null,
@@ -78,14 +83,28 @@ data class PortableCollectionBackup(
 )
 
 @JsonClass(generateAdapter = true)
+data class PortableCompanionProfileBackup(
+    val gameKey: String = "",
+    val enabledWidgetsCsv: String = "",
+    val notesText: String = "",
+    val checklistJson: String = "[]",
+    val pinnedAchievementIdsCsv: String = "",
+    val pinnedAppPackagesCsv: String = "",
+    val speedrunSplitsJson: String = "[]",
+    val speedrunPbMs: Long? = null,
+    val speedrunAttempts: Int = 0
+)
+
+@JsonClass(generateAdapter = true)
 data class PortableFullBackup(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val exportedAtMs: Long = 0L,
     val settings: PortableNonSecretSettings = PortableNonSecretSettings(),
     val consoleOverrides: List<PortableConsoleEmulatorRule> = emptyList(),
     val collections: List<PortableCollectionBackup> = emptyList(),
     val games: List<PortableGameBackupRecord> = emptyList(),
-    val pinnedAndroidPackages: List<String> = emptyList()
+    val pinnedAndroidPackages: List<String> = emptyList(),
+    val companionProfiles: List<PortableCompanionProfileBackup> = emptyList()
 )
 
 /**
@@ -112,6 +131,7 @@ object FullBackupCodec {
         games: List<GameEntity>,
         collections: List<CollectionEntity>,
         collectionRefs: List<CollectionGameCrossRef>,
+        companionProfiles: List<GameCompanionProfileEntity> = emptyList(),
         exportedAtMs: Long = System.currentTimeMillis()
     ): String {
         val gameById = games.associateBy { it.id }
@@ -143,6 +163,10 @@ object FullBackupCodec {
                 .filter { it.isNotBlank() }
                 .distinct()
                 .sorted(),
+            walkthroughSearchEngine = settings.walkthroughSearchEngine,
+            companionRaAutoRefresh = settings.companionRaAutoRefresh,
+            speedrunShowCentiseconds = settings.speedrunShowCentiseconds,
+            speedrunSplitHaptics = settings.speedrunSplitHaptics,
             workspaceRootPath = settings.workspaceRootPath,
             useCustomRomsPath = settings.useCustomRomsPath,
             customRomsPath = settings.rootRomsPath,
@@ -221,15 +245,33 @@ object FullBackupCodec {
             .distinct()
             .sorted()
 
+        val portableCompanionProfiles = companionProfiles
+            .mapNotNull { prof ->
+                val game = gameById[prof.gameId] ?: return@mapNotNull null
+                PortableCompanionProfileBackup(
+                    gameKey = gamePortableKey(game.consoleSlug, game.fileName),
+                    enabledWidgetsCsv = prof.enabledWidgetsCsv,
+                    notesText = prof.notesText,
+                    checklistJson = prof.checklistJson,
+                    pinnedAchievementIdsCsv = prof.pinnedAchievementIdsCsv,
+                    pinnedAppPackagesCsv = prof.pinnedAppPackagesCsv,
+                    speedrunSplitsJson = prof.speedrunSplitsJson,
+                    speedrunPbMs = prof.speedrunPbMs,
+                    speedrunAttempts = prof.speedrunAttempts
+                )
+            }
+            .sortedBy { it.gameKey }
+
         return adapter.toJson(
             PortableFullBackup(
-                schemaVersion = 1,
+                schemaVersion = 2,
                 exportedAtMs = exportedAtMs,
                 settings = portableSettings,
                 consoleOverrides = portableConsoles,
                 collections = portableCollections,
                 games = portableGames,
-                pinnedAndroidPackages = pinnedPackages
+                pinnedAndroidPackages = pinnedPackages,
+                companionProfiles = portableCompanionProfiles
             )
         )
     }
@@ -245,7 +287,8 @@ object FullBackupCodec {
             pinnedAndroidPackages = decoded.pinnedAndroidPackages
                 .map { it.trim() }
                 .filter { it.isNotBlank() }
-                .distinct()
+                .distinct(),
+            companionProfiles = decoded.companionProfiles.filter { it.gameKey.isNotBlank() }
         )
     }
 
@@ -255,7 +298,8 @@ object FullBackupCodec {
         consoleOverrides: List<ConsoleOverrideEntity>,
         games: List<GameEntity>,
         collections: List<CollectionEntity>,
-        collectionRefs: List<CollectionGameCrossRef>
+        collectionRefs: List<CollectionGameCrossRef>,
+        companionProfiles: List<GameCompanionProfileEntity> = emptyList()
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             val root = File(workspaceRootPath.trim())
@@ -267,7 +311,8 @@ object FullBackupCodec {
                     consoleOverrides = consoleOverrides,
                     games = games,
                     collections = collections,
-                    collectionRefs = collectionRefs
+                    collectionRefs = collectionRefs,
+                    companionProfiles = companionProfiles
                 )
             )
             file

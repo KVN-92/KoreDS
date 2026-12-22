@@ -70,6 +70,11 @@ import com.example.feature.downloads.DownloadsScreen
 import com.example.feature.emulator.DynamicLegendHint
 import com.example.feature.emulator.EmulatorManagerScreen
 import com.example.feature.emulator.UnifiedEmulatorPickerDialog
+import com.example.feature.gamecompanion.GameCompanionDeck
+import com.example.feature.gamecompanion.GameCompanionSettingsCard
+import com.example.feature.gamecompanion.GameCompanionUiState
+import com.example.feature.gamecompanion.GameCompanionViewModel
+import com.example.feature.gamecompanion.SecondaryDisplayLauncher
 import com.example.feature.home.HomeScreen
 import com.example.feature.library.CollectionsManagerDialog
 import com.example.feature.library.LibraryShelf
@@ -118,7 +123,10 @@ fun PrimaryDisplayHost(
         allowPersistentOverlay: Boolean,
         forceReleaseSecondScreen: Boolean?
     ) -> Unit,
+    gameCompanionViewModel: GameCompanionViewModel? = null,
     onToggleSecondaryManualSleep: () -> Unit = {},
+    getSecondaryDisplayId: () -> Int? = { null },
+    onReturnToKoreDs: () -> Unit = {},
     virtualGamepadSink: VirtualGamepadSink = VirtualGamepadSink()
 ) {
     val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
@@ -182,8 +190,11 @@ fun PrimaryDisplayHost(
                         cloudViewModel = cloudViewModel,
                         raViewModel = raViewModel,
                         settingsViewModel = settingsViewModel,
+                        gameCompanionViewModel = gameCompanionViewModel,
                         onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
                         onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
+                        getSecondaryDisplayId = getSecondaryDisplayId,
+                        onReturnToKoreDs = onReturnToKoreDs,
                         allowRuntimePermissionLaunchers = true,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -267,8 +278,11 @@ fun PrimaryDisplayHost(
                                         cloudViewModel = cloudViewModel,
                                         raViewModel = raViewModel,
                                         settingsViewModel = settingsViewModel,
+                                        gameCompanionViewModel = gameCompanionViewModel,
                                         onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
                                         onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
+                                        getSecondaryDisplayId = getSecondaryDisplayId,
+                                        onReturnToKoreDs = onReturnToKoreDs,
                                         allowRuntimePermissionLaunchers = true,
                                         forceLocalGameOverlay = shellState.isSecondaryOverlayActive,
                                         simulatedHardwareSecondary = true,
@@ -311,8 +325,10 @@ fun PrimaryDisplayHost(
                                             cloudViewModel = cloudViewModel,
                                             raViewModel = raViewModel,
                                             settingsViewModel = settingsViewModel,
+                                            gameCompanionViewModel = gameCompanionViewModel,
                                             onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
                                             onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
+                                            getSecondaryDisplayId = getSecondaryDisplayId,
                                             applySafeDrawingInsets = false,
                                             simulatedHardwareSecondary = true,
                                             constrainModalsToTopScreen = true,
@@ -363,8 +379,10 @@ fun PrimaryDisplayHost(
                                             cloudViewModel = cloudViewModel,
                                             raViewModel = raViewModel,
                                             settingsViewModel = settingsViewModel,
+                                            gameCompanionViewModel = gameCompanionViewModel,
                                             onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
                                             onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
+                                            getSecondaryDisplayId = getSecondaryDisplayId,
                                             applySafeDrawingInsets = false,
                                             simulatedHardwareSecondary = true,
                                             constrainModalsToTopScreen = true,
@@ -417,8 +435,11 @@ fun PrimaryDisplayHost(
                             cloudViewModel = cloudViewModel,
                             raViewModel = raViewModel,
                             settingsViewModel = settingsViewModel,
+                            gameCompanionViewModel = gameCompanionViewModel,
                             onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
                             onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
+                            getSecondaryDisplayId = getSecondaryDisplayId,
+                            onReturnToKoreDs = onReturnToKoreDs,
                             allowRuntimePermissionLaunchers = true,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -436,8 +457,10 @@ fun PrimaryDisplayHost(
                             cloudViewModel = cloudViewModel,
                             raViewModel = raViewModel,
                             settingsViewModel = settingsViewModel,
+                            gameCompanionViewModel = gameCompanionViewModel,
                             onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
                             onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
+                            getSecondaryDisplayId = getSecondaryDisplayId,
                             applySafeDrawingInsets = false,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -450,8 +473,10 @@ fun PrimaryDisplayHost(
                             cloudViewModel = cloudViewModel,
                             raViewModel = raViewModel,
                             settingsViewModel = settingsViewModel,
+                            gameCompanionViewModel = gameCompanionViewModel,
                             onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
                             onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
+                            getSecondaryDisplayId = getSecondaryDisplayId,
                             applySafeDrawingInsets = false,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -469,8 +494,11 @@ fun PrimaryDisplayHost(
                             cloudViewModel = cloudViewModel,
                             raViewModel = raViewModel,
                             settingsViewModel = settingsViewModel,
+                            gameCompanionViewModel = gameCompanionViewModel,
                             onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
                             onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
+                            getSecondaryDisplayId = getSecondaryDisplayId,
+                            onReturnToKoreDs = onReturnToKoreDs,
                             allowRuntimePermissionLaunchers = true,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -487,8 +515,10 @@ fun PrimaryDisplayHost(
                     cloudViewModel = cloudViewModel,
                     raViewModel = raViewModel,
                     settingsViewModel = settingsViewModel,
+                    gameCompanionViewModel = gameCompanionViewModel,
                     onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
                     onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
+                    getSecondaryDisplayId = getSecondaryDisplayId,
                     applySafeDrawingInsets = true,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -512,7 +542,10 @@ fun SecondaryDisplayHost(
         allowPersistentOverlay: Boolean,
         forceReleaseSecondScreen: Boolean?
     ) -> Unit,
-    onToggleSecondaryManualSleep: () -> Unit = {}
+    gameCompanionViewModel: GameCompanionViewModel? = null,
+    onToggleSecondaryManualSleep: () -> Unit = {},
+    getSecondaryDisplayId: () -> Int? = { null },
+    onReturnToKoreDs: () -> Unit = {}
 ) {
     val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
     val hardwareSecondary by shellViewModel.hardwareSecondaryConnected.collectAsStateWithLifecycle()
@@ -526,8 +559,10 @@ fun SecondaryDisplayHost(
             cloudViewModel = cloudViewModel,
             raViewModel = raViewModel,
             settingsViewModel = settingsViewModel,
+            gameCompanionViewModel = gameCompanionViewModel,
             onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
             onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
+            getSecondaryDisplayId = getSecondaryDisplayId,
             applySafeDrawingInsets = false,
             modifier = Modifier
                 .fillMaxSize()
@@ -540,8 +575,11 @@ fun SecondaryDisplayHost(
             cloudViewModel = cloudViewModel,
             raViewModel = raViewModel,
             settingsViewModel = settingsViewModel,
+            gameCompanionViewModel = gameCompanionViewModel,
             onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
             onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
+            getSecondaryDisplayId = getSecondaryDisplayId,
+            onReturnToKoreDs = onReturnToKoreDs,
             allowRuntimePermissionLaunchers = true,
             modifier = Modifier.fillMaxSize()
         )
@@ -561,8 +599,10 @@ fun MainAppDeck(
         forceReleaseSecondScreen: Boolean?
     ) -> Unit,
     modifier: Modifier = Modifier,
+    gameCompanionViewModel: GameCompanionViewModel? = null,
     @Suppress("UNUSED_PARAMETER")
     onToggleSecondaryManualSleep: () -> Unit = {},
+    getSecondaryDisplayId: () -> Int? = { null },
     applySafeDrawingInsets: Boolean = true,
     simulatedHardwareSecondary: Boolean = false,
     @Suppress("UNUSED_PARAMETER")
@@ -586,6 +626,8 @@ fun MainAppDeck(
     val isSettingsTextEditing by shellViewModel.isSettingsTextEditing.collectAsStateWithLifecycle()
     val companionMedia by shellViewModel.companionMedia.collectAsStateWithLifecycle()
     val companionNotifications by shellViewModel.companionNotifications.collectAsStateWithLifecycle()
+    val gameCompanionState = gameCompanionViewModel?.uiState?.collectAsStateWithLifecycle()?.value
+        ?: GameCompanionUiState()
 
     val settings = settingsState.settings
     val availableRelease = (settingsState.updateCheckState as? UpdateCheckState.UpdateAvailable)?.release
@@ -598,12 +640,17 @@ fun MainAppDeck(
     val selectTabCoordinated: (KoreTab) -> Unit = { tab ->
         shellViewModel.selectTab(
             tab = tab,
-            onLeavingSettings = { settingsViewModel.setControllerTestCapturing(false) },
+            onLeavingSettings = {
+                settingsViewModel.setControllerTestCapturing(false)
+                gameCompanionViewModel?.closeLivePreview()
+            },
             onEnteringSettings = { settingsViewModel.refreshHardwareTelemetry() }
         )
     }
 
     val launchGameCoordinated: (GameEntity) -> Unit = { game ->
+        gameCompanionViewModel?.startLiveSession(game)
+        raViewModel.onLocalGameHighlighted(game, settings)
         libraryViewModel.launchGame(
             game = game,
             currentSettings = settings,
@@ -1276,6 +1323,32 @@ fun MainAppDeck(
                                     onFocusedSettingRowChanged = settingsViewModel::setFocusedSettingRowId,
                                     onToggleControllerTestCapturing = settingsViewModel::setControllerTestCapturing,
                                     onCornerOverlapChanged = shellViewModel::updateCornerCursorOverlap,
+                                    gameCompanionStudioContent = {
+                                        if (gameCompanionViewModel != null) {
+                                            GameCompanionSettingsCard(
+                                                settings = settings,
+                                                permissionState = settingsState.permissionState,
+                                                permissionsManager = shellViewModel.permissionsManager,
+                                                allGames = libraryState.allGames,
+                                                companionState = gameCompanionState,
+                                                inlineFeedback = settingsState.inlineFeedback["game_companion"],
+                                                onSetPersistentOverlay = settingsViewModel::setPersistentSecondaryOverlay,
+                                                onSetRaAutoRefresh = settingsViewModel::setCompanionRaAutoRefresh,
+                                                onSetWalkthroughEngine = settingsViewModel::setWalkthroughSearchEngine,
+                                                onSetSpeedrunCentiseconds = settingsViewModel::setSpeedrunShowCentiseconds,
+                                                onSetSpeedrunHaptics = settingsViewModel::setSpeedrunSplitHaptics,
+                                                onSelectStudioGame = gameCompanionViewModel::selectStudioGame,
+                                                onToggleWidget = gameCompanionViewModel::toggleWidget,
+                                                onMoveWidget = gameCompanionViewModel::moveWidget,
+                                                onCopyLayout = gameCompanionViewModel::copyLayoutFromGame,
+                                                onResetGameToHomeOnly = gameCompanionViewModel::resetGameToHomeOnly,
+                                                onOpenLivePreview = { previewGame ->
+                                                    raViewModel.onLocalGameHighlighted(previewGame, settings)
+                                                    gameCompanionViewModel.openLivePreview(previewGame)
+                                                }
+                                            )
+                                        }
+                                    },
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
@@ -1468,7 +1541,8 @@ fun MainAppDeck(
                 }
 
                 FloatingCornerPromptsOverlay(
-                    visible = shellState.areCornerPromptsVisible,
+                    visible = shellState.activeInputMode == ShellInputMode.CONTROLLER &&
+                        shellState.areCornerPromptsVisible,
                     overlapBottomLeft = shellState.cornerCursorOverlap.bottomLeft,
                     overlapBottomRight = shellState.cornerCursorOverlap.bottomRight,
                     extraHints = dynamicLegendHints,
@@ -1734,6 +1808,94 @@ fun MainAppDeck(
                     state = topScreenModalHost,
                     modifier = Modifier.fillMaxSize()
                 )
+
+                // Single-Screen Live Interactive Preview Overlay (on dual-screen, Live Preview renders on Screen 2)
+                val previewGame = gameCompanionState.previewGame
+                if (!isDualScreenActive &&
+                    gameCompanionViewModel != null &&
+                    gameCompanionState.isLivePreviewOpen &&
+                    previewGame != null
+                ) {
+                    val previewProfile = gameCompanionState.profileFor(previewGame.id)
+                    LaunchedEffect(
+                        previewGame.id,
+                        raState.highlightedLocalGameDetail,
+                        raState.isLoadingLocalGameDetail
+                    ) {
+                        gameCompanionViewModel.updateActiveRaAchievements(
+                            items = raState.highlightedLocalGameDetail?.achievements.orEmpty(),
+                            isRefreshing = raState.isLoadingLocalGameDetail
+                        )
+                    }
+                    BackHandler(enabled = true) {
+                        gameCompanionViewModel.closeLivePreview()
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.96f))
+                            .testTag("single_screen_companion_preview_overlay")
+                    ) {
+                        GameCompanionDeck(
+                            game = previewGame,
+                            profile = previewProfile,
+                            sessionElapsedMs = gameCompanionState.sessionElapsedMs,
+                            speedrunState = gameCompanionState.speedrunState,
+                            showCentiseconds = settings.speedrunShowCentiseconds,
+                            splitHapticsEnabled = settings.speedrunSplitHaptics,
+                            focusHapticsEnabled = settings.focusHapticsEnabled,
+                            isRaConfigured = settings.showTrophiesPage && settings.isRaConfigured,
+                            raAchievements = gameCompanionState.activeRaAchievements,
+                            isRaRefreshing = gameCompanionState.isRaRefreshing,
+                            raAutoRefresh60sEnabled = gameCompanionState.raAutoRefreshEnabled,
+                            activeWalkthroughEngine = gameCompanionState.activeWalkthroughEngine,
+                            installedApps = libraryState.installedApps,
+                            effectiveRomsPath = settings.effectiveRomsPath,
+                            isManualOledDimmed = gameCompanionState.isManualOledDimmed,
+                            isPreviewMode = true,
+                            onToggleWidget = { w -> gameCompanionViewModel.toggleWidget(previewGame.id, w) },
+                            onMoveWidget = { from, to -> gameCompanionViewModel.moveWidget(previewGame.id, from, to) },
+                            onResetHomeOnly = { gameCompanionViewModel.resetGameToHomeOnly(previewGame.id) },
+                            onTogglePinAchievement = { id -> gameCompanionViewModel.togglePinnedAchievement(previewGame.id, id) },
+                            onRefreshRaNow = {
+                                gameCompanionViewModel.setRaRefreshing(true)
+                                raViewModel.onLocalGameHighlighted(previewGame, settings)
+                            },
+                            onSetRaAutoRefresh60s = gameCompanionViewModel::setRaAutoRefreshEnabled,
+                            onStartSpeedrun = { gameCompanionViewModel.startSpeedrun(previewGame.id) },
+                            onPauseSpeedrun = gameCompanionViewModel::pauseSpeedrun,
+                            onSplitSpeedrun = { gameCompanionViewModel.recordSpeedrunSplit(previewGame.id) },
+                            onUndoSpeedrunSplit = gameCompanionViewModel::undoLastSpeedrunSplit,
+                            onRequestResetSpeedrun = { gameCompanionViewModel.requestResetSpeedrun(previewGame.id) },
+                            onConfirmResetSpeedrun = { gameCompanionViewModel.confirmResetSpeedrun(previewGame.id) },
+                            onDismissResetSpeedrun = gameCompanionViewModel::dismissResetSpeedrunDialog,
+                            onConfirmSavePb = { gameCompanionViewModel.confirmSaveNewPb(previewGame.id) },
+                            onDeclineSavePb = { gameCompanionViewModel.declineSaveNewPb(previewGame.id) },
+                            onAddSpeedrunSplit = { name -> gameCompanionViewModel.addSpeedrunSplit(previewGame.id, name) },
+                            onRenameSpeedrunSplit = { id, name -> gameCompanionViewModel.renameSpeedrunSplit(previewGame.id, id, name) },
+                            onDeleteSpeedrunSplit = { id -> gameCompanionViewModel.deleteSpeedrunSplit(previewGame.id, id) },
+                            onMoveSpeedrunSplit = { from, to -> gameCompanionViewModel.moveSpeedrunSplit(previewGame.id, from, to) },
+                            onNotesChanged = { text -> gameCompanionViewModel.updateNotesText(previewGame.id, text) },
+                            onAppendNoteSnippet = { snippet -> gameCompanionViewModel.appendNoteSnippet(previewGame.id, snippet) },
+                            onAddChecklistItem = { text -> gameCompanionViewModel.addChecklistItem(previewGame.id, text) },
+                            onToggleChecklistItem = { id -> gameCompanionViewModel.toggleChecklistItem(previewGame.id, id) },
+                            onDeleteChecklistItem = { id -> gameCompanionViewModel.deleteChecklistItem(previewGame.id, id) },
+                            onAddPinnedApp = { pkg -> gameCompanionViewModel.addPinnedApp(previewGame.id, pkg) },
+                            onRemovePinnedApp = { pkg -> gameCompanionViewModel.removePinnedApp(previewGame.id, pkg) },
+                            onLaunchAppOnSecondScreen = { pkg ->
+                                SecondaryDisplayLauncher.launchAppOnDisplay(context, pkg, getSecondaryDisplayId())
+                            },
+                            onSelectWalkthroughEngine = { engine -> gameCompanionViewModel.setWalkthroughEngine(engine) },
+                            onLaunchUrlOnSecondScreen = { url ->
+                                SecondaryDisplayLauncher.launchUrlOnDisplay(context, url, getSecondaryDisplayId())
+                            },
+                            onSetManualOledDimmed = gameCompanionViewModel::setManualOledDimmed,
+                            onReturnToKoreDs = { gameCompanionViewModel.closeLivePreview() },
+                            onClosePreview = { gameCompanionViewModel.closeLivePreview() },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
             }
         }
     }

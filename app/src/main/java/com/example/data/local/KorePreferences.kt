@@ -67,7 +67,7 @@ data class UserSettings(
     val displayMode: DisplayMode = DisplayMode.AUTO,
     val swapPrimaryAndSecondaryScreens: Boolean = false,
     val appRefreshRate: AppRefreshRate = AppRefreshRate.HZ_60,
-    val persistentSecondaryOverlay: Boolean = false,
+    val persistentSecondaryOverlay: Boolean = true,
     val autoGamingDnd: Boolean = false,
     val showCompanionTicker: Boolean = true,
     val workspaceRootPath: String = "/storage/emulated/0/KoreDS",
@@ -89,7 +89,11 @@ data class UserSettings(
     val showTrophiesPage: Boolean = true,
     val hiddenAndroidPackages: Set<String> = emptySet(),
     val lastRomFingerprint: String = "",
-    val lastUpdatesFingerprint: String = ""
+    val lastUpdatesFingerprint: String = "",
+    val walkthroughSearchEngine: String = "GOOGLE",
+    val companionRaAutoRefresh: Boolean = false,
+    val speedrunShowCentiseconds: Boolean = true,
+    val speedrunSplitHaptics: Boolean = true
 ) {
     val effectiveRomsPath: String
         get() = if (useCustomRomsPath && rootRomsPath.isNotBlank()) {
@@ -189,6 +193,10 @@ class KorePreferences(private val context: Context) {
         val HIDDEN_ANDROID_PACKAGES = stringSetPreferencesKey("hidden_android_packages")
         val LAST_ROM_FINGERPRINT = stringPreferencesKey("last_rom_fingerprint")
         val LAST_UPDATES_FINGERPRINT = stringPreferencesKey("last_updates_fingerprint")
+        val WALKTHROUGH_SEARCH_ENGINE = stringPreferencesKey("walkthrough_search_engine")
+        val COMPANION_RA_AUTO_REFRESH = booleanPreferencesKey("companion_ra_auto_refresh")
+        val SPEEDRUN_SHOW_CENTISECONDS = booleanPreferencesKey("speedrun_show_centiseconds")
+        val SPEEDRUN_SPLIT_HAPTICS = booleanPreferencesKey("speedrun_split_haptics")
     }
 
     private fun defaultWorkspaceRootPath(): String {
@@ -258,7 +266,7 @@ class KorePreferences(private val context: Context) {
             swapPrimaryAndSecondaryScreens = prefs[Keys.SWAP_PRIMARY_SECONDARY] ?: false,
             appRefreshRate = runCatching { AppRefreshRate.valueOf(refreshRateRaw) }
                 .getOrDefault(AppRefreshRate.HZ_60),
-            persistentSecondaryOverlay = prefs[Keys.PERSISTENT_SECONDARY_OVERLAY] ?: false,
+            persistentSecondaryOverlay = prefs[Keys.PERSISTENT_SECONDARY_OVERLAY] ?: true,
             autoGamingDnd = prefs[Keys.AUTO_GAMING_DND] ?: false,
             showCompanionTicker = prefs[Keys.SHOW_COMPANION_TICKER] ?: true,
             workspaceRootPath = workspaceRoot,
@@ -284,7 +292,11 @@ class KorePreferences(private val context: Context) {
             showTrophiesPage = prefs[Keys.SHOW_TROPHIES_PAGE] ?: true,
             hiddenAndroidPackages = prefs[Keys.HIDDEN_ANDROID_PACKAGES] ?: emptySet(),
             lastRomFingerprint = prefs[Keys.LAST_ROM_FINGERPRINT] ?: "",
-            lastUpdatesFingerprint = prefs[Keys.LAST_UPDATES_FINGERPRINT] ?: ""
+            lastUpdatesFingerprint = prefs[Keys.LAST_UPDATES_FINGERPRINT] ?: "",
+            walkthroughSearchEngine = prefs[Keys.WALKTHROUGH_SEARCH_ENGINE]?.takeIf { it.isNotBlank() } ?: "GOOGLE",
+            companionRaAutoRefresh = prefs[Keys.COMPANION_RA_AUTO_REFRESH] ?: false,
+            speedrunShowCentiseconds = prefs[Keys.SPEEDRUN_SHOW_CENTISECONDS] ?: true,
+            speedrunSplitHaptics = prefs[Keys.SPEEDRUN_SPLIT_HAPTICS] ?: true
         )
     }
 
@@ -424,6 +436,23 @@ class KorePreferences(private val context: Context) {
         context.koreDataStore.edit { it[Keys.LAST_UPDATES_FINGERPRINT] = fingerprint }
     }
 
+    suspend fun setWalkthroughSearchEngine(engineId: String) {
+        val clean = engineId.trim().uppercase().ifBlank { "GOOGLE" }
+        context.koreDataStore.edit { it[Keys.WALKTHROUGH_SEARCH_ENGINE] = clean }
+    }
+
+    suspend fun setCompanionRaAutoRefresh(enabled: Boolean) {
+        context.koreDataStore.edit { it[Keys.COMPANION_RA_AUTO_REFRESH] = enabled }
+    }
+
+    suspend fun setSpeedrunShowCentiseconds(enabled: Boolean) {
+        context.koreDataStore.edit { it[Keys.SPEEDRUN_SHOW_CENTISECONDS] = enabled }
+    }
+
+    suspend fun setSpeedrunSplitHaptics(enabled: Boolean) {
+        context.koreDataStore.edit { it[Keys.SPEEDRUN_SPLIT_HAPTICS] = enabled }
+    }
+
     suspend fun applyRestoredNonSecretSettings(
         displayMode: DisplayMode,
         swapScreens: Boolean,
@@ -446,6 +475,10 @@ class KorePreferences(private val context: Context) {
         showCloudPage: Boolean = true,
         showTrophiesPage: Boolean = true,
         hiddenAndroidPackages: Set<String> = emptySet(),
+        walkthroughSearchEngine: String = "GOOGLE",
+        companionRaAutoRefresh: Boolean = false,
+        speedrunShowCentiseconds: Boolean = true,
+        speedrunSplitHaptics: Boolean = true,
         workspaceRootPath: String?,
         useCustomRomsPath: Boolean?,
         customRomsPath: String?,
@@ -477,6 +510,10 @@ class KorePreferences(private val context: Context) {
             prefs[Keys.SHOW_CLOUD_PAGE] = showCloudPage
             prefs[Keys.SHOW_TROPHIES_PAGE] = showTrophiesPage
             prefs[Keys.HIDDEN_ANDROID_PACKAGES] = hiddenAndroidPackages.map { it.trim() }.filter { it.isNotBlank() }.toSet()
+            prefs[Keys.WALKTHROUGH_SEARCH_ENGINE] = walkthroughSearchEngine.trim().uppercase().ifBlank { "GOOGLE" }
+            prefs[Keys.COMPANION_RA_AUTO_REFRESH] = companionRaAutoRefresh
+            prefs[Keys.SPEEDRUN_SHOW_CENTISECONDS] = speedrunShowCentiseconds
+            prefs[Keys.SPEEDRUN_SPLIT_HAPTICS] = speedrunSplitHaptics
             if (!workspaceRootPath.isNullOrBlank()) prefs[Keys.WORKSPACE_ROOT_PATH] = workspaceRootPath.trim()
             if (useCustomRomsPath != null) prefs[Keys.USE_CUSTOM_ROMS_PATH] = useCustomRomsPath
             if (!customRomsPath.isNullOrBlank()) prefs[Keys.ROOT_ROMS_PATH] = customRomsPath.trim()

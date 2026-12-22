@@ -13,9 +13,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ConsoleOverrideEntity::class,
         CollectionEntity::class,
         CollectionGameCrossRef::class,
-        RaConsoleGameEntity::class
+        RaConsoleGameEntity::class,
+        GameCompanionProfileEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class KoreDatabase : RoomDatabase() {
@@ -82,6 +83,27 @@ abstract class KoreDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS game_companion_profiles (
+                        gameId TEXT NOT NULL PRIMARY KEY,
+                        enabledWidgetsCsv TEXT NOT NULL,
+                        notesText TEXT NOT NULL,
+                        checklistJson TEXT NOT NULL,
+                        pinnedAchievementIdsCsv TEXT NOT NULL,
+                        pinnedAppPackagesCsv TEXT NOT NULL,
+                        speedrunSplitsJson TEXT NOT NULL,
+                        speedrunPbMs INTEGER,
+                        speedrunAttempts INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): KoreDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -89,7 +111,7 @@ abstract class KoreDatabase : RoomDatabase() {
                     KoreDatabase::class.java,
                     "koreds_library.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration(true)
                     .build()
                     .also { INSTANCE = it }

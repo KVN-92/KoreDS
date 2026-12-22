@@ -58,6 +58,10 @@ import com.example.core.plugins.KoreTab
 import com.example.data.remote.DownloadStatus
 import com.example.feature.cloud.CloudLibraryViewModel
 import com.example.feature.emulator.EmulatorManagerCompanionView
+import com.example.feature.gamecompanion.GameCompanionDeck
+import com.example.feature.gamecompanion.GameCompanionUiState
+import com.example.feature.gamecompanion.GameCompanionViewModel
+import com.example.feature.gamecompanion.SecondaryDisplayLauncher
 import com.example.feature.library.LocalConsoleCompanionView
 import com.example.feature.library.LocalGameCompanionView
 import com.example.feature.library.LocalLibraryViewModel
@@ -100,22 +104,183 @@ fun CompanionDeckHost(
         forceReleaseSecondScreen: Boolean?
     ) -> Unit,
     modifier: Modifier = Modifier,
+    gameCompanionViewModel: GameCompanionViewModel? = null,
     onToggleSecondaryManualSleep: () -> Unit = {},
+    onSetOverlayImeFocusable: (Boolean) -> Unit = {},
+    onSetOverlayMinimizedToPill: (Boolean) -> Unit = {},
+    getSecondaryDisplayId: () -> Int? = { null },
+    onReturnToKoreDs: () -> Unit = {},
     allowRuntimePermissionLaunchers: Boolean,
     forceLocalGameOverlay: Boolean = false,
     simulatedHardwareSecondary: Boolean = false
 ) {
+    val context = LocalContext.current
     val shellState by shellViewModel.uiState.collectAsStateWithLifecycle()
     val libraryState by libraryViewModel.uiState.collectAsStateWithLifecycle()
     val cloudState by cloudViewModel.uiState.collectAsStateWithLifecycle()
     val raState by raViewModel.uiState.collectAsStateWithLifecycle()
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     val companionActivityTick by shellViewModel.companionActivityTick.collectAsStateWithLifecycle()
+    val gameCompanionState = gameCompanionViewModel?.uiState?.collectAsStateWithLifecycle()?.value
+        ?: GameCompanionUiState()
 
     val effectiveHardwareSecondary = shellState.hardwareSecondaryConnected || simulatedHardwareSecondary
     val settings = settingsState.settings
     var localTouchTick by remember { mutableLongStateOf(0L) }
     var isOledDimmed by remember { mutableStateOf(false) }
+
+    val activeCompanionGame = when {
+        forceLocalGameOverlay && gameCompanionState.isLiveSessionActive && gameCompanionState.activeSessionGame != null ->
+            gameCompanionState.activeSessionGame
+        gameCompanionState.isLivePreviewOpen && gameCompanionState.previewGame != null ->
+            gameCompanionState.previewGame
+        else -> null
+    }
+    val isGameCompanionActive = gameCompanionViewModel != null && activeCompanionGame != null
+    val isPreviewMode = isGameCompanionActive && !forceLocalGameOverlay && gameCompanionState.isLivePreviewOpen
+
+    // Keep Game Companion's RetroAchievements list synced whenever RA loads detail for the active game
+    LaunchedEffect(
+        activeCompanionGame?.id,
+        raState.highlightedLocalGameDetail,
+        raState.isLoadingLocalGameDetail
+    ) {
+        if (gameCompanionViewModel != null && activeCompanionGame != null) {
+            gameCompanionViewModel.updateActiveRaAchievements(
+                items = raState.highlightedLocalGameDetail?.achievements.orEmpty(),
+                isRefreshing = raState.isLoadingLocalGameDetail
+            )
+        }
+    }
+
+    // 100% Pure Full-Screen In-Game Companion bypasses launcher header strip & outer padding completely
+    if (isGameCompanionActive && activeCompanionGame != null && gameCompanionViewModel != null) {
+        if (forceLocalGameOverlay && gameCompanionState.isOverlayMinimizedToPill) {
+            // Tiny floating edge pill on Screen 2 to restore the full Game Companion anytime
+            androidx.compose.material3.Surface(
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                    topStart = 999.dp,
+                    bottomStart = 999.dp
+                ),
+                color = com.example.ui.theme.ObsidianDeck.copy(alpha = 0.92f),
+                border = androidx.compose.foundation.BorderStroke(1.5.dp, KoreCyan),
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .clickable {
+                        onSetOverlayMinimizedToPill(false)
+                        gameCompanionViewModel.setOverlayMinimizedToPill(false)
+                    }
+                    .testTag("companion_floating_edge_return_pill")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = androidx.compose.material.icons.Icons.Filled.Visibility,
+                        contentDescription = "Return to Game Companion",
+                        tint = KoreCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Kore",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = androidx.compose.ui.graphics.Color.White
+                    )
+                }
+            }
+            return
+        }
+
+        val profile = gameCompanionState.profileFor(activeCompanionGame.id)
+        GameCompanionDeck(
+            game = activeCompanionGame,
+            profile = profile,
+            sessionElapsedMs = gameCompanionState.sessionElapsedMs,
+            speedrunState = gameCompanionState.speedrunState,
+            showCentiseconds = settings.speedrunShowCentiseconds,
+            splitHapticsEnabled = settings.speedrunSplitHaptics,
+            focusHapticsEnabled = settings.focusHapticsEnabled,
+            isRaConfigured = settings.showTrophiesPage && settings.isRaConfigured,
+            raAchievements = gameCompanionState.activeRaAchievements,
+            isRaRefreshing = gameCompanionState.isRaRefreshing,
+            raAutoRefresh60sEnabled = gameCompanionState.raAutoRefreshEnabled,
+            activeWalkthroughEngine = gameCompanionState.activeWalkthroughEngine,
+            installedApps = libraryState.installedApps,
+            effectiveRomsPath = settings.effectiveRomsPath,
+            isManualOledDimmed = gameCompanionState.isManualOledDimmed,
+            isPreviewMode = isPreviewMode,
+            onToggleWidget = { widget -> gameCompanionViewModel.toggleWidget(activeCompanionGame.id, widget) },
+            onMoveWidget = { from, to -> gameCompanionViewModel.moveWidget(activeCompanionGame.id, from, to) },
+            onResetHomeOnly = { gameCompanionViewModel.resetGameToHomeOnly(activeCompanionGame.id) },
+            onTogglePinAchievement = { id -> gameCompanionViewModel.togglePinnedAchievement(activeCompanionGame.id, id) },
+            onRefreshRaNow = {
+                gameCompanionViewModel.setRaRefreshing(true)
+                raViewModel.onLocalGameHighlighted(activeCompanionGame, settings)
+            },
+            onSetRaAutoRefresh60s = gameCompanionViewModel::setRaAutoRefreshEnabled,
+            onStartSpeedrun = { gameCompanionViewModel.startSpeedrun(activeCompanionGame.id) },
+            onPauseSpeedrun = gameCompanionViewModel::pauseSpeedrun,
+            onSplitSpeedrun = { gameCompanionViewModel.recordSpeedrunSplit(activeCompanionGame.id) },
+            onUndoSpeedrunSplit = gameCompanionViewModel::undoLastSpeedrunSplit,
+            onRequestResetSpeedrun = { gameCompanionViewModel.requestResetSpeedrun(activeCompanionGame.id) },
+            onConfirmResetSpeedrun = { gameCompanionViewModel.confirmResetSpeedrun(activeCompanionGame.id) },
+            onDismissResetSpeedrun = gameCompanionViewModel::dismissResetSpeedrunDialog,
+            onConfirmSavePb = { gameCompanionViewModel.confirmSaveNewPb(activeCompanionGame.id) },
+            onDeclineSavePb = { gameCompanionViewModel.declineSaveNewPb(activeCompanionGame.id) },
+            onAddSpeedrunSplit = { name -> gameCompanionViewModel.addSpeedrunSplit(activeCompanionGame.id, name) },
+            onRenameSpeedrunSplit = { id, name -> gameCompanionViewModel.renameSpeedrunSplit(activeCompanionGame.id, id, name) },
+            onDeleteSpeedrunSplit = { id -> gameCompanionViewModel.deleteSpeedrunSplit(activeCompanionGame.id, id) },
+            onMoveSpeedrunSplit = { from, to -> gameCompanionViewModel.moveSpeedrunSplit(activeCompanionGame.id, from, to) },
+            onNotesChanged = { text -> gameCompanionViewModel.updateNotesText(activeCompanionGame.id, text) },
+            onAppendNoteSnippet = { snippet -> gameCompanionViewModel.appendNoteSnippet(activeCompanionGame.id, snippet) },
+            onAddChecklistItem = { text -> gameCompanionViewModel.addChecklistItem(activeCompanionGame.id, text) },
+            onToggleChecklistItem = { id -> gameCompanionViewModel.toggleChecklistItem(activeCompanionGame.id, id) },
+            onDeleteChecklistItem = { id -> gameCompanionViewModel.deleteChecklistItem(activeCompanionGame.id, id) },
+            onAddPinnedApp = { pkg -> gameCompanionViewModel.addPinnedApp(activeCompanionGame.id, pkg) },
+            onRemovePinnedApp = { pkg -> gameCompanionViewModel.removePinnedApp(activeCompanionGame.id, pkg) },
+            onLaunchAppOnSecondScreen = { pkg ->
+                val targetDisplay = getSecondaryDisplayId()
+                if (forceLocalGameOverlay) {
+                    onSetOverlayImeFocusable(false)
+                    onSetOverlayMinimizedToPill(true)
+                    gameCompanionViewModel.setOverlayMinimizedToPill(true)
+                }
+                SecondaryDisplayLauncher.launchAppOnDisplay(context, pkg, targetDisplay)
+            },
+            onSelectWalkthroughEngine = { engine -> gameCompanionViewModel.setWalkthroughEngine(engine) },
+            onLaunchUrlOnSecondScreen = { url ->
+                val targetDisplay = getSecondaryDisplayId()
+                if (forceLocalGameOverlay) {
+                    onSetOverlayImeFocusable(false)
+                    onSetOverlayMinimizedToPill(true)
+                    gameCompanionViewModel.setOverlayMinimizedToPill(true)
+                }
+                SecondaryDisplayLauncher.launchUrlOnDisplay(context, url, targetDisplay)
+            },
+            onSetManualOledDimmed = gameCompanionViewModel::setManualOledDimmed,
+            onReturnToKoreDs = {
+                onSetOverlayImeFocusable(false)
+                onSetOverlayMinimizedToPill(false)
+                gameCompanionViewModel.endLiveSession()
+                onReturnToKoreDs()
+            },
+            onClosePreview = {
+                onSetOverlayImeFocusable(false)
+                gameCompanionViewModel.closeLivePreview()
+            },
+            onRequestImeFocus = { focusable ->
+                if (forceLocalGameOverlay) {
+                    onSetOverlayImeFocusable(focusable)
+                } else {
+                    shellViewModel.setCompanionSearchEditing(focusable)
+                }
+            },
+            modifier = modifier.fillMaxSize()
+        )
+        return
+    }
 
     LaunchedEffect(
         settings.companionOledDimSeconds,
@@ -148,7 +313,8 @@ fun CompanionDeckHost(
         hasHighlightedLocalGame = libraryState.highlightedGame != null,
         hasHighlightedAndroidApp = !activeAndroidPkg.isNullOrBlank(),
         forceLocalGameOverlay = forceLocalGameOverlay,
-        isEmulatorManagerOpen = shellState.showEmulatorManager
+        isEmulatorManagerOpen = shellState.showEmulatorManager,
+        isGameCompanionActive = false
     )
 
     TouchOnlyCompanionSurface(
@@ -335,6 +501,8 @@ fun CompanionDeckHost(
                                     inventory = libraryState.emulatorInventory
                                 )
                             }
+
+                            CompanionDeckMode.GAME_COMPANION -> Unit
                         }
                     }
                 }
@@ -398,9 +566,11 @@ private fun CompanionDeckHeaderStrip(
             CompanionDeckMode.DOWNLOADS -> stringResource(R.string.companion_tab_downloads)
             CompanionDeckMode.SETTINGS -> stringResource(R.string.companion_tab_settings)
             CompanionDeckMode.EMULATOR_MANAGER -> stringResource(R.string.companion_tab_emulator_manager)
+            CompanionDeckMode.GAME_COMPANION -> "Game Companion"
         }
         val headerAccent = when (activeMode) {
-            CompanionDeckMode.HOME -> KoreCyan
+            CompanionDeckMode.HOME,
+            CompanionDeckMode.GAME_COMPANION -> KoreCyan
             CompanionDeckMode.LOCAL_CONSOLE,
             CompanionDeckMode.LOCAL_GAME,
             CompanionDeckMode.EMULATOR_MANAGER -> LuminousIndigo

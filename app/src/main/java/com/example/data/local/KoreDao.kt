@@ -279,4 +279,24 @@ interface KoreDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertRaConsoleGames(items: List<RaConsoleGameEntity>)
+
+    // --- Game Companion Profiles ---
+
+    @Query("SELECT * FROM game_companion_profiles WHERE gameId = :gameId LIMIT 1")
+    fun observeCompanionProfile(gameId: String): Flow<GameCompanionProfileEntity?>
+
+    @Query("SELECT * FROM game_companion_profiles")
+    fun observeAllCompanionProfiles(): Flow<List<GameCompanionProfileEntity>>
+
+    @Query("SELECT * FROM game_companion_profiles")
+    suspend fun getAllCompanionProfilesOnce(): List<GameCompanionProfileEntity>
+
+    @Query("SELECT * FROM game_companion_profiles WHERE gameId = :gameId LIMIT 1")
+    suspend fun getCompanionProfileOnce(gameId: String): GameCompanionProfileEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCompanionProfile(profile: GameCompanionProfileEntity)
+
+    @Query("DELETE FROM game_companion_profiles WHERE gameId = :gameId")
+    suspend fun deleteCompanionProfile(gameId: String)
 }

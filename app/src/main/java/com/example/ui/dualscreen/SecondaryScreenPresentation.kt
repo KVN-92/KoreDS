@@ -177,8 +177,10 @@ class DualScreenController(
     private var activePresentation: SecondaryScreenPresentation? = null
     private var activeOverlayView: ComposeView? = null
     private var activeOverlayWindowManager: WindowManager? = null
+    private var activeOverlayParams: WindowManager.LayoutParams? = null
     private var activeOverlayLifecycleOwner: OverlayLifecycleOwner? = null
     private var activeOverlayDisplayId: Int? = null
+    private var isOverlayMinimizedToPill: Boolean = false
     private var listenerRegistered = false
     private var keepOverlayDuringBackground = false
     private var dualScreenPresentationAllowed = true
@@ -262,6 +264,58 @@ class DualScreenController(
     fun setImmersiveMode(enabled: Boolean) {
         immersiveMode = enabled
         activePresentation?.updateImmersiveMode(enabled)
+    }
+
+    fun getSecondaryDisplayId(): Int? =
+        activeOverlayDisplayId ?: activePresentation?.display?.displayId ?: findSecondaryDisplay()?.displayId
+
+    /**
+     * Temporarily unlocks IME/text focus on the persistent Screen 2 overlay when the player taps
+     * a text input (Notes, Walkthrough search, Split rename), then restores FLAG_NOT_FOCUSABLE
+     * so gamepad inputs remain locked to Screen 1's emulator.
+     */
+    fun setOverlayImeFocusable(focusable: Boolean) {
+        val view = activeOverlayView ?: return
+        val wm = activeOverlayWindowManager ?: return
+        val params = activeOverlayParams ?: return
+        if (isOverlayMinimizedToPill) return
+        val nextFlags = if (focusable) {
+            params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        } else {
+            params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        if (nextFlags != params.flags) {
+            params.flags = nextFlags
+            runCatching { wm.updateViewLayout(view, params) }
+        }
+    }
+
+    /**
+     * Minimizes the persistent Screen 2 overlay into a tiny edge return pill when launching a
+     * pinned app or browser onto Screen 2, or restores full-screen Game Companion coverage on tap.
+     */
+    fun setOverlayMinimizedToEdgePill(minimized: Boolean) {
+        isOverlayMinimizedToPill = minimized
+        val view = activeOverlayView ?: return
+        val wm = activeOverlayWindowManager ?: return
+        val params = activeOverlayParams ?: return
+        if (minimized) {
+            params.width = WindowManager.LayoutParams.WRAP_CONTENT
+            params.height = WindowManager.LayoutParams.WRAP_CONTENT
+            params.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            params.format = PixelFormat.TRANSLUCENT
+            params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        } else {
+            params.width = WindowManager.LayoutParams.MATCH_PARENT
+            params.height = WindowManager.LayoutParams.MATCH_PARENT
+            params.gravity = Gravity.TOP or Gravity.START
+            params.format = PixelFormat.OPAQUE
+            params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        }
+        runCatching { wm.updateViewLayout(view, params) }
     }
 
     fun dispatchSyntheticKeyToPresentationIfFocused(event: KeyEvent): Boolean {
@@ -364,8 +418,10 @@ class DualScreenController(
         activeOverlayLifecycleOwner?.stop()
         activeOverlayView = null
         activeOverlayWindowManager = null
+        activeOverlayParams = null
         activeOverlayLifecycleOwner = null
         activeOverlayDisplayId = null
+        isOverlayMinimizedToPill = false
         onOverlayActiveChanged(false)
     }
 
@@ -483,9 +539,11 @@ class DualScreenController(
 
             windowManager.addView(composeView, params)
             activeOverlayWindowManager = windowManager
+            activeOverlayParams = params
             activeOverlayLifecycleOwner = owner
             activeOverlayView = composeView
             activeOverlayDisplayId = targetDisplay.displayId
+            isOverlayMinimizedToPill = false
             onOverlayActiveChanged(true)
         }.onFailure {
             releaseOverlay()

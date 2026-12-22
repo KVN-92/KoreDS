@@ -263,7 +263,8 @@ enum class CompanionDeckMode {
     RETRO_ACHIEVEMENTS,
     DOWNLOADS,
     SETTINGS,
-    EMULATOR_MANAGER
+    EMULATOR_MANAGER,
+    GAME_COMPANION
 }
 
 /**
@@ -276,8 +277,12 @@ object CompanionDeckResolver {
         hasHighlightedLocalGame: Boolean,
         forceLocalGameOverlay: Boolean,
         isEmulatorManagerOpen: Boolean = false,
-        hasHighlightedAndroidApp: Boolean = false
+        hasHighlightedAndroidApp: Boolean = false,
+        isGameCompanionActive: Boolean = false
     ): CompanionDeckMode {
+        if (isGameCompanionActive) {
+            return CompanionDeckMode.GAME_COMPANION
+        }
         if (forceLocalGameOverlay) {
             return when {
                 hasHighlightedAndroidApp -> CompanionDeckMode.ANDROID_APP_INSPECTOR

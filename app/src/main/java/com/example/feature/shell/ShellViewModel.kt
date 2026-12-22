@@ -38,12 +38,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
- * 5 collapsible left-rail Settings categories keeping D-pad navigation short and ergonomic.
+ * 6 collapsible left-rail Settings categories keeping D-pad navigation short and ergonomic.
  * GENERAL is the default first category containing Display, Page Visibility, and Permissions.
  */
 enum class SettingsCategory(val label: String) {
     GENERAL("General"),
     CONTROLLER("Controller"),
+    GAME_COMPANION("Game Companion"),
     EMULATORS("Emulators"),
     STORAGE_BACKUP("Storage & Backup"),
     UPDATES_ABOUT("Updates & About")
@@ -774,15 +775,22 @@ class ShellViewModel(
     }
 
     /**
-     * Immediately hides the floating bottom-left and bottom-right corner glyphs on any controller
-     * or touch activity and schedules them to reappear after 0.6 seconds (600ms) of user idle time.
+     * Immediately hides the floating bottom-left and bottom-right corner glyphs on any activity
+     * and schedules them to reappear after 0.6 seconds (600ms) ONLY while in CONTROLLER mode.
+     * In TOUCH mode, corner controller glyphs stay completely hidden.
      */
     fun onUserActivityForCornerPrompts() {
         _areCornerPromptsVisible.value = false
         cornerPromptsIdleJob?.cancel()
+        cornerPromptsIdleJob = null
+        if (_landscapeTopBarState.value.inputMode != ShellInputMode.CONTROLLER) {
+            return
+        }
         cornerPromptsIdleJob = viewModelScope.launch {
             delay(CORNER_PROMPTS_IDLE_DELAY_MS)
-            _areCornerPromptsVisible.value = true
+            if (_landscapeTopBarState.value.inputMode == ShellInputMode.CONTROLLER) {
+                _areCornerPromptsVisible.value = true
+            }
         }
     }
 
@@ -859,6 +867,10 @@ class ShellViewModel(
             next = LandscapeTopBarStateMachine.onPrimaryScreenTouched(mode),
             mode = mode
         )
+        // Touch mode strictly hides bottom controller button glyphs until gamepad input resumes
+        _areCornerPromptsVisible.value = false
+        cornerPromptsIdleJob?.cancel()
+        cornerPromptsIdleJob = null
     }
 
     fun onControllerDirectionalInput(mode: LandscapeTopBarMode) {

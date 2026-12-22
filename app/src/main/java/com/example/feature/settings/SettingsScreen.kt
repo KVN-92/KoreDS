@@ -31,6 +31,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DashboardCustomize
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.Memory
@@ -190,7 +191,8 @@ fun SettingsScreen(
     onSetSettingsTextEditing: (Boolean) -> Unit = {},
     onFocusedSettingRowChanged: (String?) -> Unit = {},
     onToggleControllerTestCapturing: (Boolean) -> Unit = {},
-    onCornerOverlapChanged: (Boolean, Boolean) -> Unit = { _, _ -> }
+    onCornerOverlapChanged: (Boolean, Boolean) -> Unit = { _, _ -> },
+    gameCompanionStudioContent: @Composable () -> Unit = {}
 ) {
     // Back inside right pane returns focus to the 30% category rail; Back on the rail is a strict no-op (never jumps pages).
     BackHandler(enabled = focusZone == SettingsFocusZone.CATEGORY_CONTENT && !isSettingsTextEditing) {
@@ -508,6 +510,15 @@ fun SettingsScreen(
                 add(SettingsRowSpec("focus_haptics", SettingsRowBehavior.Toggle({ settings.focusHapticsEnabled }, onSetFocusHaptics)))
                 add(SettingsRowSpec("ui_sounds", SettingsRowBehavior.Toggle({ settings.uiSoundsEnabled }, onSetUiSoundsEnabled)))
                 add(SettingsRowSpec("controller_tester", SettingsRowBehavior.ActionGroup()))
+            }
+
+            SettingsCategory.GAME_COMPANION -> {
+                add(SettingsRowSpec("companion_overlay_setup", SettingsRowBehavior.ActionGroup(subActionCount = 2)))
+                add(SettingsRowSpec("companion_ra_auto_refresh", SettingsRowBehavior.ActionGroup()))
+                add(SettingsRowSpec("companion_walkthrough_engine", SettingsRowBehavior.ActionGroup()))
+                add(SettingsRowSpec("companion_speedrun_centiseconds", SettingsRowBehavior.ActionGroup()))
+                add(SettingsRowSpec("companion_speedrun_haptics", SettingsRowBehavior.ActionGroup()))
+                add(SettingsRowSpec("companion_studio_actions", SettingsRowBehavior.ActionGroup(subActionCount = 2)))
             }
 
             SettingsCategory.EMULATORS -> {
@@ -924,83 +935,48 @@ fun SettingsScreen(
                         .background(Color.White.copy(alpha = 0.11f))
                 )
 
-                BoxWithConstraints(
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
                 ) {
-                    val useTwoColumnsInPane = maxWidth >= 720.dp
-
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(verticalScrollState)
-                            .padding(start = 16.dp, top = 8.dp, end = 4.dp, bottom = 28.dp)
+                            .padding(start = 16.dp, top = 8.dp, end = 8.dp, bottom = 28.dp)
                             .testTag("settings_list"),
                         verticalArrangement = Arrangement.spacedBy(18.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        horizontalAlignment = Alignment.Start
                     ) {
                         when (activeCategory) {
                             SettingsCategory.GENERAL -> {
-                                if (useTwoColumnsInPane) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                                    ) {
-                                        Box(modifier = Modifier.weight(1f)) { displayAndControlsCard() }
-                                        Box(modifier = Modifier.weight(1f)) { permissionsHubCard() }
-                                    }
-                                } else {
-                                    Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { displayAndControlsCard() }
-                                    Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { permissionsHubCard() }
-                                }
+                                Box(modifier = Modifier.fillMaxWidth()) { displayAndControlsCard() }
+                                Box(modifier = Modifier.fillMaxWidth()) { permissionsHubCard() }
                             }
 
                             SettingsCategory.CONTROLLER -> {
-                                Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { controllerAudioCard() }
+                                Box(modifier = Modifier.fillMaxWidth()) { controllerAudioCard() }
+                            }
+
+                            SettingsCategory.GAME_COMPANION -> {
+                                Box(modifier = Modifier.fillMaxWidth()) { gameCompanionStudioContent() }
                             }
 
                             SettingsCategory.EMULATORS -> {
-                                Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { emulatorManagerCard() }
+                                Box(modifier = Modifier.fillMaxWidth()) { emulatorManagerCard() }
                             }
 
                             SettingsCategory.STORAGE_BACKUP -> {
-                                if (useTwoColumnsInPane) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                                    ) {
-                                        Box(modifier = Modifier.weight(1f)) { storageCard() }
-                                        Box(modifier = Modifier.weight(1f)) { scraperCard() }
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                                    ) {
-                                        Box(modifier = Modifier.weight(1f)) { backupHubCard() }
-                                        Box(modifier = Modifier.weight(1f)) { maintenanceCard() }
-                                    }
-                                } else {
-                                    Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { storageCard() }
-                                    Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { scraperCard() }
-                                    Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { backupHubCard() }
-                                    Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { maintenanceCard() }
-                                }
+                                Box(modifier = Modifier.fillMaxWidth()) { storageCard() }
+                                Box(modifier = Modifier.fillMaxWidth()) { scraperCard() }
+                                Box(modifier = Modifier.fillMaxWidth()) { backupHubCard() }
+                                Box(modifier = Modifier.fillMaxWidth()) { maintenanceCard() }
                             }
 
                             SettingsCategory.UPDATES_ABOUT -> {
-                                if (useTwoColumnsInPane) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                                    ) {
-                                        Box(modifier = Modifier.weight(1f)) { updatesCard() }
-                                        Box(modifier = Modifier.weight(1f)) { aboutCard() }
-                                    }
-                                } else {
-                                    Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { updatesCard() }
-                                    Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { aboutCard() }
-                                }
+                                Box(modifier = Modifier.fillMaxWidth()) { updatesCard() }
+                                Box(modifier = Modifier.fillMaxWidth()) { aboutCard() }
                             }
                         }
                     }
@@ -1223,6 +1199,7 @@ private fun SettingsBorderlessCategoryRail(
 private fun categoryIcon(category: SettingsCategory): ImageVector = when (category) {
     SettingsCategory.GENERAL -> Icons.Default.Tune
     SettingsCategory.CONTROLLER -> Icons.Default.Gamepad
+    SettingsCategory.GAME_COMPANION -> Icons.Default.DashboardCustomize
     SettingsCategory.EMULATORS -> Icons.Default.Memory
     SettingsCategory.STORAGE_BACKUP -> Icons.Default.FolderOpen
     SettingsCategory.UPDATES_ABOUT -> Icons.Default.SystemUpdateAlt

@@ -245,8 +245,7 @@ class ExampleRobolectricTest {
         val rightBounds = rightNode.fetchSemanticsNode().boundsInRoot
         assertTrue("Bottom-left pill should sit left of bottom-right pill", leftBounds.right < rightBounds.left)
 
-        // Navigate to Settings -> Emulators (tapping expanded rail enters CATEGORY_CONTENT on single-row card)
-        // to verify bottom-row cursor overlap attenuates corner prompt target alpha to 0.25f (25%)
+        // Touching the primary screen switches to TOUCH mode and keeps corner prompts hidden even past 700ms idle
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_tab_emulators").performClick()
@@ -254,7 +253,20 @@ class ExampleRobolectricTest {
 
         composeRule.mainClock.autoAdvance = false
         try {
-            composeRule.mainClock.advanceTimeBy(700L)
+            composeRule.mainClock.advanceTimeBy(750L)
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("corner_prompt_bottom_left").assertDoesNotExist()
+        composeRule.onNodeWithTag("corner_prompt_bottom_right").assertDoesNotExist()
+
+        // Pressing a controller key switches back to CONTROLLER mode; after 600ms idle on bottom row,
+        // corner prompts appear at 25% overlap ghosting alpha (0.25f)
+        composeRule.mainClock.autoAdvance = false
+        try {
+            dispatchKeyPress(KeyEvent.KEYCODE_DPAD_RIGHT)
+            composeRule.mainClock.advanceTimeBy(750L)
         } finally {
             composeRule.mainClock.autoAdvance = true
         }
@@ -268,6 +280,65 @@ class ExampleRobolectricTest {
             .assert(SemanticsMatcher.expectValue(CornerPromptTargetAlphaKey, 0.25f))
         composeRule.onNodeWithTag("corner_prompt_bottom_right")
             .assert(SemanticsMatcher.expectValue(CornerPromptTargetAlphaKey, 0.25f))
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w960dp-h540dp-land")
+    fun gameCompanionSettingsStudio_rendersFullWidthAndOpensFullScreenLivePreviewWithDropDownPill() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dao = AppContainer.getInstance(context).database.koreDao()
+        val testGameId = "test_companion_gba"
+
+        runBlocking {
+            dao.upsertGames(
+                listOf(
+                    GameEntity(
+                        id = testGameId,
+                        consoleSlug = "gba",
+                        title = "Metroid Zero Mission",
+                        cleanSearchTitle = "metroid zero mission",
+                        filePath = "/storage/emulated/0/KoreDS/ROMs/gba/Metroid Zero Mission.gba",
+                        fileName = "Metroid Zero Mission.gba",
+                        fileSizeBytes = 8_388_608L,
+                        lastPlayedAt = System.currentTimeMillis()
+                    )
+                )
+            )
+        }
+
+        try {
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("tab_settings").performClick()
+            composeRule.waitForIdle()
+
+            // Navigate to dedicated Game Companion category in Settings rail
+            composeRule.onNodeWithTag("settings_tab_game_companion").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("settings_game_companion_studio").assertIsDisplayed()
+            composeRule.onNodeWithTag("companion_studio_overlay_switch").assertIsDisplayed().assertIsOn()
+
+            // Open Live Interactive Preview -> 100% full-screen Companion Deck with temporary drop-down pill
+            composeRule.onNodeWithTag("companion_studio_live_preview_button").performScrollTo().performClick()
+            composeRule.waitUntil(timeoutMillis = 3000) {
+                composeRule.onAllNodes(hasTestTag("game_companion_deck")).fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("game_companion_deck").assertIsDisplayed()
+            composeRule.onNodeWithTag("companion_fullscreen_viewport").assertIsDisplayed()
+            composeRule.onNodeWithTag("companion_home_tab").assertIsDisplayed()
+            composeRule.onNodeWithTag("companion_page_dropdown_pill").assertIsDisplayed()
+
+            // Tapping the visible drop-down pill opens the Customize / Reorder Tabs sheet
+            composeRule.onNodeWithTag("companion_page_dropdown_pill").performClick()
+            composeRule.waitUntil(timeoutMillis = 3000) {
+                composeRule.onAllNodes(hasTestTag("companion_reorder_sheet")).fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("companion_reorder_sheet").assertIsDisplayed()
+        } finally {
+            runBlocking {
+                dao.deleteCompanionProfile(testGameId)
+                dao.deleteGamesByIdsSafely(listOf(testGameId))
+            }
+        }
     }
 
     @Test

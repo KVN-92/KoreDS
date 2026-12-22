@@ -30,6 +30,8 @@ import com.example.data.local.FaceButtonLayout
 import com.example.feature.cloud.CloudLibraryViewModel
 import com.example.feature.companion.CompanionDeckHost
 import com.example.feature.emulator.EmulatorManagerShortcut
+import com.example.feature.gamecompanion.GameCompanionViewModel
+import com.example.feature.gamecompanion.SecondaryDisplayLauncher
 import com.example.feature.library.LibraryShelf
 import com.example.feature.library.LocalLibraryViewModel
 import com.example.feature.retroachievements.RetroAchievementsViewModel
@@ -78,6 +80,7 @@ class MainActivity : ComponentActivity() {
     private val cloudViewModel: CloudLibraryViewModel by viewModels { viewModelFactory }
     private val raViewModel: RetroAchievementsViewModel by viewModels { viewModelFactory }
     private val settingsViewModel: SettingsViewModel by viewModels { viewModelFactory }
+    private val gameCompanionViewModel: GameCompanionViewModel by viewModels { viewModelFactory }
 
     private var dualScreenController: DualScreenController? = null
 
@@ -485,6 +488,11 @@ class MainActivity : ComponentActivity() {
 
     private fun handleUnifiedBackAction(): Boolean {
         val s = settingsViewModel.settings.value
+        if (gameCompanionViewModel.uiState.value.isLivePreviewOpen) {
+            gameCompanionViewModel.closeLivePreview()
+            UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
+            return true
+        }
         if (settingsViewModel.controllerTesterState.value.isCapturing) {
             settingsViewModel.setControllerTestCapturing(false)
             return true
@@ -596,8 +604,11 @@ class MainActivity : ComponentActivity() {
                             cloudViewModel = cloudViewModel,
                             raViewModel = raViewModel,
                             settingsViewModel = settingsViewModel,
+                            gameCompanionViewModel = gameCompanionViewModel,
                             onPrepareSecondaryDisplay = ::prepareSecondaryForLaunch,
-                            onToggleSecondaryManualSleep = ::toggleSecondaryManualSleep
+                            onToggleSecondaryManualSleep = ::toggleSecondaryManualSleep,
+                            getSecondaryDisplayId = { dualScreenController?.getSecondaryDisplayId() },
+                            onReturnToKoreDs = { SecondaryDisplayLauncher.returnToKoreDs(this@MainActivity) }
                         )
                     }
                 }
@@ -610,8 +621,17 @@ class MainActivity : ComponentActivity() {
                         cloudViewModel = cloudViewModel,
                         raViewModel = raViewModel,
                         settingsViewModel = settingsViewModel,
+                        gameCompanionViewModel = gameCompanionViewModel,
                         onPrepareSecondaryDisplay = ::prepareSecondaryForLaunch,
                         onToggleSecondaryManualSleep = ::toggleSecondaryManualSleep,
+                        onSetOverlayImeFocusable = { focusable ->
+                            dualScreenController?.setOverlayImeFocusable(focusable)
+                        },
+                        onSetOverlayMinimizedToPill = { minimized ->
+                            dualScreenController?.setOverlayMinimizedToEdgePill(minimized)
+                        },
+                        getSecondaryDisplayId = { dualScreenController?.getSecondaryDisplayId() },
+                        onReturnToKoreDs = { SecondaryDisplayLauncher.returnToKoreDs(this@MainActivity) },
                         allowRuntimePermissionLaunchers = false,
                         forceLocalGameOverlay = true,
                         modifier = Modifier.fillMaxSize()
@@ -672,8 +692,11 @@ class MainActivity : ComponentActivity() {
                     cloudViewModel = cloudViewModel,
                     raViewModel = raViewModel,
                     settingsViewModel = settingsViewModel,
+                    gameCompanionViewModel = gameCompanionViewModel,
                     onPrepareSecondaryDisplay = ::prepareSecondaryForLaunch,
                     onToggleSecondaryManualSleep = ::toggleSecondaryManualSleep,
+                    getSecondaryDisplayId = { dualScreenController?.getSecondaryDisplayId() },
+                    onReturnToKoreDs = { SecondaryDisplayLauncher.returnToKoreDs(this@MainActivity) },
                     virtualGamepadSink = virtualGamepadSink
                 )
             }
@@ -684,6 +707,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         val returningFromExternalGame = libraryViewModel.hasActiveExternalGameSession()
+        gameCompanionViewModel.endLiveSession()
         onHostResumedRefresh()
         val current = settingsViewModel.settings.value
         RefreshRateController.applyToWindow(window, current.appRefreshRate)
@@ -698,6 +722,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        gameCompanionViewModel.endLiveSession()
         onHostResumedRefresh()
         val current = settingsViewModel.settings.value
         RefreshRateController.applyToWindow(window, current.appRefreshRate)
