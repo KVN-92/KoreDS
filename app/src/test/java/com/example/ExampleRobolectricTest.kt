@@ -596,6 +596,26 @@ class ExampleRobolectricTest {
         }
     }
 
+    @Test
+    @Config(sdk = [36], qualifiers = "w960dp-h540dp-land")
+    fun updatesSettingsCard_hidesRepoAndTokenFieldsAndShowsManualScanButton() {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tab_settings").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_tab_updates_about").performClick()
+        composeRule.waitForIdle()
+
+        // Repo and token input boxes are removed cleanly
+        composeRule.onNodeWithTag("settings_github_repo_input").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_github_token_input").assertDoesNotExist()
+
+        // Pre-release toggle, auto-check toggle, and manual Scan for Updates button are shown
+        composeRule.onNodeWithTag("settings_github_prerelease_switch").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_github_autocheck_switch").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_github_check_button").performScrollTo().assertIsDisplayed()
+    }
+
     private fun dispatchKeyPress(keyCode: Int) {
         composeRule.runOnIdle {
             val now = android.os.SystemClock.uptimeMillis()

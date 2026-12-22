@@ -294,7 +294,7 @@ class DualScreenController(
      * Minimizes the persistent Screen 2 overlay into a tiny edge return pill when launching a
      * pinned app or browser onto Screen 2, or restores full-screen Game Companion coverage on tap.
      */
-    fun setOverlayMinimizedToEdgePill(minimized: Boolean) {
+    fun setOverlayMinimizedToEdgePill(minimized: Boolean, alignLeft: Boolean = false) {
         isOverlayMinimizedToPill = minimized
         val view = activeOverlayView ?: return
         val wm = activeOverlayWindowManager ?: return
@@ -302,7 +302,7 @@ class DualScreenController(
         if (minimized) {
             params.width = WindowManager.LayoutParams.WRAP_CONTENT
             params.height = WindowManager.LayoutParams.WRAP_CONTENT
-            params.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            params.gravity = (if (alignLeft) Gravity.START else Gravity.END) or Gravity.CENTER_VERTICAL
             params.format = PixelFormat.TRANSLUCENT
             params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL

@@ -514,44 +514,28 @@ object SettingsGuideCatalog {
             )
 
             // ── UPDATES & ABOUT ──
-            "github_repo_input" -> SettingGuideEntry(
-                title = "GitHub Releases Repository",
-                categoryLabel = cat,
-                currentValue = settings.githubRepo.ifBlank { com.example.data.local.DEFAULT_GITHUB_REPO },
-                description = "Pre-configured to KoreDS's official GitHub Releases repository (`KVN-92/KoreDS`) so in-app APK updates work automatically out of the box. You can paste another GitHub Releases link or `owner/repo` slug if you track a custom fork.",
-                tip = "Clearing this field and saving automatically restores the default KoreDS releases repository."
-            )
-
-            "github_token_input" -> SettingGuideEntry(
-                title = "GitHub Personal Access Token",
-                categoryLabel = cat,
-                currentValue = if (settings.githubToken.isNotBlank()) "Token Saved" else "Optional (Public Repos)",
-                description = "Optional fine-grained read-only token used only when checking updates from a private GitHub repository or raising GitHub's anonymous API rate limit.",
-                tip = "Stored locally and excluded from exported backup files."
-            )
-
             "github_prereleases" -> SettingGuideEntry(
                 title = "Include Pre-Release Builds",
                 categoryLabel = cat,
                 currentValue = if (settings.includePreReleases) "Enabled" else "Stable Only",
-                description = "Allows the updater to detect and install beta or nightly pre-release APKs tagged on GitHub Releases rather than waiting for full stable releases.",
-                tip = "Enable this if you want the latest automatic CI builds directly in-app."
+                description = "Allows the updater to detect and install beta or nightly pre-release APKs tagged on KoreDS's GitHub Releases (`KVN-92/KoreDS`) rather than waiting for full stable releases.",
+                tip = "Enable this if you want the latest automatic builds directly in-app."
             )
 
             "github_autocheck" -> SettingGuideEntry(
                 title = "Auto-Check Updates on Startup",
                 categoryLabel = cat,
                 currentValue = if (settings.autoCheckUpdates) "Enabled" else "Manual Only",
-                description = "Quietly checks GitHub Releases in the background when KoreDS launches and surfaces a clean inline update banner only when a newer build is ready.",
+                description = "Quietly checks KoreDS GitHub Releases in the background when the launcher opens and lets you know whenever a newer build is ready.",
                 tip = "Never auto-downloads APKs without your confirmation."
             )
 
             "github_check_actions" -> SettingGuideEntry(
-                title = "Save & Check for Updates",
+                title = "Scan, Download & Install Updates",
                 categoryLabel = cat,
-                currentValue = "GitHub Releases API",
-                description = "Saves your GitHub repository and token settings and queries GitHub immediately to compare the latest release tag against your installed build.",
-                tip = "When an update is available, press Right to open the Download & Install dialog."
+                currentValue = com.example.data.local.DEFAULT_GITHUB_REPO,
+                description = "Press Scan for Updates to check KoreDS GitHub Releases immediately. When a newer build is found, a Download button appears, fills with live progress as the APK downloads, and flips to Install once finished.",
+                tip = "After updating, KoreDS will greet you with a What's New screen summarizing the latest changes."
             )
 
             "clear_credentials" -> SettingGuideEntry(

@@ -5,12 +5,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DashboardCustomize
@@ -35,7 +34,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -80,11 +78,9 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
 /**
- * Dedicated Game Companion Studio inside Settings -> Game Companion.
- * Full-width layout featuring:
- * - Persistent Companion Overlay & one-tap Android Overlay Permission setup
- * - Global Companion defaults (60s RA Auto-Refresh, Walkthrough Search Engine, Speedrun Centiseconds & Haptics)
- * - Per-Game Layout Editor (pick any game, toggle/reorder up to 4 custom tabs, Copy Layout from Another Game, Live Interactive Preview)
+ * Categorized Deep Game Companion Studio inside Settings -> Game Companion.
+ * Organized with top Widget Switcher Chips:
+ * Studio | Home | Speedrun | Trophies | Notes | Apps | Guides | Vitals
  */
 @Composable
 fun GameCompanionSettingsCard(
@@ -95,16 +91,23 @@ fun GameCompanionSettingsCard(
     companionState: GameCompanionUiState,
     inlineFeedback: InlineCardFeedback?,
     onSetPersistentOverlay: (Boolean) -> Unit,
-    onSetRaAutoRefresh: (Boolean) -> Unit,
-    onSetWalkthroughEngine: (String) -> Unit,
-    onSetSpeedrunCentiseconds: (Boolean) -> Unit,
-    onSetSpeedrunHaptics: (Boolean) -> Unit,
     onSelectStudioGame: (String) -> Unit,
     onToggleWidget: (gameId: String, GameCompanionWidget) -> Unit,
     onMoveWidget: (gameId: String, fromIndex: Int, toIndex: Int) -> Unit,
     onCopyLayout: (sourceGameId: String, targetGameId: String, sourceTitle: String) -> Unit,
     onResetGameToHomeOnly: (gameId: String) -> Unit,
     onOpenLivePreview: (GameEntity) -> Unit,
+    onUpdateGlobalTweaks: ((CompanionTweaksConfig) -> CompanionTweaksConfig) -> Unit,
+    onApplyPlaystylePreset: (CompanionPlaystylePreset) -> Unit,
+    onResetTweaksCategory: (CompanionSettingsCategory) -> Unit,
+    onUpdateShortcutsConfig: ((SpeedrunShortcutsConfig) -> SpeedrunShortcutsConfig) -> Unit,
+    onStartShortcutCapture: (SpeedrunShortcutAction) -> Unit,
+    onCancelShortcutCapture: () -> Unit,
+    onFeedCapturedToken: (SpeedrunInputToken) -> Unit,
+    onCommitCapturedShortcut: () -> Unit,
+    onSaveConflictingShortcutAnyway: () -> Unit,
+    onDismissShortcutConflict: () -> Unit,
+    onClearShortcutBinding: (SpeedrunShortcutAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -119,6 +122,7 @@ fun GameCompanionSettingsCard(
         companionState.profileFor(selectedGame?.id)
     }
 
+    var activeCategory by remember { mutableStateOf(CompanionSettingsCategory.STUDIO) }
     var showGamePickerDialog by remember { mutableStateOf(false) }
     var showCopyFromDialog by remember { mutableStateOf(false) }
 
@@ -126,164 +130,61 @@ fun GameCompanionSettingsCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("settings_game_companion_studio"),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Section 1: Persistent Overlay & One-Tap Permission Setup
-        SettingsCard(
-            title = "In-Game Companion Activation",
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.DashboardCustomize,
-                    contentDescription = "In-Game Companion Activation",
-                    tint = ScrapeLavender
-                )
-            }
+        // Top Widget Switcher Chips: Studio | Home | Speedrun | Trophies | Notes | Apps | Guides | Vitals
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .testTag("companion_settings_category_chips"),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = SlateCard,
-                border = BorderStroke(
-                    1.dp,
-                    if (permissionState.canDrawOverlays) CloudEmerald.copy(alpha = 0.4f) else HardcoreGold.copy(alpha = 0.55f)
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Auto-Enable Persistent 2nd-Screen Companion",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = TextPrimary
-                            )
-                            Text(
-                                text = "Automatically shows your per-game full-screen Companion when launching single-screen emulators or games. Native dual-screen systems (DS/3DS/Wii U) still release Screen 2 automatically.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Switch(
-                            checked = settings.persistentSecondaryOverlay,
-                            onCheckedChange = { enable ->
-                                if (enable && !permissionState.canDrawOverlays) {
-                                    runCatching {
-                                        context.startActivity(
-                                            permissionsManager.createOverlayPermissionIntent()
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        )
-                                    }
-                                }
-                                onSetPersistentOverlay(enable)
-                            },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = ObsidianDeck,
-                                checkedTrackColor = KoreCyan
-                            ),
-                            modifier = Modifier.testTag("companion_studio_overlay_switch")
+            CompanionSettingsCategory.entries.forEach { cat ->
+                val selected = cat == activeCategory
+                FilterChip(
+                    selected = selected,
+                    onClick = { activeCategory = cat },
+                    label = {
+                        Text(
+                            text = cat.shortLabel,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1
                         )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = if (permissionState.canDrawOverlays) Icons.Default.CheckCircle else Icons.Default.Security,
-                                contentDescription = null,
-                                tint = if (permissionState.canDrawOverlays) CloudEmerald else HardcoreGold,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = if (permissionState.canDrawOverlays) {
-                                    "Display Over Other Apps permission granted ✓"
-                                } else {
-                                    "One-tap setup needed: grant Display Over Other Apps so Screen 2 stays alive mid-game."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (permissionState.canDrawOverlays) CloudEmerald else HardcoreGold
-                            )
-                        }
-
-                        if (!permissionState.canDrawOverlays) {
-                            Button(
-                                onClick = {
-                                    runCatching {
-                                        context.startActivity(
-                                            permissionsManager.createOverlayPermissionIntent()
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        )
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = HardcoreGold,
-                                    contentColor = ObsidianDeck
-                                ),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("companion_studio_grant_overlay_button")
-                            ) {
-                                Text("Grant Permission", fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = KoreCyan.copy(alpha = 0.22f),
+                        selectedLabelColor = KoreCyan
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("companion_settings_chip_${cat.id}")
+                )
             }
         }
 
-        // Section 2: Per-Game Studio (Editor, Copy Layout, Live Interactive Preview)
-        SettingsCard(
-            title = "Per-Game Companion Studio",
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.SportsEsports,
-                    contentDescription = "Per-Game Companion Studio",
-                    tint = KoreCyan
-                )
-            }
-        ) {
-            if (inlineFeedback != null) {
-                Text(
-                    text = inlineFeedback.message,
-                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (inlineFeedback.isError) Color(0xFFFF4D6D) else CloudEmerald,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-            }
+        if (inlineFeedback != null) {
+            Text(
+                text = inlineFeedback.message,
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = if (inlineFeedback.isError) Color(0xFFFF4D6D) else CloudEmerald,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
 
-            if (selectedGame == null) {
+        if (activeCategory == CompanionSettingsCategory.STUDIO) {
+            // 1. Activation & Overlay Permission
+            SettingsCard(
+                title = "In-Game Companion Activation",
+                icon = { Icon(Icons.Default.DashboardCustomize, contentDescription = null, tint = ScrapeLavender) }
+            ) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = SlateCard,
-                    border = BorderStroke(1.dp, HairlineBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Scan your ROM folders or pin an Android game to start customizing per-game Companion layouts and running Live Interactive Preview.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
-                        modifier = Modifier.padding(14.dp)
-                    )
-                }
-            } else {
-                // Selected game header + Switch Game + Copy Layout + Live Preview buttons
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = SlateElevated,
-                    border = BorderStroke(1.dp, KoreCyan.copy(alpha = 0.35f)),
+                    border = BorderStroke(
+                        1.dp,
+                        if (permissionState.canDrawOverlays) CloudEmerald.copy(alpha = 0.4f) else HardcoreGold.copy(alpha = 0.55f)
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -297,292 +198,346 @@ fun GameCompanionSettingsCard(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "EDITING GAME",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = KoreCyan
+                                    text = "Auto-Enable Persistent 2nd-Screen Companion",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = TextPrimary
                                 )
                                 Text(
-                                    text = selectedGame.displayTitle,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val consoleLabel = ConsoleCatalog.getBySlug(selectedGame.consoleSlug)?.shortBadge
-                                    ?: selectedGame.consoleSlug.uppercase()
-                                Text(
-                                    text = "$consoleLabel • Home + ${selectedProfile.enabledWidgets.size} / $MAX_CUSTOM_COMPANION_TABS custom tabs",
+                                    text = "Shows your full-screen Companion automatically on Screen 2 when launching single-screen emulators. Native dual-screen systems (DS/3DS/Wii U) release Screen 2 automatically.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )
                             }
-
-                            OutlinedButton(
-                                onClick = { showGamePickerDialog = true },
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("companion_studio_pick_game_button")
-                            ) {
-                                Text("Switch Game")
-                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Switch(
+                                checked = settings.persistentSecondaryOverlay,
+                                onCheckedChange = { enable ->
+                                    if (enable && !permissionState.canDrawOverlays) {
+                                        runCatching {
+                                            context.startActivity(
+                                                permissionsManager.createOverlayPermissionIntent()
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        }
+                                    }
+                                    onSetPersistentOverlay(enable)
+                                },
+                                colors = SwitchDefaults.colors(checkedThumbColor = ObsidianDeck, checkedTrackColor = KoreCyan),
+                                modifier = Modifier.testTag("companion_studio_overlay_switch")
+                            )
                         }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Button(
-                                onClick = { onOpenLivePreview(selectedGame) },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = KoreCyan,
-                                    contentColor = ObsidianDeck
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("companion_studio_live_preview_button")
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Live Preview", fontWeight = FontWeight.Bold, maxLines = 1)
+                                Icon(
+                                    imageVector = if (permissionState.canDrawOverlays) Icons.Default.CheckCircle else Icons.Default.Security,
+                                    contentDescription = null,
+                                    tint = if (permissionState.canDrawOverlays) CloudEmerald else HardcoreGold,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = if (permissionState.canDrawOverlays) {
+                                        "Display Over Other Apps permission granted ✓"
+                                    } else {
+                                        "Grant Display Over Other Apps so Screen 2 stays alive mid-game."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (permissionState.canDrawOverlays) CloudEmerald else HardcoreGold
+                                )
                             }
-
-                            OutlinedButton(
-                                onClick = { showCopyFromDialog = true },
-                                enabled = sortedGames.size > 1,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("companion_studio_copy_layout_button")
-                            ) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Copy Layout", maxLines = 1)
-                            }
-
-                            if (selectedProfile.enabledWidgets.isNotEmpty()) {
-                                IconButton(
-                                    onClick = { onResetGameToHomeOnly(selectedGame.id) },
-                                    modifier = Modifier.testTag("companion_studio_reset_home_button")
+                            if (!permissionState.canDrawOverlays) {
+                                Button(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                permissionsManager.createOverlayPermissionIntent()
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = HardcoreGold, contentColor = ObsidianDeck),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("companion_studio_grant_overlay_button")
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.RestartAlt,
-                                        contentDescription = "Reset game to Home only",
-                                        tint = TextSecondary
+                                    Text("Grant Permission", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. One-Tap Playstyle Presets
+            SettingsCard(
+                title = "One-Tap Playstyle Presets",
+                icon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = HardcoreGold) }
+            ) {
+                Text(
+                    text = "Instantly configure visual style, timer layout, trophy refresh, notes, and vitals across all widgets:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                CompanionPlaystylePreset.entries.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        pair.forEach { preset ->
+                            Surface(
+                                onClick = { onApplyPlaystylePreset(preset) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = SlateElevated,
+                                border = BorderStroke(1.dp, HairlineBorder),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 72.dp)
+                                    .testTag("companion_preset_${preset.id.lowercase()}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = preset.label,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = KoreCyan
+                                    )
+                                    Text(
+                                        text = preset.subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
                         }
                     }
                 }
-
-                // Inline per-game tab switches & Up/Down reorder rows
-                Text(
-                    text = "CUSTOM PAGES FOR THIS GAME (${selectedProfile.enabledWidgets.size} / $MAX_CUSTOM_COMPANION_TABS) — 2-FINGER SWIPE TO SWITCH",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = TextSecondary,
-                    modifier = Modifier.padding(top = 4.dp, start = 4.dp)
-                )
-
-                val activeWidgets = selectedProfile.enabledWidgets
-                val atMax = activeWidgets.size >= MAX_CUSTOM_COMPANION_TABS
-
-                activeWidgets.forEachIndexed { idx, widget ->
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = SlateElevated,
-                        border = BorderStroke(1.dp, KoreCyan.copy(alpha = 0.28f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = companionWidgetIcon(widget),
-                                contentDescription = widget.label,
-                                tint = KoreCyan,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${idx + 1}. ${widget.label}",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = TextPrimary
-                                )
-                                Text(
-                                    text = widget.subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            IconButton(
-                                onClick = { onMoveWidget(selectedGame.id, idx, idx - 1) },
-                                enabled = idx > 0
-                            ) {
-                                Icon(
-                                    Icons.Default.ArrowUpward,
-                                    contentDescription = "Move ${widget.label} up",
-                                    tint = if (idx > 0) TextPrimary else TextMuted.copy(alpha = 0.35f),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { onMoveWidget(selectedGame.id, idx, idx + 1) },
-                                enabled = idx < activeWidgets.lastIndex
-                            ) {
-                                Icon(
-                                    Icons.Default.ArrowDownward,
-                                    contentDescription = "Move ${widget.label} down",
-                                    tint = if (idx < activeWidgets.lastIndex) TextPrimary else TextMuted.copy(alpha = 0.35f),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Switch(
-                                checked = true,
-                                onCheckedChange = { onToggleWidget(selectedGame.id, widget) },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = ObsidianDeck,
-                                    checkedTrackColor = KoreCyan
-                                ),
-                                modifier = Modifier.testTag("studio_toggle_${widget.id.lowercase()}")
-                            )
-                        }
-                    }
+                OutlinedButton(
+                    onClick = { onResetTweaksCategory(CompanionSettingsCategory.STUDIO) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("companion_reset_all_tweaks_button")
+                ) {
+                    Icon(Icons.Default.RestartAlt, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Reset All Companion Tweaks to Defaults", color = TextSecondary)
                 }
+            }
 
-                GameCompanionWidget.entries.filter { it !in activeWidgets }.forEach { widget ->
+            // 3. Per-Game Layout Editor & Live Interactive Preview
+            SettingsCard(
+                title = "Per-Game Tab Layout & Live Preview",
+                icon = { Icon(Icons.Default.SportsEsports, contentDescription = null, tint = KoreCyan) }
+            ) {
+                if (selectedGame == null) {
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = SlateCard,
                         border = BorderStroke(1.dp, HairlineBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Text(
+                            text = "Scan your ROM folders or pin an Android game to customize per-game Companion tabs and launch Live Interactive Preview.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SlateElevated,
+                        border = BorderStroke(1.dp, KoreCyan.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("EDITING GAME", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = KoreCyan)
+                                    Text(
+                                        text = selectedGame.displayTitle,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val consoleLabel = ConsoleCatalog.getBySlug(selectedGame.consoleSlug)?.shortBadge
+                                        ?: selectedGame.consoleSlug.uppercase()
+                                    Text(
+                                        text = "$consoleLabel • Home + ${selectedProfile.enabledWidgets.size} / $MAX_CUSTOM_COMPANION_TABS custom tabs",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { showGamePickerDialog = true },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("companion_studio_pick_game_button")
+                                ) {
+                                    Text("Switch Game")
+                                }
+                            }
+
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { onOpenLivePreview(selectedGame) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = KoreCyan, contentColor = ObsidianDeck),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("companion_studio_live_preview_button")
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Live Preview", fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = { showCopyFromDialog = true },
+                                    enabled = sortedGames.size > 1,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("companion_studio_copy_layout_button")
+                                ) {
+                                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Copy Layout", maxLines = 1)
+                                }
+                                if (selectedProfile.enabledWidgets.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = { onResetGameToHomeOnly(selectedGame.id) },
+                                        modifier = Modifier.testTag("companion_studio_reset_home_button")
+                                    ) {
+                                        Icon(Icons.Default.RestartAlt, contentDescription = "Reset game to Home only", tint = TextSecondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    val activeWidgets = selectedProfile.enabledWidgets
+                    val atMax = activeWidgets.size >= MAX_CUSTOM_COMPANION_TABS
+                    activeWidgets.forEachIndexed { idx, widget ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = SlateElevated,
+                            border = BorderStroke(1.dp, KoreCyan.copy(alpha = 0.28f)),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(
-                                imageVector = companionWidgetIcon(widget),
-                                contentDescription = widget.label,
-                                tint = if (atMax) TextMuted else TextSecondary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = widget.label,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
-                                    color = if (atMax) TextMuted else TextPrimary
-                                )
-                                Text(
-                                    text = widget.subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(companionWidgetIcon(widget), contentDescription = widget.label, tint = KoreCyan, modifier = Modifier.size(20.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("${idx + 1}. ${widget.label}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = TextPrimary)
+                                    Text(widget.subtitle, style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                IconButton(onClick = { onMoveWidget(selectedGame.id, idx, idx - 1) }, enabled = idx > 0) {
+                                    Icon(Icons.Default.ArrowUpward, contentDescription = "Move up", tint = if (idx > 0) TextPrimary else TextMuted.copy(alpha = 0.35f), modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = { onMoveWidget(selectedGame.id, idx, idx + 1) }, enabled = idx < activeWidgets.lastIndex) {
+                                    Icon(Icons.Default.ArrowDownward, contentDescription = "Move down", tint = if (idx < activeWidgets.lastIndex) TextPrimary else TextMuted.copy(alpha = 0.35f), modifier = Modifier.size(18.dp))
+                                }
+                                Switch(
+                                    checked = true,
+                                    onCheckedChange = { onToggleWidget(selectedGame.id, widget) },
+                                    colors = SwitchDefaults.colors(checkedThumbColor = ObsidianDeck, checkedTrackColor = KoreCyan),
+                                    modifier = Modifier.testTag("studio_toggle_${widget.id.lowercase()}")
                                 )
                             }
-                            Switch(
-                                checked = false,
-                                enabled = !atMax,
-                                onCheckedChange = { onToggleWidget(selectedGame.id, widget) },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = ObsidianDeck,
-                                    checkedTrackColor = KoreCyan
-                                ),
-                                modifier = Modifier.testTag("studio_toggle_${widget.id.lowercase()}")
-                            )
+                        }
+                    }
+
+                    GameCompanionWidget.entries.filter { it !in activeWidgets }.forEach { widget ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = SlateCard,
+                            border = BorderStroke(1.dp, HairlineBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(companionWidgetIcon(widget), contentDescription = widget.label, tint = if (atMax) TextMuted else TextSecondary, modifier = Modifier.size(20.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(widget.label, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium), color = if (atMax) TextMuted else TextPrimary)
+                                    Text(widget.subtitle, style = MaterialTheme.typography.bodySmall, color = TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Switch(
+                                    checked = false,
+                                    enabled = !atMax,
+                                    onCheckedChange = { onToggleWidget(selectedGame.id, widget) },
+                                    colors = SwitchDefaults.colors(checkedThumbColor = ObsidianDeck, checkedTrackColor = KoreCyan),
+                                    modifier = Modifier.testTag("studio_toggle_${widget.id.lowercase()}")
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
-
-        // Section 3: Global Companion Defaults
-        SettingsCard(
-            title = "Companion Widget Defaults",
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.Tune,
-                    contentDescription = "Companion Widget Defaults",
-                    tint = ScrapeLavender
+        } else {
+            // Dedicated Deep Widget Tweaks Category Card
+            SettingsCard(
+                title = "${activeCategory.label} Settings",
+                icon = { Icon(Icons.Default.Tune, contentDescription = activeCategory.label, tint = KoreCyan) }
+            ) {
+                Text(
+                    text = "These defaults apply globally across all games. You can also tap the Tweaks icon inside any live widget to override settings for a single game.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                CompanionWidgetTweaksPanel(
+                    category = activeCategory,
+                    tweaks = companionState.globalTweaks,
+                    accentColor = KoreCyan,
+                    onUpdateTweaks = onUpdateGlobalTweaks,
+                    onResetCategory = onResetTweaksCategory
                 )
             }
-        ) {
-            CompanionGlobalSwitchRow(
-                title = "RetroAchievements 60s Auto-Refresh",
-                subtitle = "Automatically poll RetroAchievements every 60 seconds while the Trophies page is active.",
-                checked = settings.companionRaAutoRefresh,
-                onCheckedChange = onSetRaAutoRefresh,
-                testTag = "companion_default_ra_autorefresh_switch"
-            )
 
-            // Default Walkthrough Search Engine chips
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = SlateCard,
-                border = BorderStroke(1.dp, HairlineBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "Default Walkthrough Search Engine",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = TextPrimary
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val activeEngine = WalkthroughSearchEngine.fromId(settings.walkthroughSearchEngine)
-                        WalkthroughSearchEngine.entries.forEach { engine ->
-                            FilterChip(
-                                selected = engine == activeEngine,
-                                onClick = { onSetWalkthroughEngine(engine.id) },
-                                label = { Text(engine.label) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = KoreCyan.copy(alpha = 0.20f),
-                                    selectedLabelColor = KoreCyan
-                                ),
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            )
-                        }
-                    }
-                }
+            // Inside Speedrun category: embed the exclusive Split Shortcuts & External Keyboard customizer!
+            if (activeCategory == CompanionSettingsCategory.SPEEDRUN) {
+                SpeedrunShortcutsSettingsCard(
+                    shortcutsConfig = companionState.shortcutsConfig,
+                    captureState = companionState.shortcutCapture,
+                    onUpdateConfig = onUpdateShortcutsConfig,
+                    onStartCapture = onStartShortcutCapture,
+                    onCancelCapture = onCancelShortcutCapture,
+                    onFeedManualToken = onFeedCapturedToken,
+                    onCommitCapture = onCommitCapturedShortcut,
+                    onSaveConflictAnyway = onSaveConflictingShortcutAnyway,
+                    onDismissConflict = onDismissShortcutConflict,
+                    onClearBinding = onClearShortcutBinding
+                )
             }
-
-            CompanionGlobalSwitchRow(
-                title = "Speedrun Centisecond Precision (00:00.00)",
-                subtitle = "Show hundredths of a second on the stopwatch and split deltas.",
-                checked = settings.speedrunShowCentiseconds,
-                onCheckedChange = onSetSpeedrunCentiseconds,
-                testTag = "companion_default_speedrun_centis_switch"
-            )
-
-            CompanionGlobalSwitchRow(
-                title = "Speedrun Split Haptic Pulse",
-                subtitle = "Play a crisp vibration tick when tapping the Split button or starting a run.",
-                checked = settings.speedrunSplitHaptics,
-                onCheckedChange = onSetSpeedrunHaptics,
-                testTag = "companion_default_speedrun_haptics_switch"
-            )
         }
     }
 
-    // Switch Game picker dialog
     if (showGamePickerDialog) {
         GamePickerDialog(
             title = "Select Game to Customize",
@@ -596,7 +551,6 @@ fun GameCompanionSettingsCard(
         )
     }
 
-    // Copy Layout from Another Game dialog
     if (showCopyFromDialog && selectedGame != null) {
         val candidates = remember(sortedGames, selectedGame.id, companionState.profilesByGameId) {
             sortedGames.filter { it.id != selectedGame.id }
@@ -612,53 +566,6 @@ fun GameCompanionSettingsCard(
             },
             onDismiss = { showCopyFromDialog = false }
         )
-    }
-}
-
-@Composable
-private fun CompanionGlobalSwitchRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    testTag: String
-) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = SlateCard,
-        border = BorderStroke(1.dp, HairlineBorder),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = TextPrimary
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            Switch(
-                checked = checked,
-                onCheckedChange = onCheckedChange,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = ObsidianDeck,
-                    checkedTrackColor = KoreCyan
-                ),
-                modifier = Modifier.testTag(testTag)
-            )
-        }
     }
 }
 
@@ -681,10 +588,7 @@ private fun GamePickerDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
@@ -715,13 +619,7 @@ private fun GamePickerDialog(
                                 .clickable { onSelectGame(game) }
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                                Text(
-                                    text = game.displayTitle,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Text(game.displayTitle, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     text = "${game.consoleSlug.uppercase()} • $tabSummary",
                                     style = MaterialTheme.typography.labelSmall,

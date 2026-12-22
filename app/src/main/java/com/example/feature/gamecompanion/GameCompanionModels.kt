@@ -99,11 +99,29 @@ data class CompanionChecklistItem(
 
 @Immutable
 @JsonClass(generateAdapter = true)
+data class CompanionNotePage(
+    val id: String = "",
+    val title: String = "Main",
+    val body: String = ""
+)
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class CompanionGuideBookmark(
+    val id: String = "",
+    val title: String = "",
+    val url: String = ""
+)
+
+@Immutable
+@JsonClass(generateAdapter = true)
 data class SpeedrunSplit(
     val id: String = "",
     val name: String = "",
     val bestSegmentMs: Long? = null,
-    val pbSplitTimeMs: Long? = null
+    val pbSplitTimeMs: Long? = null,
+    val currentSplitTimeMs: Long? = null,
+    val segmentHistory: List<SpeedrunSegmentHistoryEntry> = emptyList()
 )
 
 @Immutable
@@ -111,12 +129,18 @@ data class GameCompanionProfile(
     val gameId: String,
     val enabledWidgets: List<GameCompanionWidget> = emptyList(),
     val notesText: String = "",
+    val notePages: List<CompanionNotePage> = emptyList(),
     val checklist: List<CompanionChecklistItem> = emptyList(),
     val pinnedAchievementIds: Set<Int> = emptySet(),
     val pinnedAppPackages: List<String> = emptyList(),
+    val guideBookmarks: List<CompanionGuideBookmark> = emptyList(),
+    val speedrunGameName: String = "",
+    val speedrunCategoryName: String = "Any%",
+    val speedrunOffsetMs: Long = 0L,
     val speedrunSplits: List<SpeedrunSplit> = emptyList(),
     val speedrunPbMs: Long? = null,
     val speedrunAttempts: Int = 0,
+    val tweaksOverride: CompanionTweaksConfig? = null,
     val updatedAt: Long = 0L
 ) {
     val canAddMoreTabs: Boolean
@@ -124,6 +148,14 @@ data class GameCompanionProfile(
 
     val remainingTabSlots: Int
         get() = (MAX_CUSTOM_COMPANION_TABS - enabledWidgets.size).coerceAtLeast(0)
+
+    fun toSpeedrunRunData(fallbackGameName: String = ""): SpeedrunRunData = SpeedrunRunData(
+        gameName = speedrunGameName.ifBlank { fallbackGameName },
+        categoryName = speedrunCategoryName.ifBlank { "Any%" },
+        attemptCount = speedrunAttempts.coerceAtLeast(0),
+        offsetMs = speedrunOffsetMs,
+        segments = speedrunSplits.ifEmpty { CompanionProfileRules.defaultStarterSpeedrunSplits() }
+    )
 }
 
 enum class SpeedrunRunStatus {
@@ -136,17 +168,19 @@ enum class SpeedrunRunStatus {
 @Immutable
 data class SpeedrunRecordedSplit(
     val splitId: String,
-    val cumulativeMs: Long,
-    val segmentMs: Long,
+    val cumulativeMs: Long?,
+    val segmentMs: Long?,
     val deltaVsPbMs: Long?,
-    val isGoldSegment: Boolean
+    val isGoldSegment: Boolean,
+    val isSkipped: Boolean = false
 )
 
 @Immutable
 data class PendingPbSavePrompt(
     val finalTimeMs: Long,
     val previousPbMs: Long?,
-    val improvedByMs: Long?
+    val improvedByMs: Long?,
+    val isFasterThanPb: Boolean = true
 )
 
 @Immutable
@@ -157,6 +191,8 @@ data class SpeedrunLiveState(
     val currentSplitIndex: Int = 0,
     val recordedSplits: List<SpeedrunRecordedSplit> = emptyList(),
     val pendingPbSave: PendingPbSavePrompt? = null,
+    val lastAutoSavedPb: PendingPbSavePrompt? = null,
+    val simpleLaps: List<SimpleTimerLap> = emptyList(),
     val showResetConfirmDialog: Boolean = false
 ) {
     val isRunInProgress: Boolean
@@ -287,106 +323,32 @@ object CompanionProfileRules {
     }
 }
 
-object SpeedrunEngine {
-    fun recordSplit(
-        splits: List<SpeedrunSplit>,
-        state: SpeedrunLiveState,
-        elapsedMs: Long,
-        previousPbMs: Long?
-    ): SpeedrunLiveState {
-        if (splits.isEmpty()) return state
-        if (state.status != SpeedrunRunStatus.RUNNING) return state
-        val index = state.currentSplitIndex
-        if (index !in splits.indices) return state
+@JsonClass(generateAdapter = true)
+internal data class SpeedrunRunStorageEnvelope(
+    val gameName: String = "",
+    val categoryName: String = "Any%",
+    val offsetMs: Long = 0L,
+    val segments: List<SpeedrunSplit> = emptyList()
+)
 
-        val safeElapsed = elapsedMs.coerceAtLeast(state.recordedSplits.lastOrNull()?.cumulativeMs ?: 0L)
-        val split = splits[index]
-        val prevCumulative = state.recordedSplits.lastOrNull()?.cumulativeMs ?: 0L
-        val segmentMs = (safeElapsed - prevCumulative).coerceAtLeast(0L)
-        val deltaVsPb = split.pbSplitTimeMs?.let { safeElapsed - it }
-        val isGold = split.bestSegmentMs != null && segmentMs < split.bestSegmentMs
-
-        val recorded = SpeedrunRecordedSplit(
-            splitId = split.id,
-            cumulativeMs = safeElapsed,
-            segmentMs = segmentMs,
-            deltaVsPbMs = deltaVsPb,
-            isGoldSegment = isGold
-        )
-        val updatedRecorded = state.recordedSplits + recorded
-        val nextIndex = index + 1
-        val finished = nextIndex >= splits.size
-
-        val pbPrompt = if (finished && (previousPbMs == null || safeElapsed < previousPbMs)) {
-            PendingPbSavePrompt(
-                finalTimeMs = safeElapsed,
-                previousPbMs = previousPbMs,
-                improvedByMs = previousPbMs?.let { it - safeElapsed }
-            )
-        } else {
-            null
-        }
-
-        return state.copy(
-            status = if (finished) SpeedrunRunStatus.FINISHED else SpeedrunRunStatus.RUNNING,
-            elapsedMs = safeElapsed,
-            currentSplitIndex = nextIndex.coerceAtMost(splits.size),
-            recordedSplits = updatedRecorded,
-            pendingPbSave = pbPrompt
-        )
-    }
-
-    fun undoLastSplit(state: SpeedrunLiveState): SpeedrunLiveState {
-        if (state.recordedSplits.isEmpty()) return state
-        val trimmed = state.recordedSplits.dropLast(1)
-        val restoredStatus = when (state.status) {
-            SpeedrunRunStatus.FINISHED -> SpeedrunRunStatus.RUNNING
-            else -> state.status
-        }
-        return state.copy(
-            status = restoredStatus,
-            currentSplitIndex = trimmed.size,
-            recordedSplits = trimmed,
-            pendingPbSave = null
-        )
-    }
-
-    fun applySavedPbToSplits(
-        splits: List<SpeedrunSplit>,
-        recordedSplits: List<SpeedrunRecordedSplit>
-    ): List<SpeedrunSplit> {
-        val byId = recordedSplits.associateBy { it.splitId }
-        return splits.map { split ->
-            val rec = byId[split.id] ?: return@map split
-            val bestSeg = split.bestSegmentMs?.let { minOf(it, rec.segmentMs) } ?: rec.segmentMs
-            split.copy(
-                bestSegmentMs = bestSeg,
-                pbSplitTimeMs = rec.cumulativeMs
-            )
-        }
-    }
-
-    fun applyBestSegmentsOnly(
-        splits: List<SpeedrunSplit>,
-        recordedSplits: List<SpeedrunRecordedSplit>
-    ): List<SpeedrunSplit> {
-        val byId = recordedSplits.associateBy { it.splitId }
-        return splits.map { split ->
-            val rec = byId[split.id] ?: return@map split
-            val bestSeg = split.bestSegmentMs?.let { minOf(it, rec.segmentMs) } ?: rec.segmentMs
-            split.copy(bestSegmentMs = bestSeg)
-        }
-    }
-}
+@JsonClass(generateAdapter = true)
+internal data class CompanionChecklistStorageEnvelope(
+    val items: List<CompanionChecklistItem> = emptyList(),
+    val notePages: List<CompanionNotePage> = emptyList(),
+    val guideBookmarks: List<CompanionGuideBookmark> = emptyList(),
+    val tweaksOverrideJson: String? = null
+)
 
 object GameCompanionCodec {
     private val moshi: Moshi = Moshi.Builder().build()
     private val checklistAdapter = moshi.adapter<List<CompanionChecklistItem>>(
         Types.newParameterizedType(List::class.java, CompanionChecklistItem::class.java)
     )
+    private val checklistEnvelopeAdapter = moshi.adapter(CompanionChecklistStorageEnvelope::class.java)
     private val splitsAdapter = moshi.adapter<List<SpeedrunSplit>>(
         Types.newParameterizedType(List::class.java, SpeedrunSplit::class.java)
     )
+    private val speedrunEnvelopeAdapter = moshi.adapter(SpeedrunRunStorageEnvelope::class.java)
 
     fun toDomain(entity: GameCompanionProfileEntity): GameCompanionProfile {
         val widgets = entity.enabledWidgetsCsv
@@ -394,10 +356,29 @@ object GameCompanionCodec {
             .mapNotNull { GameCompanionWidget.fromId(it) }
             .let { CompanionProfileRules.normalizeWidgets(it) }
 
-        val checklist = runCatching {
-            checklistAdapter.fromJson(entity.checklistJson).orEmpty()
-        }.getOrDefault(emptyList())
-            .filter { it.id.isNotBlank() || it.text.isNotBlank() }
+        val rawChecklist = entity.checklistJson.trim()
+        val checklist: List<CompanionChecklistItem>
+        val notePages: List<CompanionNotePage>
+        val guideBookmarks: List<CompanionGuideBookmark>
+        val tweaksOverride: CompanionTweaksConfig?
+
+        if (rawChecklist.startsWith("{")) {
+            val env = runCatching { checklistEnvelopeAdapter.fromJson(rawChecklist) }.getOrNull()
+            checklist = env?.items.orEmpty().filter { it.id.isNotBlank() || it.text.isNotBlank() }
+            notePages = env?.notePages.orEmpty().filter { it.id.isNotBlank() && it.title.isNotBlank() }
+            guideBookmarks = env?.guideBookmarks.orEmpty().filter { it.id.isNotBlank() && it.url.isNotBlank() }
+            tweaksOverride = env?.tweaksOverrideJson?.takeIf { it.isNotBlank() }?.let {
+                CompanionTweaksConfig.fromJson(it)
+            }
+        } else {
+            checklist = runCatching {
+                checklistAdapter.fromJson(rawChecklist).orEmpty()
+            }.getOrDefault(emptyList())
+                .filter { it.id.isNotBlank() || it.text.isNotBlank() }
+            notePages = emptyList()
+            guideBookmarks = emptyList()
+            tweaksOverride = null
+        }
 
         val pinnedRa = entity.pinnedAchievementIdsCsv
             .split(',')
@@ -410,35 +391,95 @@ object GameCompanionCodec {
             .filter { it.isNotBlank() }
             .distinct()
 
-        val splits = runCatching {
-            splitsAdapter.fromJson(entity.speedrunSplitsJson).orEmpty()
-        }.getOrDefault(emptyList())
-            .filter { it.name.isNotBlank() }
+        val rawSplits = entity.speedrunSplitsJson.trim()
+        val speedrunGameName: String
+        val speedrunCategoryName: String
+        val speedrunOffsetMs: Long
+        val splits: List<SpeedrunSplit>
+
+        if (rawSplits.startsWith("{")) {
+            val env = runCatching { speedrunEnvelopeAdapter.fromJson(rawSplits) }.getOrNull()
+            speedrunGameName = env?.gameName.orEmpty()
+            speedrunCategoryName = env?.categoryName?.ifBlank { "Any%" } ?: "Any%"
+            speedrunOffsetMs = env?.offsetMs ?: 0L
+            splits = env?.segments.orEmpty().filter { it.name.isNotBlank() }
+        } else {
+            speedrunGameName = ""
+            speedrunCategoryName = "Any%"
+            speedrunOffsetMs = 0L
+            splits = runCatching {
+                splitsAdapter.fromJson(rawSplits).orEmpty()
+            }.getOrDefault(emptyList())
+                .filter { it.name.isNotBlank() }
+        }
 
         return GameCompanionProfile(
             gameId = entity.gameId,
             enabledWidgets = widgets,
             notesText = entity.notesText,
+            notePages = notePages,
             checklist = checklist,
             pinnedAchievementIds = pinnedRa,
             pinnedAppPackages = pinnedApps,
+            guideBookmarks = guideBookmarks,
+            speedrunGameName = speedrunGameName,
+            speedrunCategoryName = speedrunCategoryName,
+            speedrunOffsetMs = speedrunOffsetMs,
             speedrunSplits = splits,
             speedrunPbMs = entity.speedrunPbMs,
             speedrunAttempts = entity.speedrunAttempts.coerceAtLeast(0),
+            tweaksOverride = tweaksOverride,
             updatedAt = entity.updatedAt
         )
     }
 
     fun toEntity(profile: GameCompanionProfile): GameCompanionProfileEntity {
         val cleanWidgets = CompanionProfileRules.normalizeWidgets(profile.enabledWidgets)
+        val hasExtendedChecklistData = profile.notePages.isNotEmpty() ||
+            profile.guideBookmarks.isNotEmpty() ||
+            profile.tweaksOverride != null
+        val checklistJson = if (hasExtendedChecklistData) {
+            runCatching {
+                checklistEnvelopeAdapter.toJson(
+                    CompanionChecklistStorageEnvelope(
+                        items = profile.checklist,
+                        notePages = profile.notePages,
+                        guideBookmarks = profile.guideBookmarks,
+                        tweaksOverrideJson = profile.tweaksOverride?.toJson()
+                    )
+                )
+            }.getOrDefault("[]")
+        } else {
+            runCatching { checklistAdapter.toJson(profile.checklist) }.getOrDefault("[]")
+        }
+
+        val hasExtendedSpeedrunData = profile.speedrunGameName.isNotBlank() ||
+            profile.speedrunCategoryName != "Any%" ||
+            profile.speedrunOffsetMs != 0L ||
+            profile.speedrunSplits.any { it.segmentHistory.isNotEmpty() || it.currentSplitTimeMs != null }
+        val speedrunJson = if (hasExtendedSpeedrunData) {
+            runCatching {
+                speedrunEnvelopeAdapter.toJson(
+                    SpeedrunRunStorageEnvelope(
+                        gameName = profile.speedrunGameName,
+                        categoryName = profile.speedrunCategoryName.ifBlank { "Any%" },
+                        offsetMs = profile.speedrunOffsetMs,
+                        segments = profile.speedrunSplits
+                    )
+                )
+            }.getOrDefault("[]")
+        } else {
+            runCatching { splitsAdapter.toJson(profile.speedrunSplits) }.getOrDefault("[]")
+        }
+
         return GameCompanionProfileEntity(
             gameId = profile.gameId,
             enabledWidgetsCsv = cleanWidgets.joinToString(",") { it.id },
             notesText = profile.notesText,
-            checklistJson = runCatching { checklistAdapter.toJson(profile.checklist) }.getOrDefault("[]"),
+            checklistJson = checklistJson,
             pinnedAchievementIdsCsv = profile.pinnedAchievementIds.sorted().joinToString(","),
             pinnedAppPackagesCsv = profile.pinnedAppPackages.map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString(","),
-            speedrunSplitsJson = runCatching { splitsAdapter.toJson(profile.speedrunSplits) }.getOrDefault("[]"),
+            speedrunSplitsJson = speedrunJson,
             speedrunPbMs = profile.speedrunPbMs,
             speedrunAttempts = profile.speedrunAttempts.coerceAtLeast(0),
             updatedAt = if (profile.updatedAt > 0L) profile.updatedAt else System.currentTimeMillis()

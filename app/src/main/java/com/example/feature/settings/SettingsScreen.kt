@@ -174,10 +174,12 @@ fun SettingsScreen(
     onImportEmulatorConfig: () -> Unit = {},
     onClearImageCache: () -> Unit = {},
     onClearUpdateApks: () -> Unit = {},
-    onSaveGitHubAndCheckUpdates: (String, String, Boolean, Boolean) -> Unit,
+    onScanForUpdates: () -> Unit = {},
+    onStartUpdateDownload: (com.example.data.remote.GitHubReleaseInfo) -> Unit = {},
+    onCancelUpdateDownload: () -> Unit = {},
+    onPrepareUpdateInstall: (com.example.data.remote.GitHubReleaseInfo) -> Unit = {},
     onSetIncludePreReleases: (Boolean) -> Unit,
     onSetAutoCheckUpdates: (Boolean) -> Unit,
-    onOpenUpdateDialog: () -> Unit,
     onClearCredentials: () -> Unit,
     onRefreshStoragePermission: () -> Unit,
     installedEmulatorCount: Int = 0,
@@ -232,9 +234,6 @@ fun SettingsScreen(
         mutableStateOf(settings.secondaryRomsPath)
     }
     var pendingPickTarget by remember { mutableStateOf(FolderPickTarget.WORKSPACE_ROOT) }
-
-    var githubRepoInput by remember(settings.githubRepo) { mutableStateOf(settings.githubRepo) }
-    var githubTokenInput by remember(settings.githubToken) { mutableStateOf(settings.githubToken) }
 
     LaunchedEffect(
         settings.workspaceRootPath,
@@ -574,8 +573,6 @@ fun SettingsScreen(
             }
 
             SettingsCategory.UPDATES_ABOUT -> {
-                add(SettingsRowSpec("github_repo_input", SettingsRowBehavior.TextField))
-                add(SettingsRowSpec("github_token_input", SettingsRowBehavior.TextField))
                 add(SettingsRowSpec("github_prereleases", SettingsRowBehavior.Toggle({ settings.includePreReleases }, onSetIncludePreReleases)))
                 add(SettingsRowSpec("github_autocheck", SettingsRowBehavior.Toggle({ settings.autoCheckUpdates }, onSetAutoCheckUpdates)))
                 add(
@@ -858,23 +855,14 @@ fun SettingsScreen(
         GitHubUpdatesSettingsCard(
             settings = settings,
             updateCheckState = uiState.updateCheckState,
-            githubRepoInput = githubRepoInput,
-            githubTokenInput = githubTokenInput,
-            onRepoChange = { githubRepoInput = it },
-            onTokenChange = { githubTokenInput = it },
+            apkDownloadState = uiState.apkDownloadState,
             onSetIncludePreReleases = onSetIncludePreReleases,
             onSetAutoCheckUpdates = onSetAutoCheckUpdates,
-            onSaveAndCheck = {
-                onSaveGitHubAndCheckUpdates(
-                    githubRepoInput,
-                    githubTokenInput,
-                    settings.includePreReleases,
-                    settings.autoCheckUpdates
-                )
-            },
-            onOpenUpdateDialog = onOpenUpdateDialog,
-            inlineFeedback = uiState.inlineFeedback["updates"],
-            onSetTextEditing = onSetSettingsTextEditing
+            onScanForUpdates = onScanForUpdates,
+            onStartDownload = onStartUpdateDownload,
+            onCancelDownload = onCancelUpdateDownload,
+            onPrepareInstall = onPrepareUpdateInstall,
+            inlineFeedback = uiState.inlineFeedback["updates"]
         )
     }
 
@@ -882,10 +870,7 @@ fun SettingsScreen(
         AboutKoreDsSettingsCard(
             settings = settings,
             isDualScreenModeActive = isDualScreenModeActive,
-            onClearAllCredentials = {
-                githubTokenInput = ""
-                onClearCredentials()
-            },
+            onClearAllCredentials = onClearCredentials,
             inlineFeedback = uiState.inlineFeedback["about"]
         )
     }

@@ -247,4 +247,11 @@
     <string name="settings_immersive_mode_desc">Hide Android top status bar and bottom navigation bar (swipe from screen edge to peek)</string>
     <string name="settings_swap_ab_signals_title">Swap Physical A/B Signals</string>
     <string name="settings_swap_ab_signals_desc">Flip physical East/South button codes if your handheld OS already swaps A/B at the firmware level</string>
+    <string name="settings_updates_scan_button">Scan for Updates</string>
+    <string name="settings_updates_scanning_button">Scanning…</string>
+    <string name="settings_updates_download_button">Download</string>
+    <string name="settings_updates_install_button">Install</string>
+    <string name="settings_updates_cancel_download_cd">Cancel update download</string>
+    <string name="whats_new_kicker">WHAT\'S NEW IN KOREDS</string>
+    <string name="whats_new_dismiss_button">Dismiss</string>
 </resources>

@@ -61,7 +61,10 @@ import com.example.feature.emulator.EmulatorManagerCompanionView
 import com.example.feature.gamecompanion.GameCompanionDeck
 import com.example.feature.gamecompanion.GameCompanionUiState
 import com.example.feature.gamecompanion.GameCompanionViewModel
+import com.example.feature.gamecompanion.ReturnPillSide
+import com.example.feature.gamecompanion.ReturnPillSize
 import com.example.feature.gamecompanion.SecondaryDisplayLauncher
+import com.example.feature.gamecompanion.rememberCompanionSafActions
 import com.example.feature.library.LocalConsoleCompanionView
 import com.example.feature.library.LocalGameCompanionView
 import com.example.feature.library.LocalLibraryViewModel
@@ -107,7 +110,7 @@ fun CompanionDeckHost(
     gameCompanionViewModel: GameCompanionViewModel? = null,
     onToggleSecondaryManualSleep: () -> Unit = {},
     onSetOverlayImeFocusable: (Boolean) -> Unit = {},
-    onSetOverlayMinimizedToPill: (Boolean) -> Unit = {},
+    onSetOverlayMinimizedToPill: (minimized: Boolean, alignLeft: Boolean) -> Unit = { _, _ -> },
     getSecondaryDisplayId: () -> Int? = { null },
     onReturnToKoreDs: () -> Unit = {},
     allowRuntimePermissionLaunchers: Boolean,
@@ -155,25 +158,50 @@ fun CompanionDeckHost(
 
     // 100% Pure Full-Screen In-Game Companion bypasses launcher header strip & outer padding completely
     if (isGameCompanionActive && activeCompanionGame != null && gameCompanionViewModel != null) {
+        val profile = gameCompanionState.profileFor(activeCompanionGame.id)
+        val effectiveTweaks = gameCompanionState.effectiveTweaksFor(activeCompanionGame.id)
+        val pillTweaks = effectiveTweaks.quickApps
+        val alignPillLeft = pillTweaks.returnPillSide == ReturnPillSide.LEFT
+
         if (forceLocalGameOverlay && gameCompanionState.isOverlayMinimizedToPill) {
-            // Tiny floating edge pill on Screen 2 to restore the full Game Companion anytime
+            var pillFaded by remember(activeCompanionGame.id, pillTweaks.returnPillAutoFade) {
+                mutableStateOf(false)
+            }
+            LaunchedEffect(activeCompanionGame.id, pillTweaks.returnPillAutoFade) {
+                pillFaded = false
+                if (pillTweaks.returnPillAutoFade) {
+                    delay(4_000L)
+                    pillFaded = true
+                }
+            }
+            val pillAlpha = if (pillFaded) {
+                (pillTweaks.returnPillOpacity * 0.45f).coerceIn(0.22f, 1f)
+            } else {
+                pillTweaks.returnPillOpacity.coerceIn(0.35f, 1f)
+            }
+            val pillShape = if (alignPillLeft) {
+                androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 999.dp, bottomEnd = 999.dp)
+            } else {
+                androidx.compose.foundation.shape.RoundedCornerShape(topStart = 999.dp, bottomStart = 999.dp)
+            }
+            val (padH, padV, iconDp) = when (pillTweaks.returnPillSize) {
+                ReturnPillSize.MINI -> Triple(9.dp, 10.dp, 16.dp)
+                ReturnPillSize.STANDARD -> Triple(12.dp, 14.dp, 18.dp)
+            }
             androidx.compose.material3.Surface(
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(
-                    topStart = 999.dp,
-                    bottomStart = 999.dp
-                ),
-                color = com.example.ui.theme.ObsidianDeck.copy(alpha = 0.92f),
-                border = androidx.compose.foundation.BorderStroke(1.5.dp, KoreCyan),
+                shape = pillShape,
+                color = com.example.ui.theme.ObsidianDeck.copy(alpha = pillAlpha),
+                border = androidx.compose.foundation.BorderStroke(1.5.dp, KoreCyan.copy(alpha = pillAlpha)),
                 shadowElevation = 8.dp,
                 modifier = Modifier
                     .clickable {
-                        onSetOverlayMinimizedToPill(false)
+                        onSetOverlayMinimizedToPill(false, alignPillLeft)
                         gameCompanionViewModel.setOverlayMinimizedToPill(false)
                     }
                     .testTag("companion_floating_edge_return_pill")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+                    modifier = Modifier.padding(horizontal = padH, vertical = padV),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -181,36 +209,59 @@ fun CompanionDeckHost(
                         imageVector = androidx.compose.material.icons.Icons.Filled.Visibility,
                         contentDescription = "Return to Game Companion",
                         tint = KoreCyan,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(iconDp)
                     )
                     Text(
                         text = "Kore",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = androidx.compose.ui.graphics.Color.White
+                        color = androidx.compose.ui.graphics.Color.White.copy(alpha = pillAlpha)
                     )
                 }
             }
             return
         }
 
-        val profile = gameCompanionState.profileFor(activeCompanionGame.id)
+        val safActions = rememberCompanionSafActions(
+            gameId = activeCompanionGame.id,
+            gameTitle = activeCompanionGame.displayTitle,
+            profile = profile,
+            viewModel = gameCompanionViewModel
+        )
+
         GameCompanionDeck(
             game = activeCompanionGame,
             profile = profile,
             sessionElapsedMs = gameCompanionState.sessionElapsedMs,
             speedrunState = gameCompanionState.speedrunState,
-            showCentiseconds = settings.speedrunShowCentiseconds,
-            splitHapticsEnabled = settings.speedrunSplitHaptics,
+            tweaks = effectiveTweaks,
+            shortcutsConfig = gameCompanionState.shortcutsConfig,
+            isExternalKeyboardConnected = gameCompanionState.shortcutCapture.isExternalKeyboardConnected,
+            pendingImportPreview = gameCompanionState.pendingImportPreview,
+            companionNotice = gameCompanionState.companionNotice,
+            recentQuickApps = gameCompanionState.recentQuickApps,
+            recentWalkthroughQueries = gameCompanionState.recentWalkthroughQueries,
             focusHapticsEnabled = settings.focusHapticsEnabled,
             isRaConfigured = settings.showTrophiesPage && settings.isRaConfigured,
             raAchievements = gameCompanionState.activeRaAchievements,
             isRaRefreshing = gameCompanionState.isRaRefreshing,
-            raAutoRefresh60sEnabled = gameCompanionState.raAutoRefreshEnabled,
             activeWalkthroughEngine = gameCompanionState.activeWalkthroughEngine,
             installedApps = libraryState.installedApps,
             effectiveRomsPath = settings.effectiveRomsPath,
             isManualOledDimmed = gameCompanionState.isManualOledDimmed,
             isPreviewMode = isPreviewMode,
+            onSetPerGameOverride = { enabled ->
+                gameCompanionViewModel.setGameTweaksOverrideEnabled(activeCompanionGame.id, enabled)
+            },
+            onUpdateEffectiveTweaks = { transform ->
+                gameCompanionViewModel.updateEffectiveTweaks(activeCompanionGame.id, transform)
+            },
+            onResetTweaksCategory = { category ->
+                gameCompanionViewModel.resetTweaksCategory(category, activeCompanionGame.id)
+            },
+            onToggleHotkeysEnabled = { enabled ->
+                gameCompanionViewModel.updateShortcutsConfig { it.copy(hotkeysEnabled = enabled) }
+            },
+            onDismissCompanionNotice = gameCompanionViewModel::dismissCompanionNotice,
             onToggleWidget = { widget -> gameCompanionViewModel.toggleWidget(activeCompanionGame.id, widget) },
             onMoveWidget = { from, to -> gameCompanionViewModel.moveWidget(activeCompanionGame.id, from, to) },
             onResetHomeOnly = { gameCompanionViewModel.resetGameToHomeOnly(activeCompanionGame.id) },
@@ -219,50 +270,84 @@ fun CompanionDeckHost(
                 gameCompanionViewModel.setRaRefreshing(true)
                 raViewModel.onLocalGameHighlighted(activeCompanionGame, settings)
             },
-            onSetRaAutoRefresh60s = gameCompanionViewModel::setRaAutoRefreshEnabled,
             onStartSpeedrun = { gameCompanionViewModel.startSpeedrun(activeCompanionGame.id) },
             onPauseSpeedrun = gameCompanionViewModel::pauseSpeedrun,
             onSplitSpeedrun = { gameCompanionViewModel.recordSpeedrunSplit(activeCompanionGame.id) },
+            onSkipSpeedrunSegment = { gameCompanionViewModel.skipSpeedrunSegment(activeCompanionGame.id) },
             onUndoSpeedrunSplit = gameCompanionViewModel::undoLastSpeedrunSplit,
             onRequestResetSpeedrun = { gameCompanionViewModel.requestResetSpeedrun(activeCompanionGame.id) },
             onConfirmResetSpeedrun = { gameCompanionViewModel.confirmResetSpeedrun(activeCompanionGame.id) },
             onDismissResetSpeedrun = gameCompanionViewModel::dismissResetSpeedrunDialog,
             onConfirmSavePb = { gameCompanionViewModel.confirmSaveNewPb(activeCompanionGame.id) },
             onDeclineSavePb = { gameCompanionViewModel.declineSaveNewPb(activeCompanionGame.id) },
+            onDismissAutoSavedPb = gameCompanionViewModel::dismissAutoSavedPbBanner,
+            onPromoteSimpleLaps = { gameCompanionViewModel.promoteSimpleLapsToSplits(activeCompanionGame.id) },
+            onUpdateSpeedrunMetadata = { gName, cat, offsetMs ->
+                gameCompanionViewModel.updateSpeedrunMetadata(activeCompanionGame.id, gName, cat, offsetMs)
+            },
             onAddSpeedrunSplit = { name -> gameCompanionViewModel.addSpeedrunSplit(activeCompanionGame.id, name) },
-            onRenameSpeedrunSplit = { id, name -> gameCompanionViewModel.renameSpeedrunSplit(activeCompanionGame.id, id, name) },
+            onUpdateSpeedrunSplitDetails = { id, name, pbMs, bestMs ->
+                gameCompanionViewModel.updateSpeedrunSplitDetails(activeCompanionGame.id, id, name, pbMs, bestMs)
+            },
             onDeleteSpeedrunSplit = { id -> gameCompanionViewModel.deleteSpeedrunSplit(activeCompanionGame.id, id) },
             onMoveSpeedrunSplit = { from, to -> gameCompanionViewModel.moveSpeedrunSplit(activeCompanionGame.id, from, to) },
+            onRequestSpeedrunImportFile = safActions.launchSpeedrunImport,
+            onApplySpeedrunImportPreview = { gameCompanionViewModel.applySpeedrunImportPreview(activeCompanionGame.id) },
+            onDismissSpeedrunImportPreview = gameCompanionViewModel::dismissSpeedrunImportPreview,
+            onRequestSpeedrunExportFormat = safActions.launchSpeedrunExport,
+            onDispatchSpeedrunKeyEvent = { code, action, repeatCount ->
+                gameCompanionViewModel.dispatchLiveSpeedrunKeyEvent(activeCompanionGame.id, code, action, repeatCount)
+            },
             onNotesChanged = { text -> gameCompanionViewModel.updateNotesText(activeCompanionGame.id, text) },
             onAppendNoteSnippet = { snippet -> gameCompanionViewModel.appendNoteSnippet(activeCompanionGame.id, snippet) },
+            onAddNotePage = { title -> gameCompanionViewModel.addNotePage(activeCompanionGame.id, title) },
+            onDeleteNotePage = { pageId -> gameCompanionViewModel.deleteNotePage(activeCompanionGame.id, pageId) },
+            onUpdateNotePageBody = { pageId, body ->
+                gameCompanionViewModel.updateNotePageBody(activeCompanionGame.id, pageId, body)
+            },
+            onAppendNotePageSnippet = { pageId, snippet ->
+                gameCompanionViewModel.appendNotePageSnippet(activeCompanionGame.id, pageId, snippet)
+            },
             onAddChecklistItem = { text -> gameCompanionViewModel.addChecklistItem(activeCompanionGame.id, text) },
             onToggleChecklistItem = { id -> gameCompanionViewModel.toggleChecklistItem(activeCompanionGame.id, id) },
             onDeleteChecklistItem = { id -> gameCompanionViewModel.deleteChecklistItem(activeCompanionGame.id, id) },
+            onResetAllChecklist = { gameCompanionViewModel.resetAllChecklistItems(activeCompanionGame.id) },
+            onExportNotes = safActions.launchNotesExport,
             onAddPinnedApp = { pkg -> gameCompanionViewModel.addPinnedApp(activeCompanionGame.id, pkg) },
             onRemovePinnedApp = { pkg -> gameCompanionViewModel.removePinnedApp(activeCompanionGame.id, pkg) },
+            onMovePinnedApp = { from, to -> gameCompanionViewModel.movePinnedApp(activeCompanionGame.id, from, to) },
             onLaunchAppOnSecondScreen = { pkg ->
                 val targetDisplay = getSecondaryDisplayId()
+                gameCompanionViewModel.recordQuickAppLaunch(pkg)
                 if (forceLocalGameOverlay) {
                     onSetOverlayImeFocusable(false)
-                    onSetOverlayMinimizedToPill(true)
+                    onSetOverlayMinimizedToPill(true, alignPillLeft)
                     gameCompanionViewModel.setOverlayMinimizedToPill(true)
                 }
                 SecondaryDisplayLauncher.launchAppOnDisplay(context, pkg, targetDisplay)
             },
             onSelectWalkthroughEngine = { engine -> gameCompanionViewModel.setWalkthroughEngine(engine) },
             onLaunchUrlOnSecondScreen = { url ->
-                val targetDisplay = getSecondaryDisplayId()
-                if (forceLocalGameOverlay) {
+                val targetDisplay = if (effectiveTweaks.guides.openOnSecondScreen) getSecondaryDisplayId() else null
+                if (forceLocalGameOverlay && effectiveTweaks.guides.openOnSecondScreen) {
                     onSetOverlayImeFocusable(false)
-                    onSetOverlayMinimizedToPill(true)
+                    onSetOverlayMinimizedToPill(true, alignPillLeft)
                     gameCompanionViewModel.setOverlayMinimizedToPill(true)
                 }
                 SecondaryDisplayLauncher.launchUrlOnDisplay(context, url, targetDisplay)
             },
+            onRecordWalkthroughSearch = gameCompanionViewModel::recordWalkthroughSearch,
+            onClearWalkthroughHistory = gameCompanionViewModel::clearWalkthroughHistory,
+            onAddGuideBookmark = { title, url ->
+                gameCompanionViewModel.addGuideBookmark(activeCompanionGame.id, title, url)
+            },
+            onDeleteGuideBookmark = { bookmarkId ->
+                gameCompanionViewModel.deleteGuideBookmark(activeCompanionGame.id, bookmarkId)
+            },
             onSetManualOledDimmed = gameCompanionViewModel::setManualOledDimmed,
             onReturnToKoreDs = {
                 onSetOverlayImeFocusable(false)
-                onSetOverlayMinimizedToPill(false)
+                onSetOverlayMinimizedToPill(false, alignPillLeft)
                 gameCompanionViewModel.endLiveSession()
                 onReturnToKoreDs()
             },

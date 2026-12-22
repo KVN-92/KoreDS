@@ -24,6 +24,8 @@ import com.example.data.local.UserSettings
 import com.example.data.remote.ApkUpdateDownloadState
 import com.example.data.remote.GitHubReleaseInfo
 import com.example.data.remote.UpdateCheckState
+import com.example.feature.updates.WhatsNewEvaluator
+import com.example.feature.updates.WhatsNewSplashContent
 import com.example.service.KoreNotificationHelper
 import com.example.system.AppRefreshRate
 import com.example.system.ControllerKeyCatalog
@@ -61,7 +63,8 @@ data class SettingsUiState(
     val removableVolumes: List<String> = emptyList(),
     val pendingFullBackupRestore: PortableFullBackup? = null,
     val inlineFeedback: Map<String, InlineCardFeedback> = emptyMap(),
-    val focusedSettingRowId: String? = null
+    val focusedSettingRowId: String? = null,
+    val activeWhatsNewSplash: WhatsNewSplashContent? = null
 )
 
 fun defaultUserSettings(): UserSettings = UserSettings(
@@ -141,6 +144,9 @@ class SettingsViewModel(
     private val _focusedSettingRowId = MutableStateFlow<String?>(null)
     val focusedSettingRowId: StateFlow<String?> = _focusedSettingRowId.asStateFlow()
 
+    private val _activeWhatsNewSplash = MutableStateFlow<WhatsNewSplashContent?>(null)
+    val activeWhatsNewSplash: StateFlow<WhatsNewSplashContent?> = _activeWhatsNewSplash.asStateFlow()
+
     private var apkDownloadJob: Job? = null
 
     val uiState: StateFlow<SettingsUiState> = combine(
@@ -150,8 +156,8 @@ class SettingsViewModel(
         combine(_hardwareTelemetry, _controllerTesterState, _focusedSettingRowId) { tel, pad, focusedRow ->
             SettingsCompanionSlice(tel, pad, focusedRow)
         },
-        combine(_updateCheckState, _showUpdateDialog, _apkDownloadState) { check, dialog, dl ->
-            SettingsUpdateSlice(check, dialog, dl)
+        combine(_updateCheckState, _showUpdateDialog, _apkDownloadState, _activeWhatsNewSplash) { check, dialog, dl, whatsNew ->
+            SettingsUpdateSlice(check, dialog, dl, whatsNew)
         },
         combine(_storageMaintenance, _removableVolumes, _pendingFullBackupRestore) { maint, vols, pendingRestore ->
             SettingsMaintenanceSlice(maint, vols, pendingRestore)
@@ -172,7 +178,8 @@ class SettingsViewModel(
             removableVolumes = maint.removableVolumes,
             pendingFullBackupRestore = maint.pendingRestore,
             inlineFeedback = inlineMap,
-            focusedSettingRowId = companion.focusedRowId
+            focusedSettingRowId = companion.focusedRowId,
+            activeWhatsNewSplash = update.whatsNewSplash
         )
     }.stateIn(
         scope = viewModelScope,
@@ -187,17 +194,57 @@ class SettingsViewModel(
     init {
         viewModelScope.launch {
             val currentSettings = preferences.settingsFlow.first()
+            evaluatePostUpdateWhatsNew(currentSettings)
             refreshPermissions()
             refreshWorkspaceStatus(currentSettings)
             refreshStorageMaintenance(currentSettings)
             if (currentSettings.autoCheckUpdates && currentSettings.isGitHubUpdatesConfigured) {
                 checkForGitHubUpdates(
                     manual = false,
-                    explicitRepo = currentSettings.githubRepo,
-                    explicitToken = currentSettings.githubToken,
+                    explicitRepo = com.example.data.local.DEFAULT_GITHUB_REPO,
+                    explicitToken = "",
                     explicitIncludePre = currentSettings.includePreReleases
                 )
             }
+        }
+    }
+
+    private suspend fun evaluatePostUpdateWhatsNew(currentSettings: UserSettings) {
+        val installedCode = BuildConfig.VERSION_CODE
+        val installedName = BuildConfig.VERSION_NAME
+        val shouldShow = WhatsNewEvaluator.shouldShowSplash(
+            installedVersionCode = installedCode,
+            installedVersionName = installedName,
+            lastSeenVersionCode = currentSettings.lastSeenVersionCode,
+            lastSeenVersionName = currentSettings.lastSeenVersionName,
+            pendingWhatsNewTag = currentSettings.pendingWhatsNewTag
+        )
+        if (shouldShow) {
+            _activeWhatsNewSplash.value = WhatsNewEvaluator.resolveSplashContent(
+                installedVersionName = installedName,
+                pendingTag = currentSettings.pendingWhatsNewTag,
+                pendingTitle = currentSettings.pendingWhatsNewTitle,
+                pendingNotes = currentSettings.pendingWhatsNewNotes
+            )
+        } else if (currentSettings.lastSeenVersionCode == 0 && currentSettings.lastSeenVersionName.isBlank()) {
+            preferences.markVersionSeen(installedCode, installedName)
+        }
+    }
+
+    fun dismissWhatsNewSplash() {
+        _activeWhatsNewSplash.value = null
+        viewModelScope.launch {
+            preferences.markVersionSeen(BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)
+        }
+    }
+
+    fun cachePendingWhatsNewForRelease(release: GitHubReleaseInfo) {
+        viewModelScope.launch {
+            preferences.savePendingWhatsNew(
+                tag = release.tagName,
+                title = release.name,
+                notes = release.changelogSummary
+            )
         }
     }
 
@@ -703,6 +750,11 @@ class SettingsViewModel(
                 )
             }
             result.onSuccess { apkFile ->
+                preferences.savePendingWhatsNew(
+                    tag = release.tagName,
+                    title = release.name,
+                    notes = release.changelogSummary
+                )
                 _apkDownloadState.value = ApkUpdateDownloadState.ReadyToInstall(
                     tagName = release.tagName,
                     fileName = apkFile.name,
@@ -712,7 +764,7 @@ class SettingsViewModel(
             }.onFailure { err ->
                 val message = err.localizedMessage ?: "Failed to download update APK."
                 _apkDownloadState.value = ApkUpdateDownloadState.Error(message)
-                statusBus.post(message)
+                statusBus.postInline("updates", message, isError = true)
             }
         }
     }
@@ -781,25 +833,32 @@ class SettingsViewModel(
         }
     }
 
+    fun scanForGitHubUpdatesManually() {
+        viewModelScope.launch {
+            val s = settings.value
+            preferences.setDismissedUpdateTag("")
+            checkForGitHubUpdates(
+                manual = true,
+                explicitRepo = com.example.data.local.DEFAULT_GITHUB_REPO,
+                explicitToken = "",
+                explicitIncludePre = s.includePreReleases,
+                openDialogOnManualMatch = false
+            )
+        }
+    }
+
     fun checkForGitHubUpdates(
         manual: Boolean = true,
         explicitRepo: String? = null,
         explicitToken: String? = null,
-        explicitIncludePre: Boolean? = null
+        explicitIncludePre: Boolean? = null,
+        openDialogOnManualMatch: Boolean = false
     ) {
         viewModelScope.launch {
             val s = settings.value
-            val repo = (explicitRepo ?: s.githubRepo).trim()
+            val repo = (explicitRepo ?: s.githubRepo).trim().ifBlank { com.example.data.local.DEFAULT_GITHUB_REPO }
             val token = (explicitToken ?: s.githubToken).trim()
             val includePre = explicitIncludePre ?: s.includePreReleases
-            if (repo.isBlank()) {
-                if (manual) {
-                    val msg = "Enter your GitHub owner/repo first."
-                    _updateCheckState.value = UpdateCheckState.Error(msg)
-                    statusBus.postInline("updates", msg, isError = true)
-                }
-                return@launch
-            }
 
             _updateCheckState.value = UpdateCheckState.Checking
             githubUpdateClient.fetchLatestRelease(
@@ -823,6 +882,10 @@ class SettingsViewModel(
                     installedVersionName = BuildConfig.VERSION_NAME
                 )
                 if (newer) {
+                    val currentDl = _apkDownloadState.value
+                    if (currentDl is ApkUpdateDownloadState.ReadyToInstall && currentDl.tagName != release.tagName) {
+                        _apkDownloadState.value = ApkUpdateDownloadState.Idle
+                    }
                     _updateCheckState.value = UpdateCheckState.UpdateAvailable(release)
                     KoreNotificationHelper.postUpdateAvailableNotification(
                         context = appContext,
@@ -830,8 +893,10 @@ class SettingsViewModel(
                         tagName = release.tagName,
                         isPreRelease = release.isPreRelease
                     )
-                    if (manual) {
+                    if (manual && openDialogOnManualMatch) {
                         _showUpdateDialog.value = true
+                    } else if (manual) {
+                        statusBus.postInline("updates", "Update ${release.tagName} found — press Download to fetch APK.")
                     }
                 } else {
                     _updateCheckState.value = UpdateCheckState.UpToDate(release.tagName)
@@ -876,7 +941,8 @@ class SettingsViewModel(
     private data class SettingsUpdateSlice(
         val checkState: UpdateCheckState,
         val showDialog: Boolean,
-        val downloadState: ApkUpdateDownloadState
+        val downloadState: ApkUpdateDownloadState,
+        val whatsNewSplash: WhatsNewSplashContent?
     )
 
     private data class SettingsMaintenanceSlice(

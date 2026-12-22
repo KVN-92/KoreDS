@@ -1,7 +1,9 @@
 package com.example
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
+import android.hardware.input.InputManager
 import android.os.Bundle
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -31,7 +33,12 @@ import com.example.feature.cloud.CloudLibraryViewModel
 import com.example.feature.companion.CompanionDeckHost
 import com.example.feature.emulator.EmulatorManagerShortcut
 import com.example.feature.gamecompanion.GameCompanionViewModel
+import com.example.feature.gamecompanion.PhysicalKeyboardDetector
 import com.example.feature.gamecompanion.SecondaryDisplayLauncher
+import com.example.feature.gamecompanion.SpeedrunAnalogDirection
+import com.example.feature.gamecompanion.SpeedrunAnalogStick
+import com.example.feature.gamecompanion.SpeedrunInputToken
+import com.example.feature.gamecompanion.SpeedrunShortcutMatcher
 import com.example.feature.library.LibraryShelf
 import com.example.feature.library.LocalLibraryViewModel
 import com.example.feature.retroachievements.RetroAchievementsViewModel
@@ -83,6 +90,18 @@ class MainActivity : ComponentActivity() {
     private val gameCompanionViewModel: GameCompanionViewModel by viewModels { viewModelFactory }
 
     private var dualScreenController: DualScreenController? = null
+    private var inputManager: InputManager? = null
+    private val inputDeviceListener = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) = refreshExternalKeyboardStatus()
+        override fun onInputDeviceRemoved(deviceId: Int) = refreshExternalKeyboardStatus()
+        override fun onInputDeviceChanged(deviceId: Int) = refreshExternalKeyboardStatus()
+    }
+
+    private fun refreshExternalKeyboardStatus() {
+        gameCompanionViewModel.setExternalKeyboardConnected(
+            PhysicalKeyboardDetector.isPhysicalKeyboardConnected(this)
+        )
+    }
 
     private val controllerMotionEngine: ControllerMotionEngine by lazy {
         ControllerMotionEngine(
@@ -98,6 +117,7 @@ class MainActivity : ComponentActivity() {
                     NavDirection.RIGHT -> GridNavEvent.MOVE_RIGHT
                 }
                 when {
+                    settingsViewModel.activeWhatsNewSplash.value != null -> shellViewModel.emitWhatsNewNavEvent(gridEvent)
                     shellViewModel.isQuickSettingsBladeOpen.value -> shellViewModel.emitBladeNavEvent(gridEvent)
                     isSettingsNavLocked() -> shellViewModel.emitSettingsNavEvent(gridEvent)
                     isPrimaryPageNavLocked() -> shellViewModel.emitGridNavEvent(gridEvent)
@@ -326,6 +346,7 @@ class MainActivity : ComponentActivity() {
             shellViewModel.hasInlineModalOpen.value ||
             libraryViewModel.missingEmulatorPrompt.value != null ||
             settingsViewModel.showUpdateDialog.value ||
+            settingsViewModel.activeWhatsNewSplash.value != null ||
             settingsViewModel.pendingFullBackupRestore.value != null
     }
 
@@ -488,6 +509,11 @@ class MainActivity : ComponentActivity() {
 
     private fun handleUnifiedBackAction(): Boolean {
         val s = settingsViewModel.settings.value
+        if (gameCompanionViewModel.isCapturingShortcut) {
+            gameCompanionViewModel.cancelShortcutCapture()
+            UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
+            return true
+        }
         if (gameCompanionViewModel.uiState.value.isLivePreviewOpen) {
             gameCompanionViewModel.closeLivePreview()
             UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
@@ -499,6 +525,11 @@ class MainActivity : ComponentActivity() {
         }
         if (settingsViewModel.pendingFullBackupRestore.value != null) {
             settingsViewModel.cancelFullBackupRestore()
+            UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
+            return true
+        }
+        if (settingsViewModel.activeWhatsNewSplash.value != null) {
+            settingsViewModel.dismissWhatsNewSplash()
             UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
             return true
         }
@@ -565,6 +596,10 @@ class MainActivity : ComponentActivity() {
         RefreshRateController.applyToWindow(window, initialSettings.appRefreshRate)
         ImmersiveModeController.applyToWindow(window, initialSettings.immersiveMode)
 
+        inputManager = getSystemService(Context.INPUT_SERVICE) as? InputManager
+        inputManager?.registerInputDeviceListener(inputDeviceListener, null)
+        refreshExternalKeyboardStatus()
+
         dualScreenController = DualScreenController(
             context = this,
             lifecycleOwner = this,
@@ -614,28 +649,33 @@ class MainActivity : ComponentActivity() {
                 }
             },
             overlayContent = {
-                KoreDSTheme {
-                    CompanionDeckHost(
-                        shellViewModel = shellViewModel,
-                        libraryViewModel = libraryViewModel,
-                        cloudViewModel = cloudViewModel,
-                        raViewModel = raViewModel,
-                        settingsViewModel = settingsViewModel,
-                        gameCompanionViewModel = gameCompanionViewModel,
-                        onPrepareSecondaryDisplay = ::prepareSecondaryForLaunch,
-                        onToggleSecondaryManualSleep = ::toggleSecondaryManualSleep,
-                        onSetOverlayImeFocusable = { focusable ->
-                            dualScreenController?.setOverlayImeFocusable(focusable)
-                        },
-                        onSetOverlayMinimizedToPill = { minimized ->
-                            dualScreenController?.setOverlayMinimizedToEdgePill(minimized)
-                        },
-                        getSecondaryDisplayId = { dualScreenController?.getSecondaryDisplayId() },
-                        onReturnToKoreDs = { SecondaryDisplayLauncher.returnToKoreDs(this@MainActivity) },
-                        allowRuntimePermissionLaunchers = false,
-                        forceLocalGameOverlay = true,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                CompositionLocalProvider(
+                    LocalActivityResultRegistryOwner provides this@MainActivity,
+                    LocalOnBackPressedDispatcherOwner provides this@MainActivity
+                ) {
+                    KoreDSTheme {
+                        CompanionDeckHost(
+                            shellViewModel = shellViewModel,
+                            libraryViewModel = libraryViewModel,
+                            cloudViewModel = cloudViewModel,
+                            raViewModel = raViewModel,
+                            settingsViewModel = settingsViewModel,
+                            gameCompanionViewModel = gameCompanionViewModel,
+                            onPrepareSecondaryDisplay = ::prepareSecondaryForLaunch,
+                            onToggleSecondaryManualSleep = ::toggleSecondaryManualSleep,
+                            onSetOverlayImeFocusable = { focusable ->
+                                dualScreenController?.setOverlayImeFocusable(focusable)
+                            },
+                            onSetOverlayMinimizedToPill = { minimized, alignLeft ->
+                                dualScreenController?.setOverlayMinimizedToEdgePill(minimized, alignLeft)
+                            },
+                            getSecondaryDisplayId = { dualScreenController?.getSecondaryDisplayId() },
+                            onReturnToKoreDs = { SecondaryDisplayLauncher.returnToKoreDs(this@MainActivity) },
+                            allowRuntimePermissionLaunchers = false,
+                            forceLocalGameOverlay = true,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
         )
@@ -758,6 +798,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        inputManager?.unregisterInputDeviceListener(inputDeviceListener)
         controllerMotionEngine.reset()
         tapHoldTracker.cancelAll()
         dualScreenController?.stop()
@@ -818,8 +859,57 @@ class MainActivity : ComponentActivity() {
             !shellSnap.isSecondaryReleasedForLaunch
     }
 
+    private fun extractVirtualAnalogTokens(
+        leftX: Float,
+        leftY: Float,
+        rightX: Float,
+        rightY: Float,
+        threshold: Float = 0.65f
+    ): List<SpeedrunInputToken> {
+        val out = mutableListOf<SpeedrunInputToken>()
+        fun addAxis(stick: SpeedrunAnalogStick, x: Float, y: Float) {
+            val ax = kotlin.math.abs(x)
+            val ay = kotlin.math.abs(y)
+            if (ax < threshold && ay < threshold) return
+            if (ax >= ay) {
+                out += SpeedrunInputToken.analog(
+                    stick,
+                    if (x > 0f) SpeedrunAnalogDirection.RIGHT else SpeedrunAnalogDirection.LEFT
+                )
+            } else {
+                out += SpeedrunInputToken.analog(
+                    stick,
+                    if (y > 0f) SpeedrunAnalogDirection.DOWN else SpeedrunAnalogDirection.UP
+                )
+            }
+        }
+        addAxis(SpeedrunAnalogStick.LEFT, leftX, leftY)
+        addAxis(SpeedrunAnalogStick.RIGHT, rightX, rightY)
+        return out
+    }
+
     private fun dispatchVirtualAxes() {
         if (currentFocus is EditText) return
+        if (gameCompanionViewModel.isCapturingShortcut) {
+            extractVirtualAnalogTokens(virtualLeftX, virtualLeftY, virtualRightX, virtualRightY).forEach { token ->
+                gameCompanionViewModel.feedCapturedInputToken(token)
+            }
+            return
+        }
+        val previewGameId = gameCompanionViewModel.uiState.value
+            .takeIf { it.isLivePreviewOpen }?.previewGame?.id
+        if (previewGameId != null) {
+            if (gameCompanionViewModel.dispatchLiveSpeedrunAnalogAxes(
+                    gameId = previewGameId,
+                    leftX = virtualLeftX,
+                    leftY = virtualLeftY,
+                    rightX = virtualRightX,
+                    rightY = virtualRightY
+                )
+            ) {
+                return
+            }
+        }
         if (settingsViewModel.controllerTesterState.value.isCapturing) {
             settingsViewModel.onControllerTestStickAxes(
                 leftX = virtualLeftX,
@@ -854,6 +944,24 @@ class MainActivity : ComponentActivity() {
             val leftY = ev.getAxisValue(MotionEvent.AXIS_Y)
             val rightX = ev.getAxisValue(MotionEvent.AXIS_Z)
             val rightY = ev.getAxisValue(MotionEvent.AXIS_RZ)
+            if (gameCompanionViewModel.isCapturingShortcut) {
+                SpeedrunShortcutMatcher.extractAnalogDirectionFromMotion(ev).forEach { token ->
+                    gameCompanionViewModel.feedCapturedInputToken(token)
+                }
+                return true
+            }
+            val previewGameId = gameCompanionViewModel.uiState.value
+                .takeIf { it.isLivePreviewOpen }?.previewGame?.id
+            if (previewGameId != null && gameCompanionViewModel.dispatchLiveSpeedrunAnalogAxes(
+                    gameId = previewGameId,
+                    leftX = leftX,
+                    leftY = leftY,
+                    rightX = rightX,
+                    rightY = rightY
+                )
+            ) {
+                return true
+            }
             if (settingsViewModel.controllerTesterState.value.isCapturing) {
                 settingsViewModel.onControllerTestStickAxes(leftX, leftY, rightX, rightY)
                 return true
@@ -922,6 +1030,35 @@ class MainActivity : ComponentActivity() {
             swapPhysicalAbSignals = s.swapPhysicalAbSignals
         )
 
+        // Priority 1: Live press-to-bind capture inside Settings -> Game Companion -> Speedrun
+        if (gameCompanionViewModel.isCapturingShortcut) {
+            if (resolvedKeyCode == KeyEvent.KEYCODE_BACK || resolvedKeyCode == KeyEvent.KEYCODE_ESCAPE) {
+                if (action == KeyEvent.ACTION_DOWN && repeatCount == 0) {
+                    gameCompanionViewModel.cancelShortcutCapture()
+                }
+                return true
+            }
+            if (action == KeyEvent.ACTION_DOWN && repeatCount == 0) {
+                gameCompanionViewModel.feedCapturedInputToken(SpeedrunInputToken.key(resolvedKeyCode))
+            }
+            return true
+        }
+
+        // Priority 2: Focused Companion Live Preview speedrun hotkeys (never steals emulator input)
+        val previewGameId = gameCompanionViewModel.uiState.value
+            .takeIf { it.isLivePreviewOpen }?.previewGame?.id
+        if (previewGameId != null &&
+            (action == KeyEvent.ACTION_DOWN || action == KeyEvent.ACTION_UP) &&
+            gameCompanionViewModel.dispatchLiveSpeedrunKeyEvent(
+                gameId = previewGameId,
+                keyCode = resolvedKeyCode,
+                action = action,
+                repeatCount = repeatCount
+            )
+        ) {
+            return true
+        }
+
         val isPadCapturing = settingsViewModel.controllerTesterState.value.isCapturing
         val isNativeEditText = currentFocus is EditText
         val isAnyTextEditing = isNativeEditText ||
@@ -951,7 +1088,8 @@ class MainActivity : ComponentActivity() {
         val primaryNavLocked = isPrimaryPageNavLocked()
         val settingsNavLocked = isSettingsNavLocked()
         val quickBladeOpen = shellViewModel.isQuickSettingsBladeOpen.value
-        val pageShortcutsEnabled = !hasActiveModal() && !quickBladeOpen && currentTab in setOf(
+        val whatsNewOpen = settingsViewModel.activeWhatsNewSplash.value != null
+        val pageShortcutsEnabled = !hasActiveModal() && !quickBladeOpen && !whatsNewOpen && currentTab in setOf(
             KoreTab.HOME,
             KoreTab.LOCAL_LIBRARY,
             KoreTab.ANDROID_APPS,
@@ -1029,8 +1167,8 @@ class MainActivity : ComponentActivity() {
             isEmulatorManagerOpen = emuManagerOpen,
             isGameGridOpen = gameGridOpen || isAndroidAppsGridActive() || isEmulatorPickerTriggerActive(),
             isSettingsTabOpen = settingsTabOpen,
-            isGridNavLocked = quickBladeOpen || primaryNavLocked || settingsNavLocked,
-            isQuickBladeOpen = quickBladeOpen,
+            isGridNavLocked = whatsNewOpen || quickBladeOpen || primaryNavLocked || settingsNavLocked,
+            isQuickBladeOpen = quickBladeOpen || whatsNewOpen,
             onGridDpadDown = { dir ->
                 controllerMotionEngine.onDigitalDpadDown(dir, s.smoothRepeatScroll)
             },
@@ -1041,6 +1179,7 @@ class MainActivity : ComponentActivity() {
                 HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
                 UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
                 when {
+                    whatsNewOpen -> shellViewModel.emitWhatsNewNavEvent(GridNavEvent.CONFIRM)
                     quickBladeOpen -> shellViewModel.emitBladeNavEvent(GridNavEvent.CONFIRM)
                     settingsNavLocked -> shellViewModel.emitSettingsNavEvent(GridNavEvent.CONFIRM)
                     else -> shellViewModel.emitGridNavEvent(GridNavEvent.CONFIRM)

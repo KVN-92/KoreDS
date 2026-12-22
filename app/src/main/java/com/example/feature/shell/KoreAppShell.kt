@@ -75,6 +75,7 @@ import com.example.feature.gamecompanion.GameCompanionSettingsCard
 import com.example.feature.gamecompanion.GameCompanionUiState
 import com.example.feature.gamecompanion.GameCompanionViewModel
 import com.example.feature.gamecompanion.SecondaryDisplayLauncher
+import com.example.feature.gamecompanion.rememberCompanionSafActions
 import com.example.feature.home.HomeScreen
 import com.example.feature.library.CollectionsManagerDialog
 import com.example.feature.library.LibraryShelf
@@ -1300,10 +1301,12 @@ fun MainAppDeck(
                                     onImportEmulatorConfig = libraryViewModel::importEmulatorConfigJson,
                                     onClearImageCache = settingsViewModel::clearImageCache,
                                     onClearUpdateApks = settingsViewModel::clearUpdateApks,
-                                    onSaveGitHubAndCheckUpdates = settingsViewModel::saveGitHubUpdateSettingsAndCheck,
+                                    onScanForUpdates = settingsViewModel::scanForGitHubUpdatesManually,
+                                    onStartUpdateDownload = settingsViewModel::downloadApkUpdate,
+                                    onCancelUpdateDownload = settingsViewModel::cancelApkUpdateDownload,
+                                    onPrepareUpdateInstall = settingsViewModel::cachePendingWhatsNewForRelease,
                                     onSetIncludePreReleases = settingsViewModel::setIncludePreReleases,
                                     onSetAutoCheckUpdates = settingsViewModel::setAutoCheckUpdates,
-                                    onOpenUpdateDialog = settingsViewModel::openUpdateDialog,
                                     onClearCredentials = {
                                         settingsViewModel.clearSavedCredentials {
                                             cloudViewModel.clearSession()
@@ -1333,10 +1336,6 @@ fun MainAppDeck(
                                                 companionState = gameCompanionState,
                                                 inlineFeedback = settingsState.inlineFeedback["game_companion"],
                                                 onSetPersistentOverlay = settingsViewModel::setPersistentSecondaryOverlay,
-                                                onSetRaAutoRefresh = settingsViewModel::setCompanionRaAutoRefresh,
-                                                onSetWalkthroughEngine = settingsViewModel::setWalkthroughSearchEngine,
-                                                onSetSpeedrunCentiseconds = settingsViewModel::setSpeedrunShowCentiseconds,
-                                                onSetSpeedrunHaptics = settingsViewModel::setSpeedrunSplitHaptics,
                                                 onSelectStudioGame = gameCompanionViewModel::selectStudioGame,
                                                 onToggleWidget = gameCompanionViewModel::toggleWidget,
                                                 onMoveWidget = gameCompanionViewModel::moveWidget,
@@ -1345,7 +1344,22 @@ fun MainAppDeck(
                                                 onOpenLivePreview = { previewGame ->
                                                     raViewModel.onLocalGameHighlighted(previewGame, settings)
                                                     gameCompanionViewModel.openLivePreview(previewGame)
-                                                }
+                                                },
+                                                onUpdateGlobalTweaks = gameCompanionViewModel::updateGlobalTweaks,
+                                                onApplyPlaystylePreset = gameCompanionViewModel::applyPlaystylePreset,
+                                                onResetTweaksCategory = { cat ->
+                                                    gameCompanionViewModel.resetTweaksCategory(cat)
+                                                },
+                                                onUpdateShortcutsConfig = gameCompanionViewModel::updateShortcutsConfig,
+                                                onStartShortcutCapture = gameCompanionViewModel::startShortcutCapture,
+                                                onCancelShortcutCapture = gameCompanionViewModel::cancelShortcutCapture,
+                                                onFeedCapturedToken = { token ->
+                                                    gameCompanionViewModel.feedCapturedInputToken(token)
+                                                },
+                                                onCommitCapturedShortcut = gameCompanionViewModel::commitCapturedShortcut,
+                                                onSaveConflictingShortcutAnyway = gameCompanionViewModel::saveConflictingShortcutAnyway,
+                                                onDismissShortcutConflict = gameCompanionViewModel::dismissShortcutConflict,
+                                                onClearShortcutBinding = gameCompanionViewModel::clearShortcutBinding
                                             )
                                         }
                                     },
@@ -1809,6 +1823,17 @@ fun MainAppDeck(
                     modifier = Modifier.fillMaxSize()
                 )
 
+                val whatsNewContent = settingsState.activeWhatsNewSplash
+                if (whatsNewContent != null) {
+                    com.example.feature.updates.WhatsNewSplashOverlay(
+                        content = whatsNewContent,
+                        isControllerMode = shellState.activeInputMode == ShellInputMode.CONTROLLER,
+                        onDismiss = settingsViewModel::dismissWhatsNewSplash,
+                        navEvents = shellViewModel.whatsNewNavEvents,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
                 // Single-Screen Live Interactive Preview Overlay (on dual-screen, Live Preview renders on Screen 2)
                 val previewGame = gameCompanionState.previewGame
                 if (!isDualScreenActive &&
@@ -1817,6 +1842,13 @@ fun MainAppDeck(
                     previewGame != null
                 ) {
                     val previewProfile = gameCompanionState.profileFor(previewGame.id)
+                    val previewTweaks = gameCompanionState.effectiveTweaksFor(previewGame.id)
+                    val safActions = rememberCompanionSafActions(
+                        gameId = previewGame.id,
+                        gameTitle = previewGame.displayTitle,
+                        profile = previewProfile,
+                        viewModel = gameCompanionViewModel
+                    )
                     LaunchedEffect(
                         previewGame.id,
                         raState.highlightedLocalGameDetail,
@@ -1841,18 +1873,35 @@ fun MainAppDeck(
                             profile = previewProfile,
                             sessionElapsedMs = gameCompanionState.sessionElapsedMs,
                             speedrunState = gameCompanionState.speedrunState,
-                            showCentiseconds = settings.speedrunShowCentiseconds,
-                            splitHapticsEnabled = settings.speedrunSplitHaptics,
+                            tweaks = previewTweaks,
+                            shortcutsConfig = gameCompanionState.shortcutsConfig,
+                            isExternalKeyboardConnected = gameCompanionState.shortcutCapture.isExternalKeyboardConnected,
+                            pendingImportPreview = gameCompanionState.pendingImportPreview,
+                            companionNotice = gameCompanionState.companionNotice,
+                            recentQuickApps = gameCompanionState.recentQuickApps,
+                            recentWalkthroughQueries = gameCompanionState.recentWalkthroughQueries,
                             focusHapticsEnabled = settings.focusHapticsEnabled,
                             isRaConfigured = settings.showTrophiesPage && settings.isRaConfigured,
                             raAchievements = gameCompanionState.activeRaAchievements,
                             isRaRefreshing = gameCompanionState.isRaRefreshing,
-                            raAutoRefresh60sEnabled = gameCompanionState.raAutoRefreshEnabled,
                             activeWalkthroughEngine = gameCompanionState.activeWalkthroughEngine,
                             installedApps = libraryState.installedApps,
                             effectiveRomsPath = settings.effectiveRomsPath,
                             isManualOledDimmed = gameCompanionState.isManualOledDimmed,
                             isPreviewMode = true,
+                            onSetPerGameOverride = { enabled ->
+                                gameCompanionViewModel.setGameTweaksOverrideEnabled(previewGame.id, enabled)
+                            },
+                            onUpdateEffectiveTweaks = { transform ->
+                                gameCompanionViewModel.updateEffectiveTweaks(previewGame.id, transform)
+                            },
+                            onResetTweaksCategory = { category ->
+                                gameCompanionViewModel.resetTweaksCategory(category, previewGame.id)
+                            },
+                            onToggleHotkeysEnabled = { enabled ->
+                                gameCompanionViewModel.updateShortcutsConfig { it.copy(hotkeysEnabled = enabled) }
+                            },
+                            onDismissCompanionNotice = gameCompanionViewModel::dismissCompanionNotice,
                             onToggleWidget = { w -> gameCompanionViewModel.toggleWidget(previewGame.id, w) },
                             onMoveWidget = { from, to -> gameCompanionViewModel.moveWidget(previewGame.id, from, to) },
                             onResetHomeOnly = { gameCompanionViewModel.resetGameToHomeOnly(previewGame.id) },
@@ -1861,33 +1910,68 @@ fun MainAppDeck(
                                 gameCompanionViewModel.setRaRefreshing(true)
                                 raViewModel.onLocalGameHighlighted(previewGame, settings)
                             },
-                            onSetRaAutoRefresh60s = gameCompanionViewModel::setRaAutoRefreshEnabled,
                             onStartSpeedrun = { gameCompanionViewModel.startSpeedrun(previewGame.id) },
                             onPauseSpeedrun = gameCompanionViewModel::pauseSpeedrun,
                             onSplitSpeedrun = { gameCompanionViewModel.recordSpeedrunSplit(previewGame.id) },
+                            onSkipSpeedrunSegment = { gameCompanionViewModel.skipSpeedrunSegment(previewGame.id) },
                             onUndoSpeedrunSplit = gameCompanionViewModel::undoLastSpeedrunSplit,
                             onRequestResetSpeedrun = { gameCompanionViewModel.requestResetSpeedrun(previewGame.id) },
                             onConfirmResetSpeedrun = { gameCompanionViewModel.confirmResetSpeedrun(previewGame.id) },
                             onDismissResetSpeedrun = gameCompanionViewModel::dismissResetSpeedrunDialog,
                             onConfirmSavePb = { gameCompanionViewModel.confirmSaveNewPb(previewGame.id) },
                             onDeclineSavePb = { gameCompanionViewModel.declineSaveNewPb(previewGame.id) },
+                            onDismissAutoSavedPb = gameCompanionViewModel::dismissAutoSavedPbBanner,
+                            onPromoteSimpleLaps = { gameCompanionViewModel.promoteSimpleLapsToSplits(previewGame.id) },
+                            onUpdateSpeedrunMetadata = { gName, cat, offsetMs ->
+                                gameCompanionViewModel.updateSpeedrunMetadata(previewGame.id, gName, cat, offsetMs)
+                            },
                             onAddSpeedrunSplit = { name -> gameCompanionViewModel.addSpeedrunSplit(previewGame.id, name) },
-                            onRenameSpeedrunSplit = { id, name -> gameCompanionViewModel.renameSpeedrunSplit(previewGame.id, id, name) },
+                            onUpdateSpeedrunSplitDetails = { id, name, pbMs, bestMs ->
+                                gameCompanionViewModel.updateSpeedrunSplitDetails(previewGame.id, id, name, pbMs, bestMs)
+                            },
                             onDeleteSpeedrunSplit = { id -> gameCompanionViewModel.deleteSpeedrunSplit(previewGame.id, id) },
                             onMoveSpeedrunSplit = { from, to -> gameCompanionViewModel.moveSpeedrunSplit(previewGame.id, from, to) },
+                            onRequestSpeedrunImportFile = safActions.launchSpeedrunImport,
+                            onApplySpeedrunImportPreview = { gameCompanionViewModel.applySpeedrunImportPreview(previewGame.id) },
+                            onDismissSpeedrunImportPreview = gameCompanionViewModel::dismissSpeedrunImportPreview,
+                            onRequestSpeedrunExportFormat = safActions.launchSpeedrunExport,
+                            onDispatchSpeedrunKeyEvent = { code, action, repeatCount ->
+                                gameCompanionViewModel.dispatchLiveSpeedrunKeyEvent(previewGame.id, code, action, repeatCount)
+                            },
                             onNotesChanged = { text -> gameCompanionViewModel.updateNotesText(previewGame.id, text) },
                             onAppendNoteSnippet = { snippet -> gameCompanionViewModel.appendNoteSnippet(previewGame.id, snippet) },
+                            onAddNotePage = { title -> gameCompanionViewModel.addNotePage(previewGame.id, title) },
+                            onDeleteNotePage = { pageId -> gameCompanionViewModel.deleteNotePage(previewGame.id, pageId) },
+                            onUpdateNotePageBody = { pageId, body ->
+                                gameCompanionViewModel.updateNotePageBody(previewGame.id, pageId, body)
+                            },
+                            onAppendNotePageSnippet = { pageId, snippet ->
+                                gameCompanionViewModel.appendNotePageSnippet(previewGame.id, pageId, snippet)
+                            },
                             onAddChecklistItem = { text -> gameCompanionViewModel.addChecklistItem(previewGame.id, text) },
                             onToggleChecklistItem = { id -> gameCompanionViewModel.toggleChecklistItem(previewGame.id, id) },
                             onDeleteChecklistItem = { id -> gameCompanionViewModel.deleteChecklistItem(previewGame.id, id) },
+                            onResetAllChecklist = { gameCompanionViewModel.resetAllChecklistItems(previewGame.id) },
+                            onExportNotes = safActions.launchNotesExport,
                             onAddPinnedApp = { pkg -> gameCompanionViewModel.addPinnedApp(previewGame.id, pkg) },
                             onRemovePinnedApp = { pkg -> gameCompanionViewModel.removePinnedApp(previewGame.id, pkg) },
+                            onMovePinnedApp = { from, to -> gameCompanionViewModel.movePinnedApp(previewGame.id, from, to) },
                             onLaunchAppOnSecondScreen = { pkg ->
+                                gameCompanionViewModel.recordQuickAppLaunch(pkg)
                                 SecondaryDisplayLauncher.launchAppOnDisplay(context, pkg, getSecondaryDisplayId())
                             },
                             onSelectWalkthroughEngine = { engine -> gameCompanionViewModel.setWalkthroughEngine(engine) },
                             onLaunchUrlOnSecondScreen = { url ->
-                                SecondaryDisplayLauncher.launchUrlOnDisplay(context, url, getSecondaryDisplayId())
+                                val targetDisplay = if (previewTweaks.guides.openOnSecondScreen) getSecondaryDisplayId() else null
+                                SecondaryDisplayLauncher.launchUrlOnDisplay(context, url, targetDisplay)
+                            },
+                            onRecordWalkthroughSearch = gameCompanionViewModel::recordWalkthroughSearch,
+                            onClearWalkthroughHistory = gameCompanionViewModel::clearWalkthroughHistory,
+                            onAddGuideBookmark = { title, url ->
+                                gameCompanionViewModel.addGuideBookmark(previewGame.id, title, url)
+                            },
+                            onDeleteGuideBookmark = { bookmarkId ->
+                                gameCompanionViewModel.deleteGuideBookmark(previewGame.id, bookmarkId)
                             },
                             onSetManualOledDimmed = gameCompanionViewModel::setManualOledDimmed,
                             onReturnToKoreDs = { gameCompanionViewModel.closeLivePreview() },

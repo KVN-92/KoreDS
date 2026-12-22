@@ -93,7 +93,14 @@ data class UserSettings(
     val walkthroughSearchEngine: String = "GOOGLE",
     val companionRaAutoRefresh: Boolean = false,
     val speedrunShowCentiseconds: Boolean = true,
-    val speedrunSplitHaptics: Boolean = true
+    val speedrunSplitHaptics: Boolean = true,
+    val lastSeenVersionCode: Int = 0,
+    val lastSeenVersionName: String = "",
+    val pendingWhatsNewTag: String = "",
+    val pendingWhatsNewTitle: String = "",
+    val pendingWhatsNewNotes: String = "",
+    val companionTweaksJson: String = "",
+    val speedrunShortcutsJson: String = ""
 ) {
     val effectiveRomsPath: String
         get() = if (useCustomRomsPath && rootRomsPath.isNotBlank()) {
@@ -197,6 +204,13 @@ class KorePreferences(private val context: Context) {
         val COMPANION_RA_AUTO_REFRESH = booleanPreferencesKey("companion_ra_auto_refresh")
         val SPEEDRUN_SHOW_CENTISECONDS = booleanPreferencesKey("speedrun_show_centiseconds")
         val SPEEDRUN_SPLIT_HAPTICS = booleanPreferencesKey("speedrun_split_haptics")
+        val LAST_SEEN_VERSION_CODE = intPreferencesKey("last_seen_version_code")
+        val LAST_SEEN_VERSION_NAME = stringPreferencesKey("last_seen_version_name")
+        val PENDING_WHATS_NEW_TAG = stringPreferencesKey("pending_whats_new_tag")
+        val PENDING_WHATS_NEW_TITLE = stringPreferencesKey("pending_whats_new_title")
+        val PENDING_WHATS_NEW_NOTES = stringPreferencesKey("pending_whats_new_notes")
+        val COMPANION_TWEAKS_JSON = stringPreferencesKey("companion_tweaks_json")
+        val SPEEDRUN_SHORTCUTS_JSON = stringPreferencesKey("speedrun_shortcuts_json")
     }
 
     private fun defaultWorkspaceRootPath(): String {
@@ -296,7 +310,14 @@ class KorePreferences(private val context: Context) {
             walkthroughSearchEngine = prefs[Keys.WALKTHROUGH_SEARCH_ENGINE]?.takeIf { it.isNotBlank() } ?: "GOOGLE",
             companionRaAutoRefresh = prefs[Keys.COMPANION_RA_AUTO_REFRESH] ?: false,
             speedrunShowCentiseconds = prefs[Keys.SPEEDRUN_SHOW_CENTISECONDS] ?: true,
-            speedrunSplitHaptics = prefs[Keys.SPEEDRUN_SPLIT_HAPTICS] ?: true
+            speedrunSplitHaptics = prefs[Keys.SPEEDRUN_SPLIT_HAPTICS] ?: true,
+            lastSeenVersionCode = prefs[Keys.LAST_SEEN_VERSION_CODE] ?: 0,
+            lastSeenVersionName = prefs[Keys.LAST_SEEN_VERSION_NAME] ?: "",
+            pendingWhatsNewTag = prefs[Keys.PENDING_WHATS_NEW_TAG] ?: "",
+            pendingWhatsNewTitle = prefs[Keys.PENDING_WHATS_NEW_TITLE] ?: "",
+            pendingWhatsNewNotes = prefs[Keys.PENDING_WHATS_NEW_NOTES] ?: "",
+            companionTweaksJson = prefs[Keys.COMPANION_TWEAKS_JSON] ?: "",
+            speedrunShortcutsJson = prefs[Keys.SPEEDRUN_SHORTCUTS_JSON] ?: ""
         )
     }
 
@@ -572,6 +593,36 @@ class KorePreferences(private val context: Context) {
 
     suspend fun setDismissedUpdateTag(tag: String) {
         context.koreDataStore.edit { it[Keys.DISMISSED_UPDATE_TAG] = tag.trim() }
+    }
+
+    suspend fun savePendingWhatsNew(tag: String, title: String, notes: String) {
+        context.koreDataStore.edit { prefs ->
+            prefs[Keys.PENDING_WHATS_NEW_TAG] = tag.trim()
+            prefs[Keys.PENDING_WHATS_NEW_TITLE] = title.trim()
+            prefs[Keys.PENDING_WHATS_NEW_NOTES] = notes.trim()
+        }
+    }
+
+    suspend fun markVersionSeen(versionCode: Int, versionName: String) {
+        context.koreDataStore.edit { prefs ->
+            prefs[Keys.LAST_SEEN_VERSION_CODE] = versionCode
+            prefs[Keys.LAST_SEEN_VERSION_NAME] = versionName.trim()
+            prefs.remove(Keys.PENDING_WHATS_NEW_TAG)
+            prefs.remove(Keys.PENDING_WHATS_NEW_TITLE)
+            prefs.remove(Keys.PENDING_WHATS_NEW_NOTES)
+        }
+    }
+
+    suspend fun setCompanionTweaksJson(json: String) {
+        context.koreDataStore.edit { prefs ->
+            prefs[Keys.COMPANION_TWEAKS_JSON] = json
+        }
+    }
+
+    suspend fun setSpeedrunShortcutsJson(json: String) {
+        context.koreDataStore.edit { prefs ->
+            prefs[Keys.SPEEDRUN_SHORTCUTS_JSON] = json
+        }
     }
 
     suspend fun signOutRomm() {

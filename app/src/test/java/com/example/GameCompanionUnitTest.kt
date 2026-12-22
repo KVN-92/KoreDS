@@ -127,16 +127,26 @@ class GameCompanionUnitTest {
         assertEquals(1, afterUndo.recordedSplits.size)
         assertEquals(1, afterUndo.currentSplitIndex)
 
-        // Finish Split 2 at 27.0s (seg 18.0s -> Gold!) and Final Boss at 55.0s (seg 28.0s, -5.0s ahead of PB -> prompts Save PB)
+        // Finish Split 2 at 27.0s (seg 18.0s -> Gold!) and Final Boss at 55.0s (seg 28.0s, -5.0s ahead of PB -> auto-saves PB)
         val afterSplit2Fast = SpeedrunEngine.recordSplit(splitsWithPb, afterUndo, elapsedMs = 27_000L, previousPbMs = previousPbMs)
         assertTrue(afterSplit2Fast.recordedSplits[1].isGoldSegment)
 
         val finished = SpeedrunEngine.recordSplit(splitsWithPb, afterSplit2Fast, elapsedMs = 55_000L, previousPbMs = previousPbMs)
         assertEquals(SpeedrunRunStatus.FINISHED, finished.status)
         assertEquals(-5_000L, finished.recordedSplits[2].deltaVsPbMs)
-        assertNotNull(finished.pendingPbSave)
-        assertEquals(55_000L, finished.pendingPbSave!!.finalTimeMs)
-        assertEquals(5_000L, finished.pendingPbSave!!.improvedByMs)
+        assertNull(finished.pendingPbSave)
+        assertNotNull(finished.lastAutoSavedPb)
+        assertEquals(55_000L, finished.lastAutoSavedPb!!.finalTimeMs)
+        assertEquals(5_000L, finished.lastAutoSavedPb!!.improvedByMs)
+        assertTrue(finished.lastAutoSavedPb!!.isFasterThanPb)
+
+        // Finishing slower than PB (65.0s vs 60.0s) prompts before overwriting PB
+        val finishedSlower = SpeedrunEngine.recordSplit(splitsWithPb, afterSplit2Fast, elapsedMs = 65_000L, previousPbMs = previousPbMs)
+        assertEquals(SpeedrunRunStatus.FINISHED, finishedSlower.status)
+        assertNull(finishedSlower.lastAutoSavedPb)
+        assertNotNull(finishedSlower.pendingPbSave)
+        assertFalse(finishedSlower.pendingPbSave!!.isFasterThanPb)
+        assertEquals(65_000L, finishedSlower.pendingPbSave!!.finalTimeMs)
 
         // Saving PB updates pbSplitTimeMs and bestSegmentMs accurately
         val updatedSplits = SpeedrunEngine.applySavedPbToSplits(

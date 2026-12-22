@@ -354,6 +354,9 @@ class ShellViewModel(
     private val _settingsNavEvents = MutableSharedFlow<GridNavEvent>(extraBufferCapacity = 24)
     val settingsNavEvents: SharedFlow<GridNavEvent> = _settingsNavEvents.asSharedFlow()
 
+    private val _whatsNewNavEvents = MutableSharedFlow<GridNavEvent>(extraBufferCapacity = 16)
+    val whatsNewNavEvents: SharedFlow<GridNavEvent> = _whatsNewNavEvents.asSharedFlow()
+
     private val _pageShortcutEvents = MutableSharedFlow<PageShortcutAction>(extraBufferCapacity = 12)
     val pageShortcutEvents: SharedFlow<PageShortcutAction> = _pageShortcutEvents.asSharedFlow()
 
@@ -754,6 +757,12 @@ class ShellViewModel(
         notifyCompanionActivity()
         onUserActivityForCornerPrompts()
         _settingsNavEvents.tryEmit(event)
+    }
+
+    fun emitWhatsNewNavEvent(event: GridNavEvent) {
+        notifyCompanionActivity()
+        onUserActivityForCornerPrompts()
+        _whatsNewNavEvents.tryEmit(event)
     }
 
     fun emitPageShortcut(action: PageShortcutAction) {
