@@ -130,7 +130,7 @@ internal fun GitHubUpdatesSettingsCard(
                 value = githubRepoInput,
                 onValueChange = onRepoChange,
                 label = { Text(stringResource(R.string.settings_github_repo_label)) },
-                placeholder = { Text("username/KoreDS") },
+                placeholder = { Text("KVN-92/KoreDS") },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()

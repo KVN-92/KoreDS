@@ -454,9 +454,9 @@ object SettingsGuideCatalog {
             "github_repo_input" -> SettingGuideEntry(
                 title = "GitHub Releases Repository",
                 categoryLabel = cat,
-                currentValue = settings.githubRepo.ifBlank { "Not Configured" },
-                description = "Sets the GitHub `owner/repo` slug KoreDS queries for new releases and in-app APK downloads (for example, `yourname/KoreDS`).",
-                tip = "Paste either `owner/repo` or a full GitHub repository URL — KoreDS normalizes it automatically."
+                currentValue = settings.githubRepo.ifBlank { com.example.data.local.DEFAULT_GITHUB_REPO },
+                description = "Pre-configured to KoreDS's official GitHub Releases repository (`KVN-92/KoreDS`) so in-app APK updates work automatically out of the box. You can paste another GitHub Releases link or `owner/repo` slug if you track a custom fork.",
+                tip = "Clearing this field and saving automatically restores the default KoreDS releases repository."
             )
 
             "github_token_input" -> SettingGuideEntry(

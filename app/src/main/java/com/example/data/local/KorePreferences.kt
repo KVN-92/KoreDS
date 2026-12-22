@@ -45,6 +45,8 @@ enum class LandscapeTopBarMode(val label: String) {
     ALWAYS_AUTO_HIDE("Always Auto-Hide")
 }
 
+const val DEFAULT_GITHUB_REPO = "KVN-92/KoreDS"
+
 data class UserSettings(
     val rootRomsPath: String,
     val buttonLayout: FaceButtonLayout,
@@ -56,7 +58,7 @@ data class UserSettings(
     val rommApiToken: String,
     val raUsername: String,
     val raApiKey: String,
-    val githubRepo: String = "",
+    val githubRepo: String = DEFAULT_GITHUB_REPO,
     val githubToken: String = "",
     val includePreReleases: Boolean = true,
     val autoCheckUpdates: Boolean = true,
@@ -245,7 +247,7 @@ class KorePreferences(private val context: Context) {
             rommApiToken = prefs[Keys.ROMM_API_TOKEN] ?: "",
             raUsername = prefs[Keys.RA_USERNAME] ?: "",
             raApiKey = prefs[Keys.RA_API_KEY] ?: "",
-            githubRepo = prefs[Keys.GITHUB_REPO] ?: "",
+            githubRepo = prefs[Keys.GITHUB_REPO]?.trim().orEmpty().ifBlank { DEFAULT_GITHUB_REPO },
             githubToken = prefs[Keys.GITHUB_TOKEN] ?: "",
             includePreReleases = prefs[Keys.INCLUDE_PRE_RELEASES] ?: true,
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
@@ -516,7 +518,7 @@ class KorePreferences(private val context: Context) {
         autoCheckUpdates: Boolean
     ) {
         context.koreDataStore.edit { prefs ->
-            prefs[Keys.GITHUB_REPO] = repo.trim()
+            prefs[Keys.GITHUB_REPO] = repo.trim().ifBlank { DEFAULT_GITHUB_REPO }
             prefs[Keys.GITHUB_TOKEN] = token.trim()
             prefs[Keys.INCLUDE_PRE_RELEASES] = includePreReleases
             prefs[Keys.AUTO_CHECK_UPDATES] = autoCheckUpdates

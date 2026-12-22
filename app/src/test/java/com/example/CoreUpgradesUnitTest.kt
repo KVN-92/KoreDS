@@ -762,6 +762,8 @@ class CoreUpgradesUnitTest {
         assertTrue("Immersion Mode must default to ON", defaults.immersiveMode)
         assertFalse("Swap Physical A/B Signals must default to OFF", defaults.swapPhysicalAbSignals)
         assertEquals(FaceButtonLayout.NINTENDO, defaults.buttonLayout)
+        assertEquals("KVN-92/KoreDS", defaults.githubRepo)
+        assertTrue("GitHub updates must be configured by default", defaults.isGitHubUpdatesConfigured)
 
         val custom = defaults.copy(immersiveMode = false, swapPhysicalAbSignals = true)
         val json = FullBackupCodec.serialize(

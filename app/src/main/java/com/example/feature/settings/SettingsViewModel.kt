@@ -718,7 +718,8 @@ class SettingsViewModel(
     ) {
         viewModelScope.launch {
             val normalizedRepo = githubUpdateClient.normalizeRepoSlug(rawRepo)
-            if (normalizedRepo.isNotBlank() && !githubUpdateClient.isValidRepoSlug(normalizedRepo)) {
+                .ifBlank { com.example.data.local.DEFAULT_GITHUB_REPO }
+            if (!githubUpdateClient.isValidRepoSlug(normalizedRepo)) {
                 val msg = "Enter a valid GitHub repository in owner/repo format."
                 _updateCheckState.value = UpdateCheckState.Error(msg)
                 statusBus.postInline("updates", msg, isError = true)
@@ -730,11 +731,6 @@ class SettingsViewModel(
                 includePreReleases = includePreReleases,
                 autoCheckUpdates = autoCheckUpdates
             )
-            if (normalizedRepo.isBlank()) {
-                _updateCheckState.value = UpdateCheckState.Idle
-                statusBus.postInline("updates", "GitHub update repository cleared ✓")
-                return@launch
-            }
             preferences.setDismissedUpdateTag("")
             checkForGitHubUpdates(
                 manual = true,

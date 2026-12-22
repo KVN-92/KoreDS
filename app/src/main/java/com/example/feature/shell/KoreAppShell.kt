@@ -738,7 +738,8 @@ fun MainAppDeck(
             Column(modifier = contentModifier) {
                 AnimatedVisibility(
                     visible = availableRelease != null &&
-                        availableRelease.tagName != settings.dismissedUpdateTag
+                        availableRelease.tagName != settings.dismissedUpdateTag &&
+                        !shellState.showEmulatorManager
                 ) {
                     availableRelease?.let { release ->
                         GitHubUpdateBanner(
