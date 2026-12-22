@@ -131,7 +131,8 @@ fun LocalLibraryScreen(
     onFocusedTopShelfIndexChanged: (Int?) -> Unit = {},
     onActivateTopShelfItem: (Int) -> Unit = {},
     onConsolePageInfoChanged: (Int, Int) -> Unit = { _, _ -> },
-    onCornerOverlapChanged: (Boolean, Boolean) -> Unit = { _, _ -> }
+    onCornerOverlapChanged: (Boolean, Boolean) -> Unit = { _, _ -> },
+    onSetTextEditing: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     var singleGameEmulatorPicker by remember { mutableStateOf<GameEntity?>(null) }
@@ -198,6 +199,19 @@ fun LocalLibraryScreen(
     val isShowingGameGrid = uiState.selectedConsoleSlug != null ||
         uiState.activeShelf != LibraryShelf.AllConsoles
 
+    val hasBlockingPickerOrDialog = showAndroidPicker ||
+        consoleEmulatorDialogSlug != null ||
+        uiState.missingEmulatorPrompt != null ||
+        singleGameEmulatorPicker != null ||
+        quickActionGameId != null ||
+        editingGameId != null ||
+        showCollectionsManager ||
+        surpriseMeGameId != null
+    val idleGridNav = remember { MutableSharedFlow<GridNavEvent>() }
+    val idleLetterJump = remember { MutableSharedFlow<Int>() }
+    val backgroundGridNav = if (hasBlockingPickerOrDialog) idleGridNav else gridNavEvents
+    val backgroundLetterJump = if (hasBlockingPickerOrDialog) idleLetterJump else letterJumpEvents
+
     if (isShowingGameGrid) {
         BackHandler { onCloseConsole() }
     }
@@ -237,7 +251,7 @@ fun LocalLibraryScreen(
                 isDualCompanionVisible = isDualCompanionVisible,
                 adaptiveLayout = adaptiveLayout,
                 voiceSearchState = voiceSearchState,
-                gridNavEvents = gridNavEvents,
+                gridNavEvents = backgroundGridNav,
                 focusSearchRequestTick = focusSearchRequestTick,
                 quickActionBarRequestTick = quickActionBarRequestTick,
                 topShelfItemCount = topShelfItemCount,
@@ -278,8 +292,8 @@ fun LocalLibraryScreen(
                 isDualCompanionVisible = isDualCompanionVisible,
                 adaptiveLayout = adaptiveLayout,
                 voiceSearchState = voiceSearchState,
-                gridNavEvents = gridNavEvents,
-                letterJumpEvents = letterJumpEvents,
+                gridNavEvents = backgroundGridNav,
+                letterJumpEvents = backgroundLetterJump,
                 quickActionBarRequestTick = quickActionBarRequestTick,
                 getScrollMemory = getScrollMemory,
                 saveScrollMemory = saveScrollMemory,
@@ -416,7 +430,11 @@ fun LocalLibraryScreen(
             targetGame = null,
             isMissingAlert = false,
             hapticsEnabled = hapticsEnabled,
+            uiSoundsEnabled = uiSoundsEnabled,
             maxContentHeight = adaptiveLayout.maxDialogListHeight,
+            gridNavEvents = gridNavEvents,
+            letterJumpEvents = letterJumpEvents,
+            onSetTextEditing = onSetTextEditing,
             onSelectAssignment = { assignment, _ ->
                 onAssignConsoleEmulator(slug, assignment)
                 onDismissConsoleEmulatorDialog()
@@ -444,7 +462,11 @@ fun LocalLibraryScreen(
             targetGame = promptGame,
             isMissingAlert = activeMissingPrompt.isMissingAlert,
             hapticsEnabled = hapticsEnabled,
+            uiSoundsEnabled = uiSoundsEnabled,
             maxContentHeight = adaptiveLayout.maxDialogListHeight,
+            gridNavEvents = gridNavEvents,
+            letterJumpEvents = letterJumpEvents,
+            onSetTextEditing = onSetTextEditing,
             onSelectAssignment = { assignment, launchImmediately ->
                 singleGameEmulatorPicker = null
                 onAssignGameEmulator(promptGame, assignment, launchImmediately)

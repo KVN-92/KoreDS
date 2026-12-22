@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -52,8 +53,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -1025,16 +1028,6 @@ private fun SettingsCollapsibleWhiteIceRail(
     railWidth: Dp,
     onCategoryTap: (SettingsCategory) -> Unit
 ) {
-    val centerFadeBrush = remember {
-        Brush.horizontalGradient(
-            0.00f to Color.Transparent,
-            0.18f to WhiteIceFocusColor.copy(alpha = 0.45f),
-            0.50f to WhiteIceFocusColor,
-            0.82f to WhiteIceFocusColor.copy(alpha = 0.45f),
-            1.00f to Color.Transparent
-        )
-    }
-
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f),
@@ -1068,18 +1061,44 @@ private fun SettingsCollapsibleWhiteIceRail(
                 val icon = categoryIcon(category)
 
                 if (isExpanded) {
+                    val glowAlpha by animateFloatAsState(
+                        targetValue = if (isSelected) 1f else 0f,
+                        animationSpec = tween(durationMillis = 190),
+                        label = "settings_category_2d_feather_${category.name}"
+                    )
+                    // Unclipped 2D elliptical radial White-Ice glow feathering smoothly to 0% on all 4 edges
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .then(
-                                if (isSelected) {
-                                    Modifier.background(centerFadeBrush)
-                                } else {
-                                    Modifier
+                            .drawBehind {
+                                if (glowAlpha > 0.005f && size.width > 1f && size.height > 1f) {
+                                    val rx = (size.width * 0.52f).coerceAtLeast(1f)
+                                    val ry = (size.height * 0.58f).coerceAtLeast(1f)
+                                    withTransform({
+                                        scale(
+                                            scaleX = 1f,
+                                            scaleY = (ry / rx).coerceAtLeast(0.05f),
+                                            pivot = center
+                                        )
+                                    }) {
+                                        drawCircle(
+                                            brush = Brush.radialGradient(
+                                                0.00f to WhiteIceFocusColor.copy(alpha = 0.96f * glowAlpha),
+                                                0.34f to WhiteIceFocusColor.copy(alpha = 0.86f * glowAlpha),
+                                                0.62f to WhiteIceFocusColor.copy(alpha = 0.46f * glowAlpha),
+                                                0.84f to WhiteIceFocusColor.copy(alpha = 0.14f * glowAlpha),
+                                                1.00f to Color.Transparent,
+                                                center = center,
+                                                radius = rx
+                                            ),
+                                            radius = rx,
+                                            center = center
+                                        )
+                                    }
                                 }
-                            )
+                            }
+                            .clip(RoundedCornerShape(14.dp))
                             .semantics { selected = isSelected }
                             .clickable(role = Role.Tab) { onCategoryTap(category) }
                             .padding(horizontal = 12.dp, vertical = 10.dp)

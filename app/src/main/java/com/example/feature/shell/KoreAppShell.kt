@@ -7,7 +7,15 @@ import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -90,6 +98,7 @@ import com.example.ui.screens.CloudLibraryScreen
 import com.example.ui.screens.RetroAchievementsScreen
 import com.example.ui.theme.KoreCyan
 import java.io.File
+import kotlinx.coroutines.flow.MutableSharedFlow
 
 /**
  * Root host for the primary display (MainActivity window).
@@ -733,13 +742,44 @@ fun MainAppDeck(
                     }
                 }
 
+                val idleStageGridNav = remember { MutableSharedFlow<GridNavEvent>() }
+                val stageGridNav = if (
+                    hasInlineModal &&
+                    shellState.currentTab != KoreTab.LOCAL_LIBRARY &&
+                    !(shellState.currentTab == KoreTab.SETTINGS && shellState.showEmulatorManager)
+                ) {
+                    idleStageGridNav
+                } else {
+                    shellViewModel.gridNavEvents
+                }
+
                 // Zero pop-up status toast banners app-wide — actions surface inline feedback inside cards.
-                Box(
+                AnimatedContent(
+                    targetState = shellState.currentTab,
+                    transitionSpec = {
+                        val movingRight = targetState.ordinal >= initialState.ordinal
+                        (
+                            slideInHorizontally(
+                                animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing),
+                                initialOffsetX = { fullWidth ->
+                                    if (movingRight) fullWidth / 8 else -fullWidth / 8
+                                }
+                            ) + fadeIn(animationSpec = tween(durationMillis = 190))
+                            ).togetherWith(
+                            slideOutHorizontally(
+                                animationSpec = tween(durationMillis = 175, easing = FastOutSlowInEasing),
+                                targetOffsetX = { fullWidth ->
+                                    if (movingRight) -fullWidth / 8 else fullWidth / 8
+                                }
+                            ) + fadeOut(animationSpec = tween(durationMillis = 135))
+                        )
+                    },
+                    label = "kore_top_page_stage_slide",
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                ) {
-                    when (shellState.currentTab) {
+                ) { activeStageTab ->
+                    when (activeStageTab) {
                         KoreTab.HOME -> HomeScreen(
                             uiState = libraryState,
                             showHiddenGames = settings.showHiddenGames,
@@ -749,7 +789,7 @@ fun MainAppDeck(
                             isDualCompanionVisible = isAnyDualCompanionVisible,
                             adaptiveLayout = adaptiveLayout,
                             voiceSearchState = shellState.voiceSearchState,
-                            gridNavEvents = shellViewModel.gridNavEvents,
+                            gridNavEvents = stageGridNav,
                             pageShortcutEvents = shellViewModel.pageShortcutEvents,
                             focusSearchRequestTick = focusSearchRequestTick,
                             quickActionBarRequestTick = quickActionBarRequestTick,
@@ -909,6 +949,7 @@ fun MainAppDeck(
                                 libraryConsolePageInfo = if (total > 1) current1Based to total else null
                             },
                             onCornerOverlapChanged = shellViewModel::updateCornerCursorOverlap,
+                            onSetTextEditing = shellViewModel::setSettingsTextEditing,
                             modifier = Modifier.fillMaxSize()
                         )
 
@@ -920,7 +961,8 @@ fun MainAppDeck(
                             hapticsEnabled = settings.focusHapticsEnabled,
                             uiSoundsEnabled = settings.uiSoundsEnabled,
                             adaptiveLayout = adaptiveLayout,
-                            gridNavEvents = shellViewModel.gridNavEvents,
+                            gridNavEvents = stageGridNav,
+                            letterJumpEvents = shellViewModel.letterJumpEvents,
                             pageShortcutEvents = shellViewModel.pageShortcutEvents,
                             focusSearchRequestTick = focusSearchRequestTick,
                             quickActionBarRequestTick = quickActionBarRequestTick,
@@ -1037,7 +1079,7 @@ fun MainAppDeck(
                             hapticsEnabled = settings.focusHapticsEnabled,
                             uiSoundsEnabled = settings.uiSoundsEnabled,
                             adaptiveLayout = adaptiveLayout,
-                            gridNavEvents = shellViewModel.gridNavEvents,
+                            gridNavEvents = stageGridNav,
                             pageShortcutEvents = shellViewModel.pageShortcutEvents,
                             quickActionBarRequestTick = quickActionBarRequestTick,
                             onCancelDownload = cloudViewModel::cancelDownload,
@@ -1107,6 +1149,11 @@ fun MainAppDeck(
                                     onExportConfigJson = libraryViewModel::exportEmulatorConfigJson,
                                     onImportConfigJson = libraryViewModel::importEmulatorConfigJson,
                                     onClose = shellViewModel::closeEmulatorManager,
+                                    uiSoundsEnabled = settings.uiSoundsEnabled,
+                                    gridNavEvents = shellViewModel.gridNavEvents,
+                                    letterJumpEvents = shellViewModel.letterJumpEvents,
+                                    onSetTextEditing = shellViewModel::setSettingsTextEditing,
+                                    onRegisterSubZoneBackHandler = shellViewModel::updateEmulatorManagerBackHandler,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             } else {
@@ -1279,6 +1326,7 @@ fun MainAppDeck(
 
                 KoreTab.ANDROID_APPS -> Triple(
                     listOf(
+                        DynamicLegendHint("L2/R2", "Page"),
                         DynamicLegendHint("X", "Hide"),
                         DynamicLegendHint("Y", "Pin Home"),
                         DynamicLegendHint("SELECT", "Search"),
@@ -1531,7 +1579,11 @@ fun MainAppDeck(
                             targetGame = promptGame,
                             isMissingAlert = activeMissingPrompt.isMissingAlert,
                             hapticsEnabled = settings.focusHapticsEnabled,
+                            uiSoundsEnabled = settings.uiSoundsEnabled,
                             maxContentHeight = adaptiveLayout.maxDialogListHeight,
+                            gridNavEvents = shellViewModel.gridNavEvents,
+                            letterJumpEvents = shellViewModel.letterJumpEvents,
+                            onSetTextEditing = shellViewModel::setSettingsTextEditing,
                             onSelectAssignment = { assignment, launchImmediately ->
                                 shellSingleGameEmulatorPicker = null
                                 libraryViewModel.assignGameEmulator(

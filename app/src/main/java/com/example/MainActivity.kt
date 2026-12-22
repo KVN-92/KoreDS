@@ -207,10 +207,31 @@ class MainActivity : ComponentActivity() {
         return !isRootSearching
     }
 
+    private fun isEmulatorManagerNavLocked(): Boolean {
+        if (currentFocus is EditText) return false
+        if (shellViewModel.isSettingsTextEditing.value) return false
+        if (shellViewModel.isCompanionSearchEditing.value) return false
+        return shellViewModel.currentTab.value == KoreTab.SETTINGS &&
+            shellViewModel.showEmulatorManager.value &&
+            !shellViewModel.dialogs.value.hasAnyModalOpen &&
+            libraryViewModel.missingEmulatorPrompt.value == null &&
+            !settingsViewModel.showUpdateDialog.value &&
+            settingsViewModel.pendingFullBackupRestore.value == null
+    }
+
+    private fun isInlinePickerModalNavLocked(): Boolean {
+        if (currentFocus is EditText) return false
+        if (shellViewModel.isSettingsTextEditing.value) return false
+        if (shellViewModel.isCompanionSearchEditing.value) return false
+        return libraryViewModel.missingEmulatorPrompt.value != null ||
+            shellViewModel.dialogs.value.consoleEmulatorDialogSlug != null
+    }
+
     private fun isPrimaryPageNavLocked(): Boolean {
         if (currentFocus is EditText) return false
         if (shellViewModel.isSettingsTextEditing.value) return false
         if (shellViewModel.isCompanionSearchEditing.value) return false
+        if (isEmulatorManagerNavLocked() || isInlinePickerModalNavLocked()) return true
         if (hasActiveModal()) return false
         val s = settingsViewModel.settings.value
         return when (shellViewModel.currentTab.value) {
@@ -229,6 +250,17 @@ class MainActivity : ComponentActivity() {
         if (shellViewModel.currentTab.value != KoreTab.LOCAL_LIBRARY) return false
         return libraryViewModel.selectedConsoleSlug.value != null ||
             libraryViewModel.activeShelf.value != LibraryShelf.AllConsoles
+    }
+
+    private fun isAndroidAppsGridActive(): Boolean {
+        if (hasActiveModal()) return false
+        if (shellViewModel.isSettingsTextEditing.value || currentFocus is EditText) return false
+        return shellViewModel.currentTab.value == KoreTab.ANDROID_APPS
+    }
+
+    private fun isEmulatorPickerTriggerActive(): Boolean {
+        return (isEmulatorManagerNavLocked() && shellViewModel.hasInlineModalOpen.value) ||
+            isInlinePickerModalNavLocked()
     }
 
     private fun isEmulatorManagerOpen(): Boolean {
@@ -252,12 +284,17 @@ class MainActivity : ComponentActivity() {
     private fun handleTriggerL2() {
         val s = settingsViewModel.settings.value
         when {
+            isEmulatorPickerTriggerActive() -> {
+                HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
+                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
+                shellViewModel.emitLetterJump(-1)
+            }
             isEmulatorManagerOpen() -> {
                 HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
                 UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
                 shellViewModel.cycleEmulatorManagerFilter(-1)
             }
-            isGameGridActive() -> {
+            isGameGridActive() || isAndroidAppsGridActive() -> {
                 HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
                 UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
                 shellViewModel.emitLetterJump(-1)
@@ -268,12 +305,17 @@ class MainActivity : ComponentActivity() {
     private fun handleTriggerR2() {
         val s = settingsViewModel.settings.value
         when {
+            isEmulatorPickerTriggerActive() -> {
+                HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
+                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
+                shellViewModel.emitLetterJump(1)
+            }
             isEmulatorManagerOpen() -> {
                 HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
                 UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
                 shellViewModel.cycleEmulatorManagerFilter(1)
             }
-            isGameGridActive() -> {
+            isGameGridActive() || isAndroidAppsGridActive() -> {
                 HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
                 UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
                 shellViewModel.emitLetterJump(1)
@@ -856,7 +898,7 @@ class MainActivity : ComponentActivity() {
             },
             onBackAction = ::handleUnifiedBackAction,
             isEmulatorManagerOpen = emuManagerOpen,
-            isGameGridOpen = gameGridOpen,
+            isGameGridOpen = gameGridOpen || isAndroidAppsGridActive() || isEmulatorPickerTriggerActive(),
             isSettingsTabOpen = settingsTabOpen,
             isGridNavLocked = primaryNavLocked || settingsNavLocked,
             onGridDpadDown = { dir ->

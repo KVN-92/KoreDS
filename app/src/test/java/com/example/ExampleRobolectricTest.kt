@@ -10,11 +10,15 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
+import com.example.core.di.AppContainer
+import com.example.data.local.GameEntity
 import com.example.feature.settings.SettingsRowFocusedKey
 import com.example.ui.components.CornerPromptTargetAlphaKey
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -348,6 +352,128 @@ class ExampleRobolectricTest {
             "MainActivity should register CATEGORY_HOME to act as a default Home launcher",
             matches.any { it.activityInfo.packageName == context.packageName }
         )
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w960dp-h540dp-land")
+    fun extendedTopBar_zeroScrollLogins_andEmulatorManagerFullControllerCuj() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dao = AppContainer.getInstance(context).database.koreDao()
+        val seededIds = listOf("test_emu_gba", "test_emu_snes")
+
+        runBlocking {
+            dao.upsertGames(
+                listOf(
+                    GameEntity(
+                        id = "test_emu_gba",
+                        consoleSlug = "gba",
+                        title = "Metroid Fusion",
+                        cleanSearchTitle = "metroid fusion",
+                        filePath = "/storage/emulated/0/KoreDS/ROMs/gba/Metroid Fusion.gba",
+                        fileName = "Metroid Fusion.gba",
+                        fileSizeBytes = 8_388_608L
+                    ),
+                    GameEntity(
+                        id = "test_emu_snes",
+                        consoleSlug = "snes",
+                        title = "Super Metroid",
+                        cleanSearchTitle = "super metroid",
+                        filePath = "/storage/emulated/0/KoreDS/ROMs/snes/Super Metroid.sfc",
+                        fileName = "Super Metroid.sfc",
+                        fileSizeBytes = 3_145_728L
+                    )
+                )
+            )
+        }
+
+        try {
+            composeRule.waitForIdle()
+
+            // 1. Extended top pages bar displays all 7 page labels simultaneously across full width
+            listOf("Home", "Library", "Android", "Cloud", "Trophies", "Downloads", "Settings").forEach { label ->
+                composeRule.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+            }
+
+            // 2. Frameless Cloud & Trophies login pages fit 100% inside viewport with zero scrolling required
+            val deckHeight = composeRule.onNodeWithTag("main_app_deck").fetchSemanticsNode().boundsInRoot.bottom
+
+            composeRule.onNodeWithTag("tab_cloud_library").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("cloud_login_url_input").assertIsDisplayed()
+            composeRule.onNodeWithTag("cloud_connect_button").assertIsDisplayed()
+            val cloudHintBottom = composeRule.onNodeWithTag("service_page_hide_hint_text")
+                .assertIsDisplayed()
+                .fetchSemanticsNode().boundsInRoot.bottom
+            assertTrue(
+                "Cloud hide-page hint bottom ($cloudHintBottom) must fit inside viewport ($deckHeight) without scrolling",
+                cloudHintBottom <= deckHeight + 1f
+            )
+
+            composeRule.onNodeWithTag("tab_retro_achievements").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("ra_login_username_input").assertIsDisplayed()
+            composeRule.onNodeWithTag("ra_connect_button").assertIsDisplayed()
+            val raHintBottom = composeRule.onNodeWithTag("service_page_hide_hint_text")
+                .assertIsDisplayed()
+                .fetchSemanticsNode().boundsInRoot.bottom
+            assertTrue(
+                "Trophies hide-page hint bottom ($raHintBottom) must fit inside viewport ($deckHeight) without scrolling",
+                raHintBottom <= deckHeight + 1f
+            )
+
+            // 3. Navigate via Settings -> Emulators -> controller Confirm into Emulator Manager
+            composeRule.onNodeWithTag("tab_settings").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("settings_tab_emulators").performClick()
+            composeRule.waitForIdle()
+
+            // Default Nintendo layout: KEYCODE_BUTTON_B = Confirm, KEYCODE_BUTTON_A = Back
+            dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_B)
+            composeRule.waitUntil(timeoutMillis = 3000) {
+                composeRule.onAllNodes(hasTestTag("emulator_manager_screen")).fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("emulator_manager_screen").assertIsDisplayed()
+            composeRule.onNodeWithTag("manager_console_row_gba").assertIsDisplayed()
+            composeRule.onNodeWithTag("manager_console_row_snes").assertIsDisplayed()
+            composeRule.onNodeWithTag("emulator_manager_detail_pane").assertIsDisplayed()
+
+            // Step Down in CONSOLE_LIST, then D-pad Right into DETAIL_PANE ("Change" button at row 0, col 0)
+            dispatchKeyPress(KeyEvent.KEYCODE_DPAD_DOWN)
+            composeRule.waitForIdle()
+            dispatchKeyPress(KeyEvent.KEYCODE_DPAD_RIGHT)
+            composeRule.waitForIdle()
+
+            // Press Confirm in DETAIL_PANE -> opens UnifiedEmulatorPickerDialog!
+            dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_B)
+            composeRule.waitUntil(timeoutMillis = 3000) {
+                composeRule.onAllNodes(hasTestTag("unified_emulator_picker_dialog")).fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("unified_emulator_picker_dialog").assertIsDisplayed()
+
+            // Press R2 inside picker to switch tab to Standalone, then Confirm to assign & close picker
+            dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_R2)
+            composeRule.waitForIdle()
+            dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_B)
+            composeRule.waitUntil(timeoutMillis = 3000) {
+                composeRule.onAllNodes(hasTestTag("unified_emulator_picker_dialog")).fetchSemanticsNodes().isEmpty()
+            }
+
+            // First Back (Nintendo KEYCODE_BUTTON_A) unwinds DETAIL_PANE -> CONSOLE_LIST while staying in Emulator Manager
+            dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_A)
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("emulator_manager_screen").assertIsDisplayed()
+
+            // Second Back exits Emulator Manager cleanly back to Settings -> Emulators
+            dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_A)
+            composeRule.waitUntil(timeoutMillis = 3000) {
+                composeRule.onAllNodes(hasTestTag("emulator_manager_screen")).fetchSemanticsNodes().isEmpty()
+            }
+            composeRule.onNodeWithTag("settings_category_rail").assertIsDisplayed()
+        } finally {
+            runBlocking {
+                dao.deleteGamesByIdsSafely(seededIds)
+            }
+        }
     }
 
     private fun dispatchKeyPress(keyCode: Int) {

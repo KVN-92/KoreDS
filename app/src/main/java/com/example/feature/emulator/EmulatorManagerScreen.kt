@@ -1,13 +1,10 @@
 package com.example.feature.emulator
 
-import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,13 +32,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.SettingsEthernet
-import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,23 +47,20 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -82,6 +72,7 @@ import com.example.data.launcher.ResolutionSource
 import com.example.data.launcher.SmartEmulatorResolver
 import com.example.data.local.ConsoleOverrideEntity
 import com.example.data.local.GameEntity
+import com.example.feature.shell.GridNavEvent
 import com.example.model.SecondScreenLaunchPolicy
 import com.example.ui.adaptive.KoreAdaptiveLayout
 import com.example.ui.theme.CloudEmerald
@@ -89,8 +80,22 @@ import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.KoreAmber
 import com.example.ui.theme.KoreCyan
 import com.example.util.HapticHelper
-import kotlinx.coroutines.delay
+import com.example.util.UiSoundEffect
+import com.example.util.UiSoundEngine
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
+
+internal enum class EmulatorManagerZone {
+    TOP_ACTION_BAR,
+    CONSOLE_LIST,
+    DETAIL_PANE
+}
+
+private data class DetailCursorRow(
+    val colCount: Int,
+    val onActivateCol: (Int) -> Unit
+)
 
 private sealed class ManagerListItem(val key: String) {
     data class ManufacturerHeader(val manufacturer: String) : ManagerListItem("mfg_$manufacturer")
@@ -100,9 +105,14 @@ private sealed class ManagerListItem(val key: String) {
 
 /**
  * Dedicated controller-first Emulator & RetroArch Core Manager screen opened from Settings.
- * Features a sticky compact top action bar (Start/Menu jump), L2/R2 filter pills, manufacturer
- * grouping, left–right adaptive landscape split, auto-centering wrap-around D-pad list with focus
- * restoration on Back, glowing console-colored focus frames, and Cancel-first destructive guards.
+ *
+ * Uses KoreDS's deterministic `gridNavEvents` 3-zone controller state machine:
+ * - `CONSOLE_LIST`: D-pad Up/Down steps consoles (Up at row 0 reaches `TOP_ACTION_BAR`),
+ *   D-pad Right enters `DETAIL_PANE`, Confirm opens `UnifiedEmulatorPickerDialog`.
+ * - `DETAIL_PANE`: D-pad navigates Change / Reset Auto, 2nd-screen policy pills, and per-game
+ *   override Edit / Auto buttons; D-pad Left from col 0 returns to `CONSOLE_LIST`.
+ * - `TOP_ACTION_BAR`: D-pad Left/Right steps Back, Auto-Scan, Inspector, Reset All, Export JSON,
+ *   and Import JSON; D-pad Down returns to `CONSOLE_LIST`.
  */
 @Composable
 fun EmulatorManagerScreen(
@@ -130,14 +140,17 @@ fun EmulatorManagerScreen(
     onExportConfigJson: () -> Unit,
     onImportConfigJson: () -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    uiSoundsEnabled: Boolean = true,
+    gridNavEvents: SharedFlow<GridNavEvent> = remember { MutableSharedFlow() },
+    letterJumpEvents: SharedFlow<Int> = remember { MutableSharedFlow() },
+    onSetTextEditing: (Boolean) -> Unit = {},
+    onRegisterSubZoneBackHandler: (((() -> Boolean)?) -> Unit) = {}
 ) {
-    BackHandler { onClose() }
-
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
-    val topActionBarFocusRequester = remember { FocusRequester() }
+    val topBarScrollState = rememberScrollState()
 
     val allRows = remember(allGames, consoleOverrides, inventory) {
         EmulatorManagerDomain.buildAllConsoleRows(allGames, consoleOverrides, inventory)
@@ -173,9 +186,6 @@ fun EmulatorManagerScreen(
             }
         }
     }
-    val rowFocusRequesters = remember(orderedConsoleSlugs) {
-        orderedConsoleSlugs.associateWith { FocusRequester() }
-    }
 
     val focusedSummary = remember(allRows, filteredRows, focusedConsoleSlug) {
         filteredRows.firstOrNull { it.system.slug == focusedConsoleSlug }
@@ -189,39 +199,164 @@ fun EmulatorManagerScreen(
     var showInspectorDialog by remember { mutableStateOf(false) }
     var showConfirmResetAll by remember { mutableStateOf(false) }
     var showConfirmImportJson by remember { mutableStateOf(false) }
-    var restoreFocusTick by remember { mutableIntStateOf(0) }
 
-    val requestFocusOnSlug: (String) -> Unit = { slug ->
+    var activeZone by remember {
+        mutableStateOf(
+            if (orderedConsoleSlugs.isNotEmpty()) {
+                EmulatorManagerZone.CONSOLE_LIST
+            } else {
+                EmulatorManagerZone.TOP_ACTION_BAR
+            }
+        )
+    }
+    var topBarCol by remember { mutableIntStateOf(1) } // Default on Auto-Scan when entering top bar
+    var detailRow by remember { mutableIntStateOf(0) }
+    var detailCol by remember { mutableIntStateOf(0) }
+    var isSplitPaneActive by remember { mutableStateOf(true) }
+
+    val scrollConsoleIntoView: (String) -> Unit = { slug ->
         val lazyIdx = slugToLazyIndex[slug]
-        scope.launch {
-            if (lazyIdx != null) {
+        if (lazyIdx != null) {
+            scope.launch {
                 val viewport = listState.layoutInfo.viewportSize.height
                 val centerOffset = -(viewport / 3).coerceAtLeast(0)
                 runCatching { listState.animateScrollToItem(lazyIdx, centerOffset) }
             }
-            delay(40L)
-            runCatching { rowFocusRequesters[slug]?.requestFocus() }
         }
     }
 
-    // Restore controller focus cleanly onto the remembered console row whenever a modal closes
-    LaunchedEffect(restoreFocusTick) {
-        if (restoreFocusTick > 0) {
-            val targetSlug = if (focusedConsoleSlug in rowFocusRequesters) {
-                focusedConsoleSlug
-            } else {
-                orderedConsoleSlugs.firstOrNull()
-            }
-            if (targetSlug != null) {
-                requestFocusOnSlug(targetSlug)
-            }
-        }
-    }
-
-    // Keep focused slug valid when switching filter tabs
+    // Keep focused slug and active zone valid when switching L2/R2 filter pills or scanning
     LaunchedEffect(activeFilter, orderedConsoleSlugs) {
-        if (orderedConsoleSlugs.isNotEmpty() && focusedConsoleSlug !in orderedConsoleSlugs) {
-            onFocusedConsoleChanged(orderedConsoleSlugs.first())
+        if (orderedConsoleSlugs.isEmpty()) {
+            activeZone = EmulatorManagerZone.TOP_ACTION_BAR
+        } else {
+            if (focusedConsoleSlug !in orderedConsoleSlugs) {
+                onFocusedConsoleChanged(orderedConsoleSlugs.first())
+            }
+            if (activeZone == EmulatorManagerZone.TOP_ACTION_BAR && orderedConsoleSlugs.isNotEmpty()) {
+                // Keep user in TOP_ACTION_BAR if they explicitly navigated there, unless focusedSummary was null
+            }
+        }
+    }
+
+    // Build deterministic detail pane rows for both split landscape and compact focused strip
+    val detailCursorRows: List<DetailCursorRow> = remember(
+        focusedSummary,
+        isSplitPaneActive,
+        isDualScreenModeActive
+    ) {
+        val summary = focusedSummary ?: return@remember emptyList()
+        val slug = summary.system.slug
+        val hasManualConsoleOverride = summary.consoleOverride?.hasManualEmulatorOverride == true
+        if (isSplitPaneActive) {
+            buildList {
+                // Row 0: Change [+ Reset Auto if manual]
+                add(
+                    DetailCursorRow(
+                        colCount = if (hasManualConsoleOverride) 2 else 1,
+                        onActivateCol = { col ->
+                            if (col == 0) {
+                                pickerTargetGame = null
+                                pickerConsoleSlug = slug
+                            } else {
+                                onResetConsoleToAuto(slug)
+                            }
+                        }
+                    )
+                )
+                // Row 1: 2nd-Screen Launch Policy Pills (Smart, Release, Overlay)
+                val policies = SecondScreenLaunchPolicy.entries
+                add(
+                    DetailCursorRow(
+                        colCount = policies.size,
+                        onActivateCol = { col ->
+                            policies.getOrNull(col)?.let { policy ->
+                                onSetSecondScreenPolicy(slug, policy)
+                            }
+                        }
+                    )
+                )
+                // Rows 2+: Per-game overrides (Edit, Auto)
+                summary.perGameOverrides.forEach { game ->
+                    add(
+                        DetailCursorRow(
+                            colCount = 2,
+                            onActivateCol = { col ->
+                                if (col == 0) {
+                                    pickerTargetGame = game
+                                    pickerConsoleSlug = game.consoleSlug
+                                } else {
+                                    onResetGameToAuto(game)
+                                }
+                            }
+                        )
+                    )
+                }
+            }
+        } else {
+            // Compact focused strip above console list
+            val stripColCount = when {
+                hasManualConsoleOverride -> 2
+                isDualScreenModeActive -> 2
+                else -> 1
+            }
+            listOf(
+                DetailCursorRow(
+                    colCount = stripColCount,
+                    onActivateCol = { col ->
+                        if (col == 0) {
+                            pickerTargetGame = null
+                            pickerConsoleSlug = slug
+                        } else if (hasManualConsoleOverride) {
+                            onResetConsoleToAuto(slug)
+                        } else if (isDualScreenModeActive) {
+                            onCycleSecondScreenPolicy(slug)
+                        }
+                    }
+                )
+            )
+        }
+    }
+
+    LaunchedEffect(detailCursorRows, activeZone) {
+        if (activeZone == EmulatorManagerZone.DETAIL_PANE) {
+            if (detailCursorRows.isEmpty()) {
+                activeZone = if (orderedConsoleSlugs.isNotEmpty()) {
+                    EmulatorManagerZone.CONSOLE_LIST
+                } else {
+                    EmulatorManagerZone.TOP_ACTION_BAR
+                }
+            } else {
+                detailRow = detailRow.coerceIn(0, detailCursorRows.lastIndex)
+                detailCol = detailCol.coerceIn(0, (detailCursorRows[detailRow].colCount - 1).coerceAtLeast(0))
+            }
+        }
+    }
+
+    val handleSubZoneBack: () -> Boolean = {
+        if (activeZone != EmulatorManagerZone.CONSOLE_LIST && orderedConsoleSlugs.isNotEmpty()) {
+            activeZone = EmulatorManagerZone.CONSOLE_LIST
+            HapticHelper.performFocusTick(context, hapticsEnabled)
+            UiSoundEngine.play(UiSoundEffect.BACK, uiSoundsEnabled)
+            true
+        } else {
+            false
+        }
+    }
+
+    val currentSubZoneBackState = rememberUpdatedState(handleSubZoneBack)
+    SideEffect {
+        onRegisterSubZoneBackHandler { currentSubZoneBackState.value() }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            onRegisterSubZoneBackHandler(null)
+        }
+    }
+
+    BackHandler {
+        if (!handleSubZoneBack()) {
+            onClose()
         }
     }
 
@@ -233,11 +368,13 @@ fun EmulatorManagerScreen(
             EmulatorManagerShortcut.RESET_FOCUSED_TO_AUTO -> {
                 if (targetSlug != null) {
                     HapticHelper.performFocusTick(context, hapticsEnabled)
+                    UiSoundEngine.play(UiSoundEffect.CONFIRM, uiSoundsEnabled)
                     onResetConsoleToAuto(targetSlug)
                 }
             }
             EmulatorManagerShortcut.SECONDARY_ACTION_Y -> {
                 HapticHelper.performFocusTick(context, hapticsEnabled)
+                UiSoundEngine.play(UiSoundEffect.CONFIRM, uiSoundsEnabled)
                 if (isDualScreenModeActive && targetSlug != null) {
                     onCycleSecondScreenPolicy(targetSlug)
                 } else {
@@ -245,12 +382,238 @@ fun EmulatorManagerScreen(
                 }
             }
             EmulatorManagerShortcut.JUMP_TO_ACTION_BAR -> {
+                activeZone = EmulatorManagerZone.TOP_ACTION_BAR
+                topBarCol = 1
                 HapticHelper.performFocusTick(context, hapticsEnabled)
-                runCatching { topActionBarFocusRequester.requestFocus() }
+                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, uiSoundsEnabled)
             }
         }
         onConsumeShortcut()
     }
+
+    val activateTopBarAction: (Int) -> Unit = { col ->
+        when (col) {
+            0 -> onClose()
+            1 -> if (!isScanningEmulators) onRescanNow()
+            2 -> showInspectorDialog = true
+            3 -> showConfirmResetAll = true
+            4 -> onExportConfigJson()
+            5 -> showConfirmImportJson = true
+        }
+    }
+
+    val hasSubModal = pickerConsoleSlug != null ||
+        showInspectorDialog ||
+        showConfirmResetAll ||
+        showConfirmImportJson
+
+    val currentHasSubModalState = rememberUpdatedState(hasSubModal)
+    val currentSlugsState = rememberUpdatedState(orderedConsoleSlugs)
+    val currentFocusedSummaryState = rememberUpdatedState(focusedSummary)
+    val currentDetailRowsState = rememberUpdatedState(detailCursorRows)
+    val currentIsSplitState = rememberUpdatedState(isSplitPaneActive)
+    val currentActivateTopBarState = rememberUpdatedState(activateTopBarAction)
+
+    LaunchedEffect(gridNavEvents) {
+        gridNavEvents.collect { event ->
+            if (currentHasSubModalState.value) return@collect
+            val slugs = currentSlugsState.value
+            val summary = currentFocusedSummaryState.value
+            val detailRows = currentDetailRowsState.value
+
+            when (activeZone) {
+                EmulatorManagerZone.TOP_ACTION_BAR -> {
+                    when (event) {
+                        GridNavEvent.MOVE_LEFT -> {
+                            if (topBarCol > 0) {
+                                topBarCol -= 1
+                                if (topBarCol <= 1) {
+                                    scope.launch { runCatching { topBarScrollState.animateScrollTo(0) } }
+                                }
+                                HapticHelper.performFocusTick(context, hapticsEnabled)
+                                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, uiSoundsEnabled)
+                            }
+                        }
+                        GridNavEvent.MOVE_RIGHT -> {
+                            if (topBarCol < 5) {
+                                topBarCol += 1
+                                if (topBarCol >= 4) {
+                                    scope.launch {
+                                        runCatching { topBarScrollState.animateScrollTo(topBarScrollState.maxValue) }
+                                    }
+                                }
+                                HapticHelper.performFocusTick(context, hapticsEnabled)
+                                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, uiSoundsEnabled)
+                            }
+                        }
+                        GridNavEvent.MOVE_DOWN -> {
+                            if (slugs.isNotEmpty()) {
+                                activeZone = EmulatorManagerZone.CONSOLE_LIST
+                                val targetSlug = summary?.system?.slug?.takeIf { it in slugs } ?: slugs.first()
+                                onFocusedConsoleChanged(targetSlug)
+                                scrollConsoleIntoView(targetSlug)
+                                HapticHelper.performFocusTick(context, hapticsEnabled)
+                                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, uiSoundsEnabled)
+                            }
+                        }
+                        GridNavEvent.CONFIRM -> {
+                            HapticHelper.performFocusTick(context, hapticsEnabled)
+                            UiSoundEngine.play(UiSoundEffect.CONFIRM, uiSoundsEnabled)
+                            currentActivateTopBarState.value(topBarCol)
+                        }
+                        GridNavEvent.MOVE_UP,
+                        GridNavEvent.PAGE_UP,
+                        GridNavEvent.PAGE_DOWN -> Unit
+                    }
+                }
+
+                EmulatorManagerZone.CONSOLE_LIST -> {
+                    if (slugs.isEmpty()) {
+                        activeZone = EmulatorManagerZone.TOP_ACTION_BAR
+                        return@collect
+                    }
+                    val curIdx = slugs.indexOf(summary?.system?.slug).takeIf { it >= 0 } ?: 0
+                    when (event) {
+                        GridNavEvent.MOVE_UP -> {
+                            if (curIdx > 0) {
+                                val nextSlug = slugs[curIdx - 1]
+                                onFocusedConsoleChanged(nextSlug)
+                                scrollConsoleIntoView(nextSlug)
+                            } else {
+                                activeZone = EmulatorManagerZone.TOP_ACTION_BAR
+                            }
+                            HapticHelper.performFocusTick(context, hapticsEnabled)
+                            UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, uiSoundsEnabled)
+                        }
+                        GridNavEvent.MOVE_DOWN -> {
+                            val nextIdx = if (curIdx < slugs.lastIndex) curIdx + 1 else 0
+                            if (nextIdx != curIdx) {
+                                val nextSlug = slugs[nextIdx]
+                                onFocusedConsoleChanged(nextSlug)
+                                scrollConsoleIntoView(nextSlug)
+                                HapticHelper.performFocusTick(context, hapticsEnabled)
+                                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, uiSoundsEnabled)
+                            }
+                        }
+                        GridNavEvent.MOVE_RIGHT -> {
+                            if (detailRows.isNotEmpty()) {
+                                activeZone = EmulatorManagerZone.DETAIL_PANE
+                                detailRow = 0
+                                detailCol = 0
+                                HapticHelper.performFocusTick(context, hapticsEnabled)
+                                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, uiSoundsEnabled)
+                            }
+                        }
+                        GridNavEvent.PAGE_UP -> {
+                            val nextIdx = (curIdx - 5).coerceAtLeast(0)
+                            if (nextIdx != curIdx) {
+                                val nextSlug = slugs[nextIdx]
+                                onFocusedConsoleChanged(nextSlug)
+                                scrollConsoleIntoView(nextSlug)
+                                HapticHelper.performFocusTick(context, hapticsEnabled)
+                            }
+                        }
+                        GridNavEvent.PAGE_DOWN -> {
+                            val nextIdx = (curIdx + 5).coerceAtMost(slugs.lastIndex)
+                            if (nextIdx != curIdx) {
+                                val nextSlug = slugs[nextIdx]
+                                onFocusedConsoleChanged(nextSlug)
+                                scrollConsoleIntoView(nextSlug)
+                                HapticHelper.performFocusTick(context, hapticsEnabled)
+                            }
+                        }
+                        GridNavEvent.CONFIRM -> {
+                            val targetSlug = summary?.system?.slug ?: slugs[curIdx]
+                            HapticHelper.performFocusTick(context, hapticsEnabled)
+                            UiSoundEngine.play(UiSoundEffect.CONFIRM, uiSoundsEnabled)
+                            onFocusedConsoleChanged(targetSlug)
+                            pickerTargetGame = null
+                            pickerConsoleSlug = targetSlug
+                        }
+                        GridNavEvent.MOVE_LEFT -> Unit
+                    }
+                }
+
+                EmulatorManagerZone.DETAIL_PANE -> {
+                    if (detailRows.isEmpty()) {
+                        activeZone = if (slugs.isNotEmpty()) {
+                            EmulatorManagerZone.CONSOLE_LIST
+                        } else {
+                            EmulatorManagerZone.TOP_ACTION_BAR
+                        }
+                        return@collect
+                    }
+                    val safeRow = detailRow.coerceIn(0, detailRows.lastIndex)
+                    val curRowModel = detailRows[safeRow]
+                    val safeCol = detailCol.coerceIn(0, (curRowModel.colCount - 1).coerceAtLeast(0))
+
+                    when (event) {
+                        GridNavEvent.MOVE_LEFT -> {
+                            if (safeCol > 0) {
+                                detailRow = safeRow
+                                detailCol = safeCol - 1
+                                HapticHelper.performFocusTick(context, hapticsEnabled)
+                                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, uiSoundsEnabled)
+                            } else if (slugs.isNotEmpty()) {
+                                activeZone = EmulatorManagerZone.CONSOLE_LIST
+                                HapticHelper.performFocusTick(context, hapticsEnabled)
+                                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, uiSoundsEnabled)
+                            }
+                        }
+                        GridNavEvent.MOVE_RIGHT -> {
+                            if (safeCol < curRowModel.colCount - 1) {
+                                detailRow = safeRow
+                                detailCol = safeCol + 1
+                                HapticHelper.performFocusTick(context, hapticsEnabled)
+                                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, uiSoundsEnabled)
+                            }
+                        }
+                        GridNavEvent.MOVE_UP -> {
+                            if (safeRow > 0) {
+                                val nextRow = safeRow - 1
+                                detailRow = nextRow
+                                detailCol = safeCol.coerceIn(0, (detailRows[nextRow].colCount - 1).coerceAtLeast(0))
+                            } else {
+                                activeZone = EmulatorManagerZone.TOP_ACTION_BAR
+                            }
+                            HapticHelper.performFocusTick(context, hapticsEnabled)
+                            UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, uiSoundsEnabled)
+                        }
+                        GridNavEvent.MOVE_DOWN -> {
+                            if (safeRow < detailRows.lastIndex) {
+                                val nextRow = safeRow + 1
+                                detailRow = nextRow
+                                detailCol = safeCol.coerceIn(0, (detailRows[nextRow].colCount - 1).coerceAtLeast(0))
+                                HapticHelper.performFocusTick(context, hapticsEnabled)
+                                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, uiSoundsEnabled)
+                            } else if (!currentIsSplitState.value && slugs.isNotEmpty()) {
+                                activeZone = EmulatorManagerZone.CONSOLE_LIST
+                                HapticHelper.performFocusTick(context, hapticsEnabled)
+                                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, uiSoundsEnabled)
+                            }
+                        }
+                        GridNavEvent.PAGE_UP -> {
+                            detailRow = 0
+                            detailCol = 0
+                            HapticHelper.performFocusTick(context, hapticsEnabled)
+                        }
+                        GridNavEvent.PAGE_DOWN -> {
+                            detailRow = detailRows.lastIndex
+                            detailCol = 0
+                            HapticHelper.performFocusTick(context, hapticsEnabled)
+                        }
+                        GridNavEvent.CONFIRM -> {
+                            HapticHelper.performFocusTick(context, hapticsEnabled)
+                            UiSoundEngine.play(UiSoundEffect.CONFIRM, uiSoundsEnabled)
+                            curRowModel.onActivateCol(safeCol)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val isTopBarActive = activeZone == EmulatorManagerZone.TOP_ACTION_BAR
 
     Column(
         modifier = modifier
@@ -258,11 +621,18 @@ fun EmulatorManagerScreen(
             .padding(horizontal = adaptiveLayout.screenHorizontalPadding, vertical = 8.dp)
             .testTag("emulator_manager_screen")
     ) {
-        // 1. Sticky Compact Top Action Bar (jumpable via Start / Menu)
+        // 1. Sticky Compact Top Action Bar (jumpable via D-pad Up or Start / Menu)
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+            border = BorderStroke(
+                width = if (isTopBarActive) 1.5.dp else 1.dp,
+                color = if (isTopBarActive) {
+                    KoreCyan.copy(alpha = 0.7f)
+                } else {
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                }
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("emulator_manager_action_bar")
@@ -273,14 +643,22 @@ fun EmulatorManagerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    IconButton(
-                        onClick = onClose,
-                        modifier = Modifier.testTag("emulator_manager_back_button")
+                    val isBackHighlighted = isTopBarActive && topBarCol == 0
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isBackHighlighted) KoreCyan.copy(alpha = 0.2f) else Color.Transparent,
+                        border = if (isBackHighlighted) BorderStroke(2.dp, KoreCyan) else null
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back to Settings"
-                        )
+                        IconButton(
+                            onClick = onClose,
+                            modifier = Modifier.testTag("emulator_manager_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back to Settings",
+                                tint = if (isBackHighlighted) KoreCyan else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -305,19 +683,22 @@ fun EmulatorManagerScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalScroll(topBarScrollState),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val isScanHighlighted = isTopBarActive && topBarCol == 1
                     FilledTonalButton(
                         onClick = {
+                            activeZone = EmulatorManagerZone.TOP_ACTION_BAR
+                            topBarCol = 1
                             HapticHelper.performFocusTick(context, hapticsEnabled)
                             onRescanNow()
                         },
                         enabled = !isScanningEmulators,
+                        border = if (isScanHighlighted) BorderStroke(2.dp, KoreCyan) else null,
                         modifier = Modifier
                             .heightIn(min = 48.dp)
-                            .focusRequester(topActionBarFocusRequester)
                             .testTag("manager_autoscan_button")
                     ) {
                         Icon(
@@ -329,11 +710,18 @@ fun EmulatorManagerScreen(
                         Text(if (isScanningEmulators) "Scanning…" else "Auto-Scan")
                     }
 
+                    val isInspectorHighlighted = isTopBarActive && topBarCol == 2
                     OutlinedButton(
                         onClick = {
+                            activeZone = EmulatorManagerZone.TOP_ACTION_BAR
+                            topBarCol = 2
                             HapticHelper.performFocusTick(context, hapticsEnabled)
                             showInspectorDialog = true
                         },
+                        border = BorderStroke(
+                            width = if (isInspectorHighlighted) 2.dp else 1.dp,
+                            color = if (isInspectorHighlighted) KoreCyan else MaterialTheme.colorScheme.outline
+                        ),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("manager_inspector_button")
@@ -347,11 +735,18 @@ fun EmulatorManagerScreen(
                         Text("Inspector")
                     }
 
+                    val isResetAllHighlighted = isTopBarActive && topBarCol == 3
                     OutlinedButton(
                         onClick = {
+                            activeZone = EmulatorManagerZone.TOP_ACTION_BAR
+                            topBarCol = 3
                             HapticHelper.performFocusTick(context, hapticsEnabled)
                             showConfirmResetAll = true
                         },
+                        border = BorderStroke(
+                            width = if (isResetAllHighlighted) 2.dp else 1.dp,
+                            color = if (isResetAllHighlighted) KoreCyan else MaterialTheme.colorScheme.outline
+                        ),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("manager_reset_all_button")
@@ -365,11 +760,18 @@ fun EmulatorManagerScreen(
                         Text("Reset All")
                     }
 
+                    val isExportHighlighted = isTopBarActive && topBarCol == 4
                     OutlinedButton(
                         onClick = {
+                            activeZone = EmulatorManagerZone.TOP_ACTION_BAR
+                            topBarCol = 4
                             HapticHelper.performFocusTick(context, hapticsEnabled)
                             onExportConfigJson()
                         },
+                        border = BorderStroke(
+                            width = if (isExportHighlighted) 2.dp else 1.dp,
+                            color = if (isExportHighlighted) KoreCyan else MaterialTheme.colorScheme.outline
+                        ),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("manager_export_json_button")
@@ -383,11 +785,18 @@ fun EmulatorManagerScreen(
                         Text("Export JSON")
                     }
 
+                    val isImportHighlighted = isTopBarActive && topBarCol == 5
                     OutlinedButton(
                         onClick = {
+                            activeZone = EmulatorManagerZone.TOP_ACTION_BAR
+                            topBarCol = 5
                             HapticHelper.performFocusTick(context, hapticsEnabled)
                             showConfirmImportJson = true
                         },
+                        border = BorderStroke(
+                            width = if (isImportHighlighted) 2.dp else 1.dp,
+                            color = if (isImportHighlighted) KoreCyan else MaterialTheme.colorScheme.outline
+                        ),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("manager_import_json_button")
@@ -457,13 +866,16 @@ fun EmulatorManagerScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // 3. Adaptive Split (Landscape) vs Single Vertical List (Portrait)
+        // 3. Adaptive Split (16:9 & Swapped 31:27 >= 560.dp) vs Single Vertical List (Narrow Portrait)
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
         ) {
-            val useSplitLayout = maxWidth >= 680.dp
+            val useSplitLayout = maxWidth >= 560.dp
+            SideEffect {
+                isSplitPaneActive = useSplitLayout
+            }
 
             val consoleListComposable: @Composable (Modifier) -> Unit = { listModifier ->
                 if (flatListItems.isEmpty()) {
@@ -514,7 +926,7 @@ fun EmulatorManagerScreen(
                         contentPadding = PaddingValues(bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        itemsIndexed(flatListItems, key = { _, item -> item.key }) { lazyIdx, item ->
+                        itemsIndexed(flatListItems, key = { _, item -> item.key }) { _, item ->
                             when (item) {
                                 is ManagerListItem.ManufacturerHeader -> {
                                     Text(
@@ -528,40 +940,17 @@ fun EmulatorManagerScreen(
                                 is ManagerListItem.ConsoleRow -> {
                                     val summary = item.summary
                                     val slug = summary.system.slug
-                                    val isFirstConsole = item.flatRowIndex == 0
-                                    val isLastConsole = item.flatRowIndex == orderedConsoleSlugs.lastIndex
-                                    val requester = rowFocusRequesters[slug] ?: remember { FocusRequester() }
+                                    val isSelectedRow = focusedSummary?.system?.slug == slug
+                                    val isHighlightedRow =
+                                        activeZone == EmulatorManagerZone.CONSOLE_LIST && isSelectedRow
 
                                     ConsoleEmulatorManagerRow(
                                         summary = summary,
-                                        isSelectedInPane = focusedSummary?.system?.slug == slug,
+                                        isSelectedInPane = isSelectedRow,
+                                        isControllerHighlighted = isHighlightedRow,
                                         hapticsEnabled = hapticsEnabled,
-                                        focusRequester = requester,
-                                        onFocused = {
-                                            onFocusedConsoleChanged(slug)
-                                            scope.launch {
-                                                val viewport = listState.layoutInfo.viewportSize.height
-                                                val centerOffset = -(viewport / 3).coerceAtLeast(0)
-                                                runCatching {
-                                                    listState.animateScrollToItem(lazyIdx, centerOffset)
-                                                }
-                                            }
-                                        },
-                                        onWrapUp = if (isFirstConsole && orderedConsoleSlugs.size > 1) {
-                                            {
-                                                val lastSlug = orderedConsoleSlugs.last()
-                                                onFocusedConsoleChanged(lastSlug)
-                                                requestFocusOnSlug(lastSlug)
-                                            }
-                                        } else null,
-                                        onWrapDown = if (isLastConsole && orderedConsoleSlugs.size > 1) {
-                                            {
-                                                val firstSlug = orderedConsoleSlugs.first()
-                                                onFocusedConsoleChanged(firstSlug)
-                                                requestFocusOnSlug(firstSlug)
-                                            }
-                                        } else null,
                                         onClick = {
+                                            activeZone = EmulatorManagerZone.CONSOLE_LIST
                                             onFocusedConsoleChanged(slug)
                                             pickerTargetGame = null
                                             pickerConsoleSlug = slug
@@ -581,7 +970,7 @@ fun EmulatorManagerScreen(
                 ) {
                     consoleListComposable(
                         Modifier
-                            .weight(0.54f)
+                            .weight(0.52f)
                             .fillMaxHeight()
                     )
                     if (focusedSummary != null) {
@@ -590,12 +979,28 @@ fun EmulatorManagerScreen(
                             inventory = inventory,
                             isDualScreenModeActive = isDualScreenModeActive,
                             hapticsEnabled = hapticsEnabled,
+                            highlightedRowCol = if (activeZone == EmulatorManagerZone.DETAIL_PANE) {
+                                detailRow to detailCol
+                            } else {
+                                null
+                            },
                             onOpenConsolePicker = {
+                                activeZone = EmulatorManagerZone.DETAIL_PANE
+                                detailRow = 0
+                                detailCol = 0
                                 pickerTargetGame = null
                                 pickerConsoleSlug = focusedSummary.system.slug
                             },
-                            onResetConsoleToAuto = { onResetConsoleToAuto(focusedSummary.system.slug) },
+                            onResetConsoleToAuto = {
+                                activeZone = EmulatorManagerZone.DETAIL_PANE
+                                detailRow = 0
+                                detailCol = 0
+                                onResetConsoleToAuto(focusedSummary.system.slug)
+                            },
                             onSetSecondScreenPolicy = { policy ->
+                                activeZone = EmulatorManagerZone.DETAIL_PANE
+                                detailRow = 1
+                                detailCol = SecondScreenLaunchPolicy.entries.indexOf(policy).coerceAtLeast(0)
                                 onSetSecondScreenPolicy(focusedSummary.system.slug, policy)
                             },
                             onOpenGamePicker = { game ->
@@ -604,7 +1009,7 @@ fun EmulatorManagerScreen(
                             },
                             onResetGameToAuto = onResetGameToAuto,
                             modifier = Modifier
-                                .weight(0.46f)
+                                .weight(0.48f)
                                 .fillMaxHeight()
                         )
                     }
@@ -615,7 +1020,15 @@ fun EmulatorManagerScreen(
                         PortraitFocusedConsoleStrip(
                             summary = focusedSummary,
                             isDualScreenModeActive = isDualScreenModeActive,
+                            highlightedCol = if (activeZone == EmulatorManagerZone.DETAIL_PANE) {
+                                detailCol
+                            } else {
+                                null
+                            },
                             onChangeEmulator = {
+                                activeZone = EmulatorManagerZone.DETAIL_PANE
+                                detailRow = 0
+                                detailCol = 0
                                 pickerTargetGame = null
                                 pickerConsoleSlug = focusedSummary.system.slug
                             },
@@ -645,7 +1058,11 @@ fun EmulatorManagerScreen(
             targetGame = activeGame,
             isMissingAlert = false,
             hapticsEnabled = hapticsEnabled,
+            uiSoundsEnabled = uiSoundsEnabled,
             maxContentHeight = adaptiveLayout.maxDialogListHeight,
+            gridNavEvents = gridNavEvents,
+            letterJumpEvents = letterJumpEvents,
+            onSetTextEditing = onSetTextEditing,
             onSelectAssignment = { assignment, _ ->
                 if (activeGame != null) {
                     onAssignGameEmulator(activeGame, assignment)
@@ -654,12 +1071,10 @@ fun EmulatorManagerScreen(
                 }
                 pickerConsoleSlug = null
                 pickerTargetGame = null
-                restoreFocusTick++
             },
             onDismiss = {
                 pickerConsoleSlug = null
                 pickerTargetGame = null
-                restoreFocusTick++
             }
         )
     }
@@ -669,10 +1084,11 @@ fun EmulatorManagerScreen(
             inventory = inventory,
             isScanning = isScanningEmulators,
             maxContentHeight = adaptiveLayout.maxDialogListHeight,
+            hapticsEnabled = hapticsEnabled,
+            gridNavEvents = gridNavEvents,
             onRescanNow = onRescanNow,
             onDismiss = {
                 showInspectorDialog = false
-                restoreFocusTick++
             }
         )
     }
@@ -683,10 +1099,11 @@ fun EmulatorManagerScreen(
             message = "This clears every manual per-console and per-game override so all 18 systems return to Smart Auto-Match.",
             confirmLabel = "Reset All",
             testTagPrefix = "confirm_reset_all",
+            hapticsEnabled = hapticsEnabled,
+            gridNavEvents = gridNavEvents,
             onConfirm = onResetAllOverrides,
             onDismiss = {
                 showConfirmResetAll = false
-                restoreFocusTick++
             }
         )
     }
@@ -697,10 +1114,11 @@ fun EmulatorManagerScreen(
             message = "This applies console rules, per-game overrides, RetroArch core choices, and 2nd-screen settings from emulators.json in your KoreDS Root.",
             confirmLabel = "Import",
             testTagPrefix = "confirm_import_json",
+            hapticsEnabled = hapticsEnabled,
+            gridNavEvents = gridNavEvents,
             onConfirm = onImportConfigJson,
             onDismiss = {
                 showConfirmImportJson = false
-                restoreFocusTick++
             }
         )
     }
@@ -710,18 +1128,14 @@ fun EmulatorManagerScreen(
 private fun ConsoleEmulatorManagerRow(
     summary: ConsoleEmulatorRowSummary,
     isSelectedInPane: Boolean,
+    isControllerHighlighted: Boolean,
     hapticsEnabled: Boolean,
-    focusRequester: FocusRequester,
-    onFocused: () -> Unit,
-    onWrapUp: (() -> Unit)?,
-    onWrapDown: (() -> Unit)?,
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
     val accent = remember(summary.system.accentColorHex) { Color(summary.system.accentColorHex) }
-    var isFocused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.015f else 1f,
+        targetValue = if (isControllerHighlighted) 1.015f else 1f,
         animationSpec = tween(120),
         label = "emu_row_focus_scale"
     )
@@ -737,49 +1151,23 @@ private fun ConsoleEmulatorManagerRow(
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = when {
-            isFocused -> accent.copy(alpha = 0.16f)
+            isControllerHighlighted -> accent.copy(alpha = 0.18f)
             isSelectedInPane -> MaterialTheme.colorScheme.surfaceContainerHigh
             else -> MaterialTheme.colorScheme.surfaceContainer
         },
         border = BorderStroke(
-            width = if (isFocused) 2.dp else 1.dp,
+            width = if (isControllerHighlighted) 2.dp else 1.dp,
             color = when {
-                isFocused -> accent
-                isSelectedInPane -> accent.copy(alpha = 0.5f)
+                isControllerHighlighted -> accent
+                isSelectedInPane -> accent.copy(alpha = 0.55f)
                 else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
             }
         ),
-        shadowElevation = if (isFocused) 8.dp else 0.dp,
+        shadowElevation = if (isControllerHighlighted) 8.dp else 0.dp,
         modifier = Modifier
             .fillMaxWidth()
             .scale(scale)
             .heightIn(min = 64.dp)
-            .focusRequester(focusRequester)
-            .onFocusChanged { state ->
-                if (state.isFocused && !isFocused) {
-                    HapticHelper.performFocusTick(context, hapticsEnabled)
-                    onFocused()
-                }
-                isFocused = state.isFocused
-            }
-            .onPreviewKeyEvent { keyEvent ->
-                if (keyEvent.type == KeyEventType.KeyDown) {
-                    when (keyEvent.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_UP -> if (onWrapUp != null) {
-                            onWrapUp()
-                            true
-                        } else false
-                        KeyEvent.KEYCODE_DPAD_DOWN -> if (onWrapDown != null) {
-                            onWrapDown()
-                            true
-                        } else false
-                        else -> false
-                    }
-                } else {
-                    false
-                }
-            }
-            .focusable()
             .clickable {
                 HapticHelper.performFocusTick(context, hapticsEnabled)
                 onClick()
@@ -890,6 +1278,7 @@ private fun ConsoleEmulatorDetailPane(
     inventory: EmulatorInventorySnapshot,
     isDualScreenModeActive: Boolean,
     hapticsEnabled: Boolean,
+    highlightedRowCol: Pair<Int, Int>?,
     onOpenConsolePicker: () -> Unit,
     onResetConsoleToAuto: () -> Unit,
     onSetSecondScreenPolicy: (SecondScreenLaunchPolicy) -> Unit,
@@ -900,11 +1289,15 @@ private fun ConsoleEmulatorDetailPane(
     val context = LocalContext.current
     val accent = remember(summary.system.accentColorHex) { Color(summary.system.accentColorHex) }
     val resolved = summary.resolved
+    val isDetailFocused = highlightedRowCol != null
 
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+        border = BorderStroke(
+            width = if (isDetailFocused) 1.75.dp else 1.dp,
+            color = if (isDetailFocused) accent else accent.copy(alpha = 0.45f)
+        ),
         modifier = modifier.testTag("emulator_manager_detail_pane")
     ) {
         Column(
@@ -991,6 +1384,10 @@ private fun ConsoleEmulatorDetailPane(
                 }
             }
 
+            val isChangeHighlighted = highlightedRowCol == (0 to 0)
+            val isResetHighlighted = highlightedRowCol == (0 to 1)
+            val hasManualOverride = summary.consoleOverride?.hasManualEmulatorOverride == true
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1000,6 +1397,7 @@ private fun ConsoleEmulatorDetailPane(
                         HapticHelper.performFocusTick(context, hapticsEnabled)
                         onOpenConsolePicker()
                     },
+                    border = if (isChangeHighlighted) BorderStroke(2.5.dp, Color.White) else null,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = accent,
                         contentColor = Color.Black
@@ -1022,7 +1420,15 @@ private fun ConsoleEmulatorDetailPane(
                         HapticHelper.performFocusTick(context, hapticsEnabled)
                         onResetConsoleToAuto()
                     },
-                    enabled = summary.consoleOverride?.hasManualEmulatorOverride == true,
+                    enabled = hasManualOverride,
+                    border = BorderStroke(
+                        width = if (isResetHighlighted) 2.dp else 1.dp,
+                        color = when {
+                            isResetHighlighted -> Color.White
+                            hasManualOverride -> MaterialTheme.colorScheme.outline
+                            else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                        }
+                    ),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -1055,14 +1461,27 @@ private fun ConsoleEmulatorDetailPane(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    SecondScreenLaunchPolicy.entries.forEach { policy ->
+                    SecondScreenLaunchPolicy.entries.forEachIndexed { idx, policy ->
                         val isChosen = summary.secondScreenPolicy == policy
+                        val isPolicyHighlighted = highlightedRowCol == (1 to idx)
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = if (isChosen) accent.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            color = when {
+                                isPolicyHighlighted -> accent.copy(alpha = 0.3f)
+                                isChosen -> accent.copy(alpha = 0.22f)
+                                else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
                             border = BorderStroke(
-                                width = if (isChosen) 1.5.dp else 1.dp,
-                                color = if (isChosen) accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                width = when {
+                                    isPolicyHighlighted -> 2.dp
+                                    isChosen -> 1.5.dp
+                                    else -> 1.dp
+                                },
+                                color = when {
+                                    isPolicyHighlighted -> Color.White
+                                    isChosen -> accent
+                                    else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                }
                             ),
                             modifier = Modifier
                                 .weight(1f)
@@ -1084,8 +1503,8 @@ private fun ConsoleEmulatorDetailPane(
                                         SecondScreenLaunchPolicy.KEEP_COMPANION_OVERLAY -> "Overlay"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (isChosen) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isChosen) accent else MaterialTheme.colorScheme.onSurface
+                                    fontWeight = if (isChosen || isPolicyHighlighted) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isChosen || isPolicyHighlighted) accent else MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
@@ -1111,14 +1530,21 @@ private fun ConsoleEmulatorDetailPane(
                     fontWeight = FontWeight.Bold,
                     color = HardcoreGold
                 )
-                summary.perGameOverrides.forEach { game ->
+                summary.perGameOverrides.forEachIndexed { gameIdx, game ->
+                    val rowIndex = 2 + gameIdx
+                    val isEditHighlighted = highlightedRowCol == (rowIndex to 0)
+                    val isAutoHighlighted = highlightedRowCol == (rowIndex to 1)
+                    val isRowHighlighted = isEditHighlighted || isAutoHighlighted
                     val gameResolved = remember(game, summary.consoleOverride, inventory) {
                         SmartEmulatorResolver.resolveForGame(game, summary.consoleOverride, inventory)
                     }
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, HardcoreGold.copy(alpha = 0.35f)),
+                        border = BorderStroke(
+                            width = if (isRowHighlighted) 1.5.dp else 1.dp,
+                            color = if (isRowHighlighted) HardcoreGold else HardcoreGold.copy(alpha = 0.35f)
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -1146,6 +1572,10 @@ private fun ConsoleEmulatorDetailPane(
                             }
                             OutlinedButton(
                                 onClick = { onOpenGamePicker(game) },
+                                border = BorderStroke(
+                                    width = if (isEditHighlighted) 2.dp else 1.dp,
+                                    color = if (isEditHighlighted) Color.White else MaterialTheme.colorScheme.outline
+                                ),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
@@ -1153,6 +1583,10 @@ private fun ConsoleEmulatorDetailPane(
                             }
                             OutlinedButton(
                                 onClick = { onResetGameToAuto(game) },
+                                border = BorderStroke(
+                                    width = if (isAutoHighlighted) 2.dp else 1.dp,
+                                    color = if (isAutoHighlighted) Color.White else MaterialTheme.colorScheme.outline
+                                ),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
@@ -1170,15 +1604,20 @@ private fun ConsoleEmulatorDetailPane(
 private fun PortraitFocusedConsoleStrip(
     summary: ConsoleEmulatorRowSummary,
     isDualScreenModeActive: Boolean,
+    highlightedCol: Int?,
     onChangeEmulator: () -> Unit,
     onResetToAuto: () -> Unit,
     onCycleSecondScreen: () -> Unit
 ) {
     val accent = remember(summary.system.accentColorHex) { Color(summary.system.accentColorHex) }
+    val isStripFocused = highlightedCol != null
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
+        border = BorderStroke(
+            width = if (isStripFocused) 1.75.dp else 1.dp,
+            color = if (isStripFocused) accent else accent.copy(alpha = 0.5f)
+        ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -1206,6 +1645,7 @@ private fun PortraitFocusedConsoleStrip(
             }
             FilledTonalButton(
                 onClick = onChangeEmulator,
+                border = if (highlightedCol == 0) BorderStroke(2.dp, Color.White) else null,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
@@ -1214,6 +1654,10 @@ private fun PortraitFocusedConsoleStrip(
             if (summary.consoleOverride?.hasManualEmulatorOverride == true) {
                 OutlinedButton(
                     onClick = onResetToAuto,
+                    border = BorderStroke(
+                        width = if (highlightedCol == 1) 2.dp else 1.dp,
+                        color = if (highlightedCol == 1) Color.White else MaterialTheme.colorScheme.outline
+                    ),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
@@ -1222,6 +1666,10 @@ private fun PortraitFocusedConsoleStrip(
             } else if (isDualScreenModeActive) {
                 OutlinedButton(
                     onClick = onCycleSecondScreen,
+                    border = BorderStroke(
+                        width = if (highlightedCol == 1) 2.dp else 1.dp,
+                        color = if (highlightedCol == 1) Color.White else MaterialTheme.colorScheme.outline
+                    ),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {

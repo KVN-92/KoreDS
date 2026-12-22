@@ -1,6 +1,7 @@
 package com.example.feature.emulator
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -33,37 +35,97 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import com.example.ui.components.KoreDialog
 import com.example.data.launcher.EmulatorInventorySnapshot
+import com.example.feature.shell.GridNavEvent
+import com.example.ui.components.KoreDialog
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.KoreAmber
 import com.example.ui.theme.KoreCyan
+import com.example.util.HapticHelper
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 
 /**
  * Diagnostic Inspector modal showing every detected RetroArch build (64-bit / Play / 32-bit),
  * discovered `retroarch.cfg` and core paths, all downloaded RetroArch cores (with discovery signal),
  * and every installed standalone emulator matched against the KoreDS catalog.
+ *
+ * Fully navigable with controller D-pad (Up/Down scrolls list; Left/Right switches Rescan/Close;
+ * Confirm activates the highlighted footer button).
  */
 @Composable
 fun EmulatorInspectorDialog(
     inventory: EmulatorInventorySnapshot,
     isScanning: Boolean,
     maxContentHeight: Dp = 440.dp,
+    hapticsEnabled: Boolean = true,
+    gridNavEvents: SharedFlow<GridNavEvent> = remember { MutableSharedFlow() },
     onRescanNow: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val listState = rememberLazyListState()
+    // 0 = Rescan Now, 1 = Close (default safe highlight)
+    var focusedFooterButton by remember { mutableIntStateOf(1) }
+
+    val latestScanning by rememberUpdatedState(isScanning)
+    val latestRescan by rememberUpdatedState(onRescanNow)
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    val latestHaptics by rememberUpdatedState(hapticsEnabled)
+
+    LaunchedEffect(gridNavEvents) {
+        gridNavEvents.collect { event ->
+            when (event) {
+                GridNavEvent.MOVE_UP -> {
+                    listState.scrollBy(-140f)
+                }
+                GridNavEvent.MOVE_DOWN -> {
+                    listState.scrollBy(140f)
+                }
+                GridNavEvent.PAGE_UP -> {
+                    listState.scrollBy(-320f)
+                }
+                GridNavEvent.PAGE_DOWN -> {
+                    listState.scrollBy(320f)
+                }
+                GridNavEvent.MOVE_LEFT -> {
+                    if (focusedFooterButton > 0) {
+                        HapticHelper.performFocusTick(context, latestHaptics)
+                        focusedFooterButton = 0
+                    }
+                }
+                GridNavEvent.MOVE_RIGHT -> {
+                    if (focusedFooterButton < 1) {
+                        HapticHelper.performFocusTick(context, latestHaptics)
+                        focusedFooterButton = 1
+                    }
+                }
+                GridNavEvent.CONFIRM -> {
+                    if (focusedFooterButton == 0) {
+                        if (!latestScanning) latestRescan()
+                    } else {
+                        latestDismiss()
+                    }
+                }
+            }
+        }
+    }
+
     KoreDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -115,6 +177,7 @@ fun EmulatorInspectorDialog(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 180.dp, max = maxContentHeight),
@@ -301,9 +364,16 @@ fun EmulatorInspectorDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    val rescanHighlighted = focusedFooterButton == 0
+                    val closeHighlighted = focusedFooterButton == 1
+
                     OutlinedButton(
                         onClick = onRescanNow,
                         enabled = !isScanning,
+                        border = BorderStroke(
+                            width = if (rescanHighlighted) 2.dp else 1.dp,
+                            color = if (rescanHighlighted) KoreCyan else MaterialTheme.colorScheme.outline
+                        ),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
@@ -319,12 +389,13 @@ fun EmulatorInspectorDialog(
                     }
                     Button(
                         onClick = onDismiss,
+                        border = if (closeHighlighted) BorderStroke(2.5.dp, Color.White) else null,
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
                             .testTag("inspector_done_button")
                     ) {
-                        Text("Close")
+                        Text("Close", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -349,7 +420,7 @@ private fun InspectorEmptyCard(message: String) {
 }
 
 /**
- * Destructive action guard dialog that places initial controller focus safely on **Cancel**
+ * Destructive action guard dialog that places initial controller cursor safely on **Cancel**
  * so rapid D-pad / Confirm taps never accidentally reset overrides or overwrite config rules.
  */
 @Composable
@@ -358,13 +429,45 @@ fun SafeConfirmActionDialog(
     message: String,
     confirmLabel: String,
     testTagPrefix: String,
+    hapticsEnabled: Boolean = true,
+    gridNavEvents: SharedFlow<GridNavEvent> = remember { MutableSharedFlow() },
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val cancelFocusRequester = remember { FocusRequester() }
+    val context = LocalContext.current
+    // 0 = Cancel (safe initial focus), 1 = Confirm destructive action
+    var selectedActionIndex by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(Unit) {
-        runCatching { cancelFocusRequester.requestFocus() }
+    val latestConfirm by rememberUpdatedState(onConfirm)
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    val latestHaptics by rememberUpdatedState(hapticsEnabled)
+
+    LaunchedEffect(gridNavEvents) {
+        gridNavEvents.collect { event ->
+            when (event) {
+                GridNavEvent.MOVE_LEFT -> {
+                    if (selectedActionIndex != 0) {
+                        HapticHelper.performFocusTick(context, latestHaptics)
+                        selectedActionIndex = 0
+                    }
+                }
+                GridNavEvent.MOVE_RIGHT -> {
+                    if (selectedActionIndex != 1) {
+                        HapticHelper.performFocusTick(context, latestHaptics)
+                        selectedActionIndex = 1
+                    }
+                }
+                GridNavEvent.CONFIRM -> {
+                    if (selectedActionIndex == 1) {
+                        latestConfirm()
+                        latestDismiss()
+                    } else {
+                        latestDismiss()
+                    }
+                }
+                else -> Unit
+            }
+        }
     }
 
     KoreDialog(onDismissRequest = onDismiss) {
@@ -404,12 +507,18 @@ fun SafeConfirmActionDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    val cancelFocused = selectedActionIndex == 0
+                    val confirmFocused = selectedActionIndex == 1
+
                     OutlinedButton(
                         onClick = onDismiss,
+                        border = BorderStroke(
+                            width = if (cancelFocused) 2.5.dp else 1.dp,
+                            color = if (cancelFocused) Color.White else MaterialTheme.colorScheme.outline
+                        ),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
-                            .focusRequester(cancelFocusRequester)
                             .testTag("${testTagPrefix}_cancel_button")
                     ) {
                         Text("Cancel", fontWeight = FontWeight.Bold)
@@ -423,6 +532,7 @@ fun SafeConfirmActionDialog(
                             containerColor = KoreAmber,
                             contentColor = Color.Black
                         ),
+                        border = if (confirmFocused) BorderStroke(2.5.dp, Color.White) else null,
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)

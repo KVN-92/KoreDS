@@ -20,6 +20,7 @@ import com.example.data.local.LandscapeTopBarMode
 import com.example.data.local.RommAuthMode
 import com.example.data.local.UserSettings
 import com.example.data.scanner.MultiDiscFilter
+import com.example.feature.androidapps.AndroidAppsGridMath
 import com.example.feature.library.GameSortOrder
 import com.example.feature.library.LibraryShelf
 import com.example.feature.library.LocalLibraryDomain
@@ -774,6 +775,34 @@ class CoreUpgradesUnitTest {
         val restored = requireNotNull(FullBackupCodec.deserialize(json))
         assertFalse(restored.settings.immersiveMode)
         assertTrue(restored.settings.swapPhysicalAbSignals)
+    }
+
+    @Test
+    fun androidAppsGridMath_paginates32Per8x4PageAndCrossesPagesOnHorizontalDpadAndTriggers() {
+        assertEquals(8, AndroidAppsGridMath.COLS)
+        assertEquals(4, AndroidAppsGridMath.ROWS)
+        assertEquals(32, AndroidAppsGridMath.PAGE_SIZE)
+        assertEquals(1, AndroidAppsGridMath.pageCount(0))
+        assertEquals(1, AndroidAppsGridMath.pageCount(32))
+        assertEquals(2, AndroidAppsGridMath.pageCount(33))
+        assertEquals(2, AndroidAppsGridMath.pageCount(37))
+
+        // 37 apps => Page 0 has 32 (indices 0..31), Page 1 has 5 (indices 32..36 -> row 0 cols 0..4)
+        // Row 0, Col 7 (index 7) + MOVE_RIGHT -> crosses onto Page 1 Row 0 Col 0 (index 32)
+        assertEquals(32, AndroidAppsGridMath.moveFocus(currentIndex = 7, totalItems = 37, event = GridNavEvent.MOVE_RIGHT))
+        // Row 0, Col 0 on Page 1 (index 32) + MOVE_LEFT -> crosses back onto Page 0 Row 0 Col 7 (index 7)
+        assertEquals(7, AndroidAppsGridMath.moveFocus(currentIndex = 32, totalItems = 37, event = GridNavEvent.MOVE_LEFT))
+
+        // Row 2, Col 7 (index 23) + MOVE_RIGHT -> Page 1 only has 1 row (32..36), so lands cleanly at Col 0 of that row (32)
+        assertEquals(32, AndroidAppsGridMath.moveFocus(currentIndex = 23, totalItems = 37, event = GridNavEvent.MOVE_RIGHT))
+
+        // Vertical step within 8x4 page: index 2 (row 0 col 2) + MOVE_DOWN -> index 10 (row 1 col 2)
+        assertEquals(10, AndroidAppsGridMath.moveFocus(currentIndex = 2, totalItems = 37, event = GridNavEvent.MOVE_DOWN))
+        assertEquals(2, AndroidAppsGridMath.moveFocus(currentIndex = 10, totalItems = 37, event = GridNavEvent.MOVE_UP))
+
+        // Trigger/page step: index 3 (page 0 slot 3) + PAGE_DOWN -> index 35 (page 1 slot 3)
+        assertEquals(35, AndroidAppsGridMath.moveFocus(currentIndex = 3, totalItems = 37, event = GridNavEvent.PAGE_DOWN))
+        assertEquals(3, AndroidAppsGridMath.moveFocus(currentIndex = 35, totalItems = 37, event = GridNavEvent.PAGE_UP))
     }
 
     private fun sampleGame(

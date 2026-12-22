@@ -13,37 +13,38 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedIconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +64,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -73,6 +75,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -80,7 +85,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.feature.shell.GridNavEvent
 import com.example.ui.theme.AmoledBlack
@@ -118,14 +125,25 @@ private sealed interface LoginCursorRow {
     data object CancelEditRow : LoginCursorRow
 }
 
+@Immutable
+private data class ServiceLoginScaleMetrics(
+    val controlHeight: Dp,
+    val rowGap: Dp,
+    val isUltraCompact: Boolean,
+    val showSubtitle: Boolean
+)
+
 /**
- * Controller-first illustrated dark-OLED login card shared by Cloud (RomM) and Trophies (RetroAchievements).
+ * Frameless, zero-scroll, viewport-scaled dark-OLED login stage shared by Cloud (RomM)
+ * and Trophies (RetroAchievements).
  *
- * - Side-by-side left illustration + right form on wide 16:9 (`maxWidth >= 660.dp`), compact top art on narrower/31:27.
- * - Automatically hides the illustration whenever the on-screen IME keyboard is open so the text box stays completely clear.
- * - Controller cursor highlights boxes with D-pad Up/Down; pressing the active Confirm button opens the keyboard;
+ * - Renders directly on the AMOLED page background with no outer bounding card box and no vertical scrolling.
+ * - Side-by-side left illustration + right form on wide 16:9 (`maxWidth >= 540.dp && aspect >= 1.28`),
+ *   compact proportional top banner + form on 31:27 swapped screens.
+ * - Automatically hides the illustration whenever the on-screen IME keyboard is open so the active box stays clear.
+ * - Controller cursor highlights boxes with D-pad Up/Down; pressing Confirm opens the keyboard;
  *   pressing Keyboard Done (or controller Back) closes the keyboard back to the controller cursor on every box.
- * - Secret fields include controller-reachable (D-pad Right) Paste and Show/Hide Key buttons (`>= 48.dp` touch targets).
+ * - Secret fields include controller-reachable (D-pad Right) Paste and Show/Hide Key buttons.
  */
 @Composable
 fun IllustratedServiceLoginCard(
@@ -352,169 +370,226 @@ fun IllustratedServiceLoginCard(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(vertical = 6.dp)
+            .padding(vertical = 4.dp)
             .testTag("illustrated_service_login_card"),
-        contentAlignment = Alignment.TopCenter
+        contentAlignment = Alignment.Center
     ) {
-        val isWide16By9 = maxWidth >= 660.dp
+        val stageW = maxWidth
+        val stageH = maxHeight
+        val isSideBySide16By9 = showIllustration && stageW >= 540.dp && stageW >= (stageH * 1.28f)
+
+        val hintReserve = 18.dp
+        val bodyBudget = (stageH - hintReserve - 4.dp).coerceAtLeast(150.dp)
+        val stackedArtHeight = if (!isSideBySide16By9 && showIllustration) {
+            (bodyBudget * 0.20f).coerceIn(48.dp, 92.dp)
+        } else {
+            0.dp
+        }
+        val availableFormHeight = if (isSideBySide16By9) {
+            bodyBudget
+        } else if (showIllustration) {
+            (bodyBudget - stackedArtHeight - 6.dp).coerceAtLeast(130.dp)
+        } else {
+            bodyBudget
+        }
+
+        val scaleMetrics = remember(availableFormHeight, cursorRows.size, !errorMessage.isNullOrBlank()) {
+            computeLoginScaleMetrics(
+                availableFormHeight = availableFormHeight,
+                rowCount = cursorRows.size,
+                hasError = !errorMessage.isNullOrBlank()
+            )
+        }
 
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 980.dp),
+                .fillMaxSize()
+                .widthIn(max = 1040.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (isWide16By9 && showIllustration) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+            if (isSideBySide16By9) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
+                    ServiceNeonIllustrationPane(
+                        illustrationRes = illustrationRes,
+                        contentDescription = illustrationContentDescription,
+                        badgeLabel = badgeLabel,
+                        accentColor = accentColor,
+                        compactBadge = false,
+                        modifier = Modifier
+                            .weight(0.40f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(18.dp))
+                            .testTag("service_login_illustration")
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .weight(0.60f)
+                            .fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(
+                            space = scaleMetrics.rowGap,
+                            alignment = Alignment.CenterVertically
+                        )
                     ) {
+                        ServiceLoginFormBody(
+                            title = title,
+                            subtitle = subtitle,
+                            accentColor = accentColor,
+                            metrics = scaleMetrics,
+                            cursorRows = cursorRows,
+                            focusedRowIndex = safeRowIdx,
+                            focusedSubCol = focusedSubCol,
+                            isTextEditing = isTextEditing,
+                            selectedModeId = selectedModeId,
+                            revealedSecretIds = revealedSecretIds,
+                            fieldRequesters = fieldRequesters,
+                            helperLinkLabel = helperLinkLabel,
+                            helperLinkTestTag = helperLinkTestTag,
+                            submitLabel = submitLabel,
+                            submitIcon = submitIcon,
+                            submitTestTag = submitTestTag,
+                            cancelEditLabel = cancelEditLabel,
+                            isLoading = isLoading,
+                            errorMessage = errorMessage,
+                            onSelectMode = { modeId ->
+                                focusedRowIndex = 0
+                                onSelectMode(modeId)
+                            },
+                            onFocusRow = { rowIdx, subCol ->
+                                focusedRowIndex = rowIdx
+                                focusedSubCol = subCol
+                            },
+                            onSetTextEditing = onSetTextEditing,
+                            onPasteIntoField = { field ->
+                                val clip = clipboardManager.getText()?.text?.trim().orEmpty()
+                                if (clip.isNotEmpty()) {
+                                    field.onValueChange(clip)
+                                }
+                            },
+                            onToggleSecretReveal = { fieldId ->
+                                revealedSecretIds[fieldId] = !(revealedSecretIds[fieldId] ?: false)
+                            },
+                            onHelperLinkClick = onHelperLinkClick,
+                            onSubmit = onSubmit,
+                            onCancelEdit = onCancelEdit
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(
+                        space = scaleMetrics.rowGap,
+                        alignment = Alignment.CenterVertically
+                    )
+                ) {
+                    if (showIllustration) {
                         ServiceNeonIllustrationPane(
                             illustrationRes = illustrationRes,
                             contentDescription = illustrationContentDescription,
                             badgeLabel = badgeLabel,
                             accentColor = accentColor,
-                            modifier = Modifier
-                                .weight(0.41f)
-                                .heightIn(min = 310.dp)
-                                .testTag("service_login_illustration")
-                        )
-
-                        Column(
-                            modifier = Modifier
-                                .weight(0.59f)
-                                .padding(horizontal = 20.dp, vertical = 18.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            ServiceLoginFormBody(
-                                title = title,
-                                subtitle = subtitle,
-                                accentColor = accentColor,
-                                cursorRows = cursorRows,
-                                focusedRowIndex = safeRowIdx,
-                                focusedSubCol = focusedSubCol,
-                                isTextEditing = isTextEditing,
-                                selectedModeId = selectedModeId,
-                                revealedSecretIds = revealedSecretIds,
-                                fieldRequesters = fieldRequesters,
-                                helperLinkLabel = helperLinkLabel,
-                                helperLinkTestTag = helperLinkTestTag,
-                                submitLabel = submitLabel,
-                                submitIcon = submitIcon,
-                                submitTestTag = submitTestTag,
-                                cancelEditLabel = cancelEditLabel,
-                                isLoading = isLoading,
-                                errorMessage = errorMessage,
-                                onSelectMode = { modeId ->
-                                    focusedRowIndex = 0
-                                    onSelectMode(modeId)
-                                },
-                                onFocusRow = { rowIdx, subCol ->
-                                    focusedRowIndex = rowIdx
-                                    focusedSubCol = subCol
-                                },
-                                onSetTextEditing = onSetTextEditing,
-                                onPasteIntoField = { field ->
-                                    val clip = clipboardManager.getText()?.text?.trim().orEmpty()
-                                    if (clip.isNotEmpty()) {
-                                        field.onValueChange(clip)
-                                    }
-                                },
-                                onToggleSecretReveal = { fieldId ->
-                                    revealedSecretIds[fieldId] = !(revealedSecretIds[fieldId] ?: false)
-                                },
-                                onHelperLinkClick = onHelperLinkClick,
-                                onSubmit = onSubmit,
-                                onCancelEdit = onCancelEdit
-                            )
-                        }
-                    }
-                } else {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        if (showIllustration) {
-                            ServiceNeonIllustrationPane(
-                                illustrationRes = illustrationRes,
-                                contentDescription = illustrationContentDescription,
-                                badgeLabel = badgeLabel,
-                                accentColor = accentColor,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(124.dp)
-                                    .testTag("service_login_illustration")
-                            )
-                        }
-                        Column(
+                            compactBadge = true,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            ServiceLoginFormBody(
-                                title = title,
-                                subtitle = subtitle,
-                                accentColor = accentColor,
-                                cursorRows = cursorRows,
-                                focusedRowIndex = safeRowIdx,
-                                focusedSubCol = focusedSubCol,
-                                isTextEditing = isTextEditing,
-                                selectedModeId = selectedModeId,
-                                revealedSecretIds = revealedSecretIds,
-                                fieldRequesters = fieldRequesters,
-                                helperLinkLabel = helperLinkLabel,
-                                helperLinkTestTag = helperLinkTestTag,
-                                submitLabel = submitLabel,
-                                submitIcon = submitIcon,
-                                submitTestTag = submitTestTag,
-                                cancelEditLabel = cancelEditLabel,
-                                isLoading = isLoading,
-                                errorMessage = errorMessage,
-                                onSelectMode = { modeId ->
-                                    focusedRowIndex = 0
-                                    onSelectMode(modeId)
-                                },
-                                onFocusRow = { rowIdx, subCol ->
-                                    focusedRowIndex = rowIdx
-                                    focusedSubCol = subCol
-                                },
-                                onSetTextEditing = onSetTextEditing,
-                                onPasteIntoField = { field ->
-                                    val clip = clipboardManager.getText()?.text?.trim().orEmpty()
-                                    if (clip.isNotEmpty()) {
-                                        field.onValueChange(clip)
-                                    }
-                                },
-                                onToggleSecretReveal = { fieldId ->
-                                    revealedSecretIds[fieldId] = !(revealedSecretIds[fieldId] ?: false)
-                                },
-                                onHelperLinkClick = onHelperLinkClick,
-                                onSubmit = onSubmit,
-                                onCancelEdit = onCancelEdit
-                            )
-                        }
+                                .height(stackedArtHeight)
+                                .clip(RoundedCornerShape(14.dp))
+                                .testTag("service_login_illustration")
+                        )
                     }
+
+                    ServiceLoginFormBody(
+                        title = title,
+                        subtitle = subtitle,
+                        accentColor = accentColor,
+                        metrics = scaleMetrics,
+                        cursorRows = cursorRows,
+                        focusedRowIndex = safeRowIdx,
+                        focusedSubCol = focusedSubCol,
+                        isTextEditing = isTextEditing,
+                        selectedModeId = selectedModeId,
+                        revealedSecretIds = revealedSecretIds,
+                        fieldRequesters = fieldRequesters,
+                        helperLinkLabel = helperLinkLabel,
+                        helperLinkTestTag = helperLinkTestTag,
+                        submitLabel = submitLabel,
+                        submitIcon = submitIcon,
+                        submitTestTag = submitTestTag,
+                        cancelEditLabel = cancelEditLabel,
+                        isLoading = isLoading,
+                        errorMessage = errorMessage,
+                        onSelectMode = { modeId ->
+                            focusedRowIndex = 0
+                            onSelectMode(modeId)
+                        },
+                        onFocusRow = { rowIdx, subCol ->
+                            focusedRowIndex = rowIdx
+                            focusedSubCol = subCol
+                        },
+                        onSetTextEditing = onSetTextEditing,
+                        onPasteIntoField = { field ->
+                            val clip = clipboardManager.getText()?.text?.trim().orEmpty()
+                            if (clip.isNotEmpty()) {
+                                field.onValueChange(clip)
+                            }
+                        },
+                        onToggleSecretReveal = { fieldId ->
+                            revealedSecretIds[fieldId] = !(revealedSecretIds[fieldId] ?: false)
+                        },
+                        onHelperLinkClick = onHelperLinkClick,
+                        onSubmit = onSubmit,
+                        onCancelEdit = onCancelEdit
+                    )
                 }
             }
 
             // Small muted caption letting the player know optional pages can be hidden in Settings -> General
             Text(
                 text = stringResource(R.string.service_page_hide_hint),
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                 textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
-                    .padding(horizontal = 16.dp, vertical = 2.dp)
+                    .padding(horizontal = 12.dp, vertical = 1.dp)
                     .testTag("service_page_hide_hint_text")
             )
         }
     }
+}
+
+private fun computeLoginScaleMetrics(
+    availableFormHeight: Dp,
+    rowCount: Int,
+    hasError: Boolean
+): ServiceLoginScaleMetrics {
+    val effectiveRows = (rowCount + if (hasError) 1 else 0).coerceAtLeast(1)
+    val showSubtitle = availableFormHeight >= 235.dp
+    val headerReserve = when {
+        availableFormHeight < 235.dp -> 24.dp
+        availableFormHeight < 320.dp -> 38.dp
+        else -> 48.dp
+    }
+    val rawRemaining = (availableFormHeight - headerReserve).coerceAtLeast(110.dp)
+    val rowGap = (rawRemaining * 0.024f).coerceIn(3.dp, 8.dp)
+    val totalGaps = rowGap * effectiveRows
+    val perRow = ((rawRemaining - totalGaps) / effectiveRows.toFloat()).coerceIn(30.dp, 48.dp)
+    return ServiceLoginScaleMetrics(
+        controlHeight = perRow,
+        rowGap = rowGap,
+        isUltraCompact = perRow < 42.dp,
+        showSubtitle = showSubtitle
+    )
 }
 
 @Composable
@@ -523,6 +598,7 @@ private fun ServiceNeonIllustrationPane(
     contentDescription: String,
     badgeLabel: String,
     accentColor: Color,
+    compactBadge: Boolean,
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier.background(ObsidianDeck)) {
@@ -538,8 +614,8 @@ private fun ServiceNeonIllustrationPane(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            AmoledBlack.copy(alpha = 0.12f),
-                            AmoledBlack.copy(alpha = 0.72f)
+                            AmoledBlack.copy(alpha = 0.08f),
+                            AmoledBlack.copy(alpha = 0.68f)
                         )
                     )
                 )
@@ -547,16 +623,24 @@ private fun ServiceNeonIllustrationPane(
         Surface(
             color = AmoledBlack.copy(alpha = 0.78f),
             shape = RoundedCornerShape(8.dp),
-            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.7f)),
+            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.68f)),
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(12.dp)
+                .padding(if (compactBadge) 8.dp else 12.dp)
         ) {
             Text(
                 text = badgeLabel,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (compactBadge) 9.sp else 11.sp
+                ),
                 color = accentColor,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(
+                    horizontal = if (compactBadge) 6.dp else 8.dp,
+                    vertical = if (compactBadge) 2.dp else 4.dp
+                )
             )
         }
     }
@@ -567,6 +651,7 @@ private fun ServiceLoginFormBody(
     title: String,
     subtitle: String,
     accentColor: Color,
+    metrics: ServiceLoginScaleMetrics,
     cursorRows: List<LoginCursorRow>,
     focusedRowIndex: Int,
     focusedSubCol: Int,
@@ -593,18 +678,37 @@ private fun ServiceLoginFormBody(
 ) {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val effectiveMinInteractiveSize = if (metrics.controlHeight < 48.dp) {
+        metrics.controlHeight
+    } else {
+        48.dp
+    }
 
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides effectiveMinInteractiveSize) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-            color = Color.White
+            style = if (metrics.isUltraCompact) {
+                MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+            } else {
+                MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+            },
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        if (metrics.showSubtitle) {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = if (metrics.isUltraCompact) 11.sp else 12.sp,
+                    lineHeight = if (metrics.isUltraCompact) 14.sp else 16.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = if (metrics.isUltraCompact) 1 else 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 
     if (!errorMessage.isNullOrBlank()) {
@@ -620,7 +724,9 @@ private fun ServiceLoginFormBody(
                 text = errorMessage,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(10.dp)
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
             )
         }
     }
@@ -630,27 +736,67 @@ private fun ServiceLoginFormBody(
 
         when (row) {
             is LoginCursorRow.ModeRow -> {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isRowHighlighted) accentColor.copy(alpha = 0.12f) else Color.Transparent,
-                    border = if (isRowHighlighted) BorderStroke(2.dp, accentColor) else null,
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = if (isRowHighlighted) 8.dp else 0.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        row.options.forEach { opt ->
-                            FilterChip(
-                                selected = selectedModeId == opt.id,
-                                onClick = { onSelectMode(opt.id) },
-                                label = { Text(opt.label, maxLines = 1) },
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag(opt.testTag)
-                            )
+                    row.options.forEach { opt ->
+                        val isSelected = selectedModeId == opt.id
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .height(metrics.controlHeight)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    when {
+                                        isSelected -> accentColor.copy(alpha = 0.20f)
+                                        isRowHighlighted -> accentColor.copy(alpha = 0.08f)
+                                        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                                    }
+                                )
+                                .clickable(role = Role.RadioButton) { onSelectMode(opt.id) }
+                                .semantics { selected = isSelected }
+                                .testTag(opt.testTag),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                color = Color.Transparent,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(
+                                    width = if (isRowHighlighted && isSelected) 2.dp else if (isSelected || isRowHighlighted) 1.5.dp else 1.dp,
+                                    color = when {
+                                        isRowHighlighted -> accentColor
+                                        isSelected -> accentColor.copy(alpha = 0.72f)
+                                        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                                    }
+                                ),
+                                modifier = Modifier.matchParentSize()
+                            ) {}
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp)
+                            ) {
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = accentColor,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                                Text(
+                                    text = opt.label,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -665,109 +811,94 @@ private fun ServiceLoginFormBody(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isBoxHighlighted) accentColor.copy(alpha = 0.10f) else Color.Transparent,
-                        border = if (isBoxHighlighted) {
-                            BorderStroke(2.dp, accentColor)
-                        } else {
-                            BorderStroke(1.dp, Color.Transparent)
+                    FramelessControllerInputBox(
+                        field = field,
+                        accentColor = accentColor,
+                        controlHeight = metrics.controlHeight,
+                        isUltraCompact = metrics.isUltraCompact,
+                        isHighlighted = isBoxHighlighted,
+                        isSecretRevealed = isSecretRevealed,
+                        focusRequester = requester,
+                        onFocusBox = {
+                            onFocusRow(rowIdx, 0)
+                            onSetTextEditing(true)
                         },
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                onFocusRow(rowIdx, 0)
-                                onSetTextEditing(true)
-                                runCatching {
-                                    requester.requestFocus()
-                                    keyboardController?.show()
-                                }
-                            }
-                    ) {
-                        OutlinedTextField(
-                            value = field.value,
-                            onValueChange = field.onValueChange,
-                            label = { Text(field.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            placeholder = {
-                                Text(
-                                    text = field.placeholder,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            singleLine = true,
-                            visualTransformation = if (field.isSecret && !isSecretRevealed) {
-                                PasswordVisualTransformation()
-                            } else {
-                                VisualTransformation.None
-                            },
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = field.keyboardType,
-                                imeAction = ImeAction.Done
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onDone = {
-                                    focusManager.clearFocus()
-                                    keyboardController?.hide()
-                                    onSetTextEditing(false)
-                                }
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(if (isBoxHighlighted) 3.dp else 0.dp)
-                                .focusRequester(requester)
-                                .onFocusChanged { focusState ->
-                                    if (focusState.isFocused) {
-                                        onFocusRow(rowIdx, 0)
-                                        onSetTextEditing(true)
-                                    }
-                                }
-                                .testTag(field.testTag)
-                        )
-                    }
+                        onKeyboardDone = {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                            onSetTextEditing(false)
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
 
                     if (field.isSecret) {
                         val isPasteHighlighted = isRowHighlighted && focusedSubCol == 1
                         val isEyeHighlighted = isRowHighlighted && focusedSubCol == 2
 
-                        OutlinedIconButton(
-                            onClick = {
-                                onFocusRow(rowIdx, 1)
-                                onPasteIntoField(field)
-                            },
-                            border = BorderStroke(
-                                width = if (isPasteHighlighted) 2.dp else 1.dp,
-                                color = if (isPasteHighlighted) accentColor else MaterialTheme.colorScheme.outline
-                            ),
-                            modifier = Modifier.testTag("${field.testTag}_paste_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ContentPaste,
-                                contentDescription = "Paste ${field.label}",
-                                tint = if (isPasteHighlighted) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        if (metrics.controlHeight >= 46.dp) {
+                            OutlinedIconButton(
+                                onClick = {
+                                    onFocusRow(rowIdx, 1)
+                                    onPasteIntoField(field)
+                                },
+                                border = BorderStroke(
+                                    width = if (isPasteHighlighted) 2.dp else 1.dp,
+                                    color = if (isPasteHighlighted) accentColor else MaterialTheme.colorScheme.outline
+                                ),
+                                modifier = Modifier.testTag("${field.testTag}_paste_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ContentPaste,
+                                    contentDescription = "Paste ${field.label}",
+                                    tint = if (isPasteHighlighted) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
 
-                        OutlinedIconButton(
-                            onClick = {
-                                onFocusRow(rowIdx, 2)
-                                onToggleSecretReveal(field.id)
-                            },
-                            border = BorderStroke(
-                                width = if (isEyeHighlighted) 2.dp else 1.dp,
-                                color = if (isEyeHighlighted) accentColor else MaterialTheme.colorScheme.outline
-                            ),
-                            modifier = Modifier.testTag("${field.testTag}_toggle_visibility_button")
-                        ) {
-                            Icon(
-                                imageVector = if (isSecretRevealed) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            OutlinedIconButton(
+                                onClick = {
+                                    onFocusRow(rowIdx, 2)
+                                    onToggleSecretReveal(field.id)
+                                },
+                                border = BorderStroke(
+                                    width = if (isEyeHighlighted) 2.dp else 1.dp,
+                                    color = if (isEyeHighlighted) accentColor else MaterialTheme.colorScheme.outline
+                                ),
+                                modifier = Modifier.testTag("${field.testTag}_toggle_visibility_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (isSecretRevealed) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (isSecretRevealed) "Hide ${field.label}" else "Show ${field.label}",
+                                    tint = if (isEyeHighlighted) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        } else {
+                            CompactSecretActionIcon(
+                                icon = Icons.Default.ContentPaste,
+                                contentDescription = "Paste ${field.label}",
+                                isHighlighted = isPasteHighlighted,
+                                accentColor = accentColor,
+                                visualSize = metrics.controlHeight,
+                                testTag = "${field.testTag}_paste_button",
+                                onClick = {
+                                    onFocusRow(rowIdx, 1)
+                                    onPasteIntoField(field)
+                                }
+                            )
+                            CompactSecretActionIcon(
+                                icon = if (isSecretRevealed) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                                 contentDescription = if (isSecretRevealed) "Hide ${field.label}" else "Show ${field.label}",
-                                tint = if (isEyeHighlighted) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
+                                isHighlighted = isEyeHighlighted,
+                                accentColor = accentColor,
+                                visualSize = metrics.controlHeight,
+                                testTag = "${field.testTag}_toggle_visibility_button",
+                                onClick = {
+                                    onFocusRow(rowIdx, 2)
+                                    onToggleSecretReveal(field.id)
+                                }
                             )
                         }
                     }
@@ -785,10 +916,11 @@ private fun ServiceLoginFormBody(
                             width = if (isRowHighlighted) 2.dp else 1.dp,
                             color = if (isRowHighlighted) accentColor else MaterialTheme.colorScheme.outline
                         ),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 48.dp)
+                            .minimumInteractiveComponentSize()
+                            .height(metrics.controlHeight)
                             .let { base ->
                                 if (helperLinkTestTag != null) base.testTag(helperLinkTestTag) else base
                             }
@@ -797,11 +929,12 @@ private fun ServiceLoginFormBody(
                             imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                             contentDescription = null,
                             tint = accentColor,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = helperLinkLabel,
+                            style = MaterialTheme.typography.labelLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -828,30 +961,33 @@ private fun ServiceLoginFormBody(
                     } else {
                         null
                     },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 48.dp)
+                        .minimumInteractiveComponentSize()
+                        .height(metrics.controlHeight)
                         .testTag(submitTestTag)
                 ) {
                     if (isLoading) {
                         CircularProgressIndicator(
                             color = AmoledBlack,
                             strokeWidth = 2.dp,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Connecting…", fontWeight = FontWeight.Bold)
+                        Text("Connecting…", fontWeight = FontWeight.Bold, maxLines = 1)
                     } else {
                         Icon(
                             imageVector = submitIcon,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = submitLabel,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -868,14 +1004,196 @@ private fun ServiceLoginFormBody(
                             width = if (isRowHighlighted) 2.dp else 1.dp,
                             color = if (isRowHighlighted) accentColor else MaterialTheme.colorScheme.outline
                         ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 48.dp)
+                            .minimumInteractiveComponentSize()
+                            .height(metrics.controlHeight)
                             .testTag("${submitTestTag}_cancel_edit")
                     ) {
-                        Text(cancelEditLabel)
+                        Text(cancelEditLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
+            }
+        }
+    }
+    }
+}
+
+@Composable
+private fun FramelessControllerInputBox(
+    field: ServiceLoginFieldSpec,
+    accentColor: Color,
+    controlHeight: Dp,
+    isUltraCompact: Boolean,
+    isHighlighted: Boolean,
+    isSecretRevealed: Boolean,
+    focusRequester: FocusRequester,
+    onFocusBox: () -> Unit,
+    onKeyboardDone: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var hasNativeFocus by remember { mutableStateOf(false) }
+    val active = isHighlighted || hasNativeFocus
+
+    BasicTextField(
+        value = field.value,
+        onValueChange = field.onValueChange,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(
+            color = Color.White,
+            fontSize = if (isUltraCompact) 12.sp else 13.sp
+        ),
+        cursorBrush = SolidColor(accentColor),
+        visualTransformation = if (field.isSecret && !isSecretRevealed) {
+            PasswordVisualTransformation()
+        } else {
+            VisualTransformation.None
+        },
+        keyboardOptions = KeyboardOptions(
+            keyboardType = field.keyboardType,
+            imeAction = ImeAction.Done
+        ),
+        keyboardActions = KeyboardActions(
+            onDone = { onKeyboardDone() }
+        ),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .height(controlHeight)
+            .focusRequester(focusRequester)
+            .onFocusChanged { focusState ->
+                hasNativeFocus = focusState.isFocused
+                if (focusState.isFocused) {
+                    onFocusBox()
+                }
+            }
+            .clickable {
+                onFocusBox()
+                runCatching {
+                    focusRequester.requestFocus()
+                    keyboardController?.show()
+                }
+            }
+            .testTag(field.testTag),
+        decorationBox = { innerTextField ->
+            Surface(
+                shape = RoundedCornerShape(11.dp),
+                color = if (active) {
+                    accentColor.copy(alpha = 0.10f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                },
+                border = BorderStroke(
+                    width = if (active) 2.dp else 1.dp,
+                    color = if (active) accentColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                ),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                if (isUltraCompact) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = field.label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 10.sp
+                            ),
+                            color = if (active) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (field.value.isEmpty()) {
+                                Text(
+                                    text = field.placeholder,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            innerTextField()
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = field.label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = if (active) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (field.value.isEmpty()) {
+                                Text(
+                                    text = field.placeholder,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            innerTextField()
+                        }
+                    }
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun CompactSecretActionIcon(
+    icon: ImageVector,
+    contentDescription: String,
+    isHighlighted: Boolean,
+    accentColor: Color,
+    visualSize: Dp,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .size(visualSize)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = if (isHighlighted) accentColor.copy(alpha = 0.14f) else Color.Transparent,
+            border = BorderStroke(
+                width = if (isHighlighted) 2.dp else 1.dp,
+                color = if (isHighlighted) accentColor else MaterialTheme.colorScheme.outline
+            ),
+            modifier = Modifier.matchParentSize()
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = if (isHighlighted) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp)
+                )
             }
         }
     }

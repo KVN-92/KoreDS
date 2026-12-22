@@ -172,8 +172,6 @@ fun CloudLibraryScreen(
             .fillMaxSize()
             .padding(horizontal = adaptiveLayout.screenHorizontalPadding)
     ) {
-        Spacer(modifier = Modifier.height(if (adaptiveLayout.isCompactHeight) 6.dp else 10.dp))
-
         if (!isRommConfigured || isEditingServer) {
             var draftUrl by rememberSaveable(rommServerUrl) { mutableStateOf(rommServerUrl) }
             var draftMethodName by rememberSaveable(rommAuthMode.name) {
@@ -295,6 +293,8 @@ fun CloudLibraryScreen(
             )
             return
         }
+
+        Spacer(modifier = Modifier.height(if (adaptiveLayout.isCompactHeight) 6.dp else 10.dp))
 
         // Signed-In Header Bar
         Row(

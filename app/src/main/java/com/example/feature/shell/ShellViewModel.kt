@@ -333,6 +333,7 @@ class ShellViewModel(
     private val _hasInlineModalOpen = MutableStateFlow(false)
     val hasInlineModalOpen: StateFlow<Boolean> = _hasInlineModalOpen.asStateFlow()
     private var inlineModalDismissHandler: (() -> Boolean)? = null
+    private var emulatorManagerSubBackHandler: (() -> Boolean)? = null
 
     private val _deviceQuickStatus = MutableStateFlow(permissionsManager.readQuickStatus())
     val deviceQuickStatus: StateFlow<DeviceQuickStatus> = _deviceQuickStatus.asStateFlow()
@@ -653,9 +654,14 @@ class ShellViewModel(
     }
 
     fun closeEmulatorManager() {
+        emulatorManagerSubBackHandler = null
         _showEmulatorManager.value = false
         _activeSettingsCategory.value = SettingsCategory.EMULATORS
         _settingsFocusZone.value = SettingsFocusZone.CATEGORY_CONTENT
+    }
+
+    fun updateEmulatorManagerBackHandler(onSubBack: (() -> Boolean)?) {
+        emulatorManagerSubBackHandler = onSubBack
     }
 
     fun setFocusedEmulatorManagerSlug(slug: String) {
@@ -1125,6 +1131,9 @@ class ShellViewModel(
             return true
         }
         if (_showEmulatorManager.value) {
+            if (emulatorManagerSubBackHandler?.invoke() == true) {
+                return true
+            }
             closeEmulatorManager()
             return true
         }

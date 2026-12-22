@@ -1,5 +1,8 @@
 package com.example.feature.androidapps
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -8,22 +11,20 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -34,16 +35,14 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedIconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -59,8 +58,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -69,11 +71,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.core.di.InlineCardFeedback
 import com.example.data.local.GameEntity
 import com.example.data.scanner.InstalledAppInfo
-import com.example.feature.library.scrollGridWithLookahead
 import com.example.feature.shell.GridNavEvent
 import com.example.feature.shell.PageShortcutAction
 import com.example.ui.adaptive.KoreAdaptiveLayout
@@ -94,11 +97,110 @@ enum class AndroidAppsFilter(val label: String) {
 }
 
 /**
+ * Pure, unit-tested 8×4 paginated grid math for the dedicated Android Apps page.
+ * Handles cross-page horizontal D-pad transitions, partial final pages, and L2/R2 page jumps.
+ */
+internal object AndroidAppsGridMath {
+    const val COLS = 8
+    const val ROWS = 4
+    const val PAGE_SIZE = COLS * ROWS // 32 apps per screen
+
+    fun pageCount(totalItems: Int): Int {
+        if (totalItems <= 0) return 1
+        return (totalItems + PAGE_SIZE - 1) / PAGE_SIZE
+    }
+
+    fun pageOf(index: Int): Int = index.coerceAtLeast(0) / PAGE_SIZE
+
+    fun moveFocus(currentIndex: Int, totalItems: Int, event: GridNavEvent): Int {
+        if (totalItems <= 0) return 0
+        val cur = currentIndex.coerceIn(0, totalItems - 1)
+        val page = cur / PAGE_SIZE
+        val inPage = cur % PAGE_SIZE
+        val row = inPage / COLS
+        val col = inPage % COLS
+        val pageStart = page * PAGE_SIZE
+        val pageEndExclusive = minOf(totalItems, pageStart + PAGE_SIZE)
+
+        return when (event) {
+            GridNavEvent.CONFIRM -> cur
+
+            GridNavEvent.MOVE_LEFT -> {
+                if (col > 0) {
+                    cur - 1
+                } else if (page > 0) {
+                    val prevPageTarget = (page - 1) * PAGE_SIZE + row * COLS + (COLS - 1)
+                    prevPageTarget.coerceIn(0, totalItems - 1)
+                } else {
+                    cur
+                }
+            }
+
+            GridNavEvent.MOVE_RIGHT -> {
+                val rowRightLimit = minOf(pageEndExclusive - 1, pageStart + row * COLS + (COLS - 1))
+                if (cur < rowRightLimit) {
+                    cur + 1
+                } else if (pageStart + PAGE_SIZE < totalItems) {
+                    val nextPageStart = (page + 1) * PAGE_SIZE
+                    val sameRowCol0 = nextPageStart + row * COLS
+                    if (sameRowCol0 < totalItems) {
+                        sameRowCol0
+                    } else {
+                        val lastValidRowStart = ((totalItems - 1) / COLS) * COLS
+                        lastValidRowStart.coerceAtLeast(nextPageStart)
+                    }
+                } else {
+                    cur
+                }
+            }
+
+            GridNavEvent.MOVE_UP -> {
+                if (row > 0) cur - COLS else cur
+            }
+
+            GridNavEvent.MOVE_DOWN -> {
+                val below = cur + COLS
+                if (below < pageEndExclusive) {
+                    below
+                } else {
+                    val lastRowOnThisPage = ((pageEndExclusive - 1) % PAGE_SIZE) / COLS
+                    if (row < lastRowOnThisPage) {
+                        pageEndExclusive - 1
+                    } else {
+                        cur
+                    }
+                }
+            }
+
+            GridNavEvent.PAGE_UP -> {
+                if (page > 0) {
+                    ((page - 1) * PAGE_SIZE + inPage).coerceIn(0, totalItems - 1)
+                } else {
+                    0
+                }
+            }
+
+            GridNavEvent.PAGE_DOWN -> {
+                val nextPageStart = (page + 1) * PAGE_SIZE
+                if (nextPageStart < totalItems) {
+                    (nextPageStart + inPage).coerceAtMost(totalItems - 1)
+                } else {
+                    cur
+                }
+            }
+        }
+    }
+}
+
+/**
  * Dedicated Android Page (Page 3):
- * - Displays all installed launchable Android apps in a controller-navigable grid with native icons.
+ * - Displays all installed launchable Android apps in exact **8 columns × 4 rows (32 apps/page)**
+ *   horizontal pages that fill the viewport without vertical scrolling and scale proportionally
+ *   when swapping between `16:9` and `31:27` screens.
  * - `Confirm` launches the highlighted app.
  * - `Y` pins/unpins favorites exclusively to `Home -> Pinned Apps`.
  * - `X` hides/unhides unwanted system bloatware apps (`hiddenAndroidPackages`), toggleable via `All / Pinned / Hidden` filter (`START`).
+ * - `L2 / R2` (or D-pad Left/Right at page edges / touch swipe) flips horizontal `8×4` pages.
  * - `SELECT` focuses the app search bar (`Keyboard Done` closes back to controller cursor).
  */
 @Composable
@@ -111,6 +213,7 @@ fun AndroidAppsScreen(
     uiSoundsEnabled: Boolean,
     adaptiveLayout: KoreAdaptiveLayout,
     gridNavEvents: SharedFlow<GridNavEvent> = remember { MutableSharedFlow() },
+    letterJumpEvents: SharedFlow<Int> = remember { MutableSharedFlow() },
     pageShortcutEvents: SharedFlow<PageShortcutAction> = remember { MutableSharedFlow() },
     focusSearchRequestTick: Int = 0,
     quickActionBarRequestTick: Int = 0,
@@ -123,18 +226,17 @@ fun AndroidAppsScreen(
     onToggleHiddenPackage: (String, Boolean) -> Unit,
     onOpenSystemSettings: () -> Unit,
     onSwitchDefaultHome: () -> Unit,
+    onPageInfoChanged: (current1Based: Int, totalPages: Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val searchFocusRequester = remember { FocusRequester() }
-    val gridState = rememberLazyGridState()
 
     var query by rememberSaveable { mutableStateOf("") }
     var activeFilter by rememberSaveable { mutableStateOf(AndroidAppsFilter.ALL) }
     var focusedIndex by rememberSaveable { mutableIntStateOf(0) }
-    var columns by remember { mutableIntStateOf(4) }
 
     LaunchedEffect(Unit) {
         onEnsureAppsLoaded()
@@ -143,6 +245,7 @@ fun AndroidAppsScreen(
     DisposableEffect(Unit) {
         onDispose {
             onSetTextEditing(false)
+            onPageInfoChanged(1, 1)
         }
     }
 
@@ -174,6 +277,34 @@ fun AndroidAppsScreen(
         }
     }
 
+    val totalPages = remember(filteredApps.size) {
+        AndroidAppsGridMath.pageCount(filteredApps.size)
+    }
+    val targetPage = remember(safeFocusedIndex, totalPages) {
+        AndroidAppsGridMath.pageOf(safeFocusedIndex).coerceIn(0, (totalPages - 1).coerceAtLeast(0))
+    }
+    val pagerState = rememberPagerState(
+        initialPage = targetPage,
+        pageCount = { totalPages }
+    )
+
+    // Controller cursor drives HorizontalPager smoothly when crossing 32-app page boundaries
+    LaunchedEffect(targetPage, totalPages) {
+        onPageInfoChanged(targetPage + 1, totalPages)
+        if (pagerState.currentPage != targetPage) {
+            runCatching { pagerState.animateScrollToPage(targetPage) }
+        }
+    }
+
+    // Touch swipe on HorizontalPager syncs controller cursor onto the newly settled page
+    LaunchedEffect(pagerState.settledPage, filteredApps.size) {
+        val settled = pagerState.settledPage
+        if (filteredApps.isNotEmpty() && AndroidAppsGridMath.pageOf(safeFocusedIndex) != settled) {
+            val newIdx = (settled * AndroidAppsGridMath.PAGE_SIZE).coerceIn(0, filteredApps.lastIndex)
+            focusedIndex = newIdx
+        }
+    }
+
     val highlightedApp = filteredApps.getOrNull(safeFocusedIndex)
     LaunchedEffect(highlightedApp?.packageName) {
         onHighlightedPackageChanged(highlightedApp?.packageName)
@@ -202,7 +333,6 @@ fun AndroidAppsScreen(
 
     val latestApps by rememberUpdatedState(filteredApps)
     val latestIdx by rememberUpdatedState(safeFocusedIndex)
-    val latestCols by rememberUpdatedState(columns)
     val latestPinnedMap by rememberUpdatedState(pinnedByPackage)
     val latestHiddenSet by rememberUpdatedState(hiddenPackages)
     val latestHaptics by rememberUpdatedState(hapticsEnabled)
@@ -217,80 +347,49 @@ fun AndroidAppsScreen(
         }
     }
 
+    // D-pad / Left Stick / Right Stick Page / Confirm across the 8×4 matrix
     LaunchedEffect(gridNavEvents) {
         gridNavEvents.collect { event ->
             val apps = latestApps
             if (apps.isEmpty()) return@collect
             val cur = latestIdx.coerceIn(0, apps.lastIndex)
-            val cols = latestCols.coerceAtLeast(1)
-            when (event) {
-                GridNavEvent.CONFIRM -> launchAppCoordinated(apps[cur])
-                GridNavEvent.MOVE_LEFT -> {
-                    if (cur > 0) {
-                        HapticHelper.performFocusTick(context, latestHaptics)
-                        UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                        focusedIndex = cur - 1
-                        scrollGridWithLookahead(gridState, cur - 1, cols, movingDown = false)
-                    } else {
-                        HapticHelper.performBoundaryThud(context, latestHaptics)
-                        UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
-                    }
-                }
-                GridNavEvent.MOVE_RIGHT -> {
-                    if (cur < apps.lastIndex) {
-                        HapticHelper.performFocusTick(context, latestHaptics)
-                        UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                        focusedIndex = cur + 1
-                        scrollGridWithLookahead(gridState, cur + 1, cols, movingDown = true)
-                    } else {
-                        HapticHelper.performBoundaryThud(context, latestHaptics)
-                        UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
-                    }
-                }
-                GridNavEvent.MOVE_UP -> {
-                    if (cur - cols >= 0) {
-                        val next = cur - cols
-                        HapticHelper.performFocusTick(context, latestHaptics)
-                        UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                        focusedIndex = next
-                        scrollGridWithLookahead(gridState, next, cols, movingDown = false)
-                    } else {
-                        HapticHelper.performBoundaryThud(context, latestHaptics)
-                        UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
-                    }
-                }
-                GridNavEvent.MOVE_DOWN -> {
-                    val next = if (cur + cols <= apps.lastIndex) {
-                        cur + cols
-                    } else if (cur / cols < apps.lastIndex / cols) {
-                        apps.lastIndex
-                    } else {
-                        cur
-                    }
-                    if (next != cur) {
-                        HapticHelper.performFocusTick(context, latestHaptics)
-                        UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                        focusedIndex = next
-                        scrollGridWithLookahead(gridState, next, cols, movingDown = true)
-                    } else {
-                        HapticHelper.performBoundaryThud(context, latestHaptics)
-                        UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
-                    }
-                }
-                GridNavEvent.PAGE_UP -> {
-                    val next = (cur - cols * 2).coerceAtLeast(0)
-                    if (next != cur) {
-                        focusedIndex = next
-                        scrollGridWithLookahead(gridState, next, cols, movingDown = false)
-                    }
-                }
-                GridNavEvent.PAGE_DOWN -> {
-                    val next = (cur + cols * 2).coerceAtMost(apps.lastIndex)
-                    if (next != cur) {
-                        focusedIndex = next
-                        scrollGridWithLookahead(gridState, next, cols, movingDown = true)
-                    }
-                }
+            if (event == GridNavEvent.CONFIRM) {
+                launchAppCoordinated(apps[cur])
+                return@collect
+            }
+            val next = AndroidAppsGridMath.moveFocus(
+                currentIndex = cur,
+                totalItems = apps.size,
+                event = event
+            )
+            if (next != cur) {
+                HapticHelper.performFocusTick(context, latestHaptics)
+                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
+                focusedIndex = next
+            } else {
+                HapticHelper.performBoundaryThud(context, latestHaptics)
+                UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
+            }
+        }
+    }
+
+    // L2 / R2 triggers flip horizontal 8×4 pages directly
+    LaunchedEffect(letterJumpEvents) {
+        letterJumpEvents.collect { delta ->
+            val apps = latestApps
+            if (apps.isEmpty()) return@collect
+            val cur = latestIdx.coerceIn(0, apps.lastIndex)
+            val pageEvent = if (delta < 0) GridNavEvent.PAGE_UP else GridNavEvent.PAGE_DOWN
+            val next = AndroidAppsGridMath.moveFocus(
+                currentIndex = cur,
+                totalItems = apps.size,
+                event = pageEvent
+            )
+            if (next != cur) {
+                focusedIndex = next
+            } else {
+                HapticHelper.performBoundaryThud(context, latestHaptics)
+                UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
             }
         }
     }
@@ -314,52 +413,40 @@ fun AndroidAppsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = adaptiveLayout.screenHorizontalPadding)
+            .padding(
+                start = adaptiveLayout.screenHorizontalPadding,
+                end = adaptiveLayout.screenHorizontalPadding,
+                top = if (adaptiveLayout.isCompactHeight) 4.dp else 6.dp,
+                bottom = if (adaptiveLayout.isCompactHeight) 6.dp else 10.dp
+            )
             .testTag("android_apps_screen")
     ) {
-        Spacer(modifier = Modifier.height(if (adaptiveLayout.isCompactHeight) 4.dp else 8.dp))
-
-        // Top Search + Filter + System Launcher Utilities Row
+        // Slim Top Search + Filter + Page Indicator + System Launcher Utilities Row
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = {
+            CompactAndroidSearchBox(
+                query = query,
+                onQueryChange = {
                     query = it
                     focusedIndex = 0
                 },
-                placeholder = {
-                    Text(
-                        text = "Search Android apps…",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                onClearQuery = {
+                    query = ""
+                    focusedIndex = 0
                 },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (query.isNotBlank()) {
-                        IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear search")
-                        }
-                    }
+                focusRequester = searchFocusRequester,
+                onFocusChanged = { isFocused ->
+                    if (isFocused) onSetTextEditing(true)
                 },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        focusManager.clearFocus()
-                        keyboardController?.hide()
-                        onSetTextEditing(false)
-                    }
-                ),
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier
-                    .weight(1f)
-                    .focusRequester(searchFocusRequester)
-                    .testTag("android_apps_search_input")
+                onDone = {
+                    focusManager.clearFocus()
+                    keyboardController?.hide()
+                    onSetTextEditing(false)
+                },
+                modifier = Modifier.weight(1f)
             )
 
             AndroidAppsFilter.entries.forEach { filter ->
@@ -377,6 +464,7 @@ fun AndroidAppsScreen(
                     label = {
                         Text(
                             text = "${filter.label} ($count)",
+                            style = MaterialTheme.typography.labelSmall,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -387,6 +475,24 @@ fun AndroidAppsScreen(
                 )
             }
 
+            if (totalPages > 1) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = KoreCyan.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, KoreCyan.copy(alpha = 0.5f)),
+                    modifier = Modifier.testTag("android_apps_page_badge")
+                ) {
+                    Text(
+                        text = "${targetPage + 1} / $totalPages",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = KoreCyan,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
             OutlinedIconButton(
                 onClick = onOpenSystemSettings,
                 modifier = Modifier.testTag("android_system_settings_button")
@@ -394,7 +500,7 @@ fun AndroidAppsScreen(
                 Icon(
                     imageVector = Icons.Default.Settings,
                     contentDescription = "Open Android System Settings",
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
 
@@ -405,30 +511,39 @@ fun AndroidAppsScreen(
                 Icon(
                     imageVector = Icons.Default.Home,
                     contentDescription = "Switch Default Home Launcher",
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
 
         if (inlineFeedback != null) {
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = inlineFeedback.message,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelSmall,
                 color = if (inlineFeedback.isError) MaterialTheme.colorScheme.error else CloudEmerald,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag("android_apps_inline_feedback")
             )
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val computedCols = ((maxWidth + adaptiveLayout.gridSpacing) / (152.dp + adaptiveLayout.gridSpacing))
-                .toInt()
-                .coerceIn(2, 6)
-            LaunchedEffect(computedCols) {
-                columns = computedCols
-            }
+        // Full-Stage Zero-Scroll 8×4 Horizontal Pages
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            val gridW = maxWidth
+            val gridH = maxHeight
+            val hGap = (gridW * 0.009f).coerceIn(4.dp, 10.dp)
+            val vGap = (gridH * 0.016f).coerceIn(4.dp, 10.dp)
+            val tileWidth = ((gridW - hGap * (AndroidAppsGridMath.COLS - 1)) / AndroidAppsGridMath.COLS.toFloat())
+                .coerceAtLeast(28.dp)
+            val tileHeight = ((gridH - vGap * (AndroidAppsGridMath.ROWS - 1)) / AndroidAppsGridMath.ROWS.toFloat())
+                .coerceAtLeast(30.dp)
 
             if (filteredApps.isEmpty()) {
                 Box(
@@ -443,7 +558,7 @@ fun AndroidAppsScreen(
                             imageVector = Icons.Default.Android,
                             contentDescription = null,
                             tint = KoreCyan.copy(alpha = 0.7f),
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(38.dp)
                         )
                         Text(
                             text = when (activeFilter) {
@@ -462,42 +577,56 @@ fun AndroidAppsScreen(
                     }
                 }
             } else {
-                LazyVerticalGrid(
-                    state = gridState,
-                    columns = GridCells.Fixed(computedCols),
-                    verticalArrangement = Arrangement.spacedBy(adaptiveLayout.gridSpacing),
-                    horizontalArrangement = Arrangement.spacedBy(adaptiveLayout.gridSpacing),
-                    contentPadding = PaddingValues(bottom = 28.dp),
+                HorizontalPager(
+                    state = pagerState,
+                    pageSpacing = 12.dp,
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("android_apps_grid")
-                ) {
-                    itemsIndexed(filteredApps, key = { _, app -> app.packageName }) { index, app ->
-                        val isPinned = app.packageName in pinnedByPackage
-                        val isHidden = app.packageName in hiddenPackages
-                        AndroidAppTileCard(
-                            app = app,
-                            isFocused = index == safeFocusedIndex,
-                            isPinned = isPinned,
-                            isHidden = isHidden,
-                            onSelectAndLaunch = {
-                                val alreadyFocused = (index == safeFocusedIndex)
-                                focusedIndex = index
-                                if (alreadyFocused) {
-                                    launchAppCoordinated(app)
-                                } else {
-                                    launchAppCoordinated(app)
+                ) { pageIndex ->
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(vGap)
+                    ) {
+                        for (row in 0 until AndroidAppsGridMath.ROWS) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(tileHeight),
+                                horizontalArrangement = Arrangement.spacedBy(hGap)
+                            ) {
+                                for (col in 0 until AndroidAppsGridMath.COLS) {
+                                    val globalIdx = pageIndex * AndroidAppsGridMath.PAGE_SIZE +
+                                        row * AndroidAppsGridMath.COLS + col
+                                    val app = filteredApps.getOrNull(globalIdx)
+                                    if (app != null) {
+                                        val isPinned = app.packageName in pinnedByPackage
+                                        val isHidden = app.packageName in hiddenPackages
+                                        AndroidApp8x4Tile(
+                                            app = app,
+                                            tileWidth = tileWidth,
+                                            tileHeight = tileHeight,
+                                            isFocused = globalIdx == safeFocusedIndex,
+                                            isPinned = isPinned,
+                                            isHidden = isHidden,
+                                            onSelectAndLaunch = {
+                                                focusedIndex = globalIdx
+                                                launchAppCoordinated(app)
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                        )
+                                    } else {
+                                        Spacer(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                        )
+                                    }
                                 }
-                            },
-                            onTogglePin = {
-                                focusedIndex = index
-                                onTogglePinToHome(app, !isPinned)
-                            },
-                            onToggleHidden = {
-                                focusedIndex = index
-                                onToggleHiddenPackage(app.packageName, !isHidden)
                             }
-                        )
+                        }
                     }
                 }
             }
@@ -506,152 +635,248 @@ fun AndroidAppsScreen(
 }
 
 @Composable
-private fun AndroidAppTileCard(
+private fun CompactAndroidSearchBox(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onClearQuery: () -> Unit,
+    focusRequester: FocusRequester,
+    onFocusChanged: (Boolean) -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var isFocused by remember { mutableStateOf(false) }
+
+    BasicTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodySmall.copy(color = Color.White),
+        cursorBrush = SolidColor(KoreCyan),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { onDone() }),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .height(40.dp)
+            .focusRequester(focusRequester)
+            .onFocusChanged { state ->
+                isFocused = state.isFocused
+                onFocusChanged(state.isFocused)
+            }
+            .clickable {
+                onFocusChanged(true)
+                runCatching {
+                    focusRequester.requestFocus()
+                    keyboardController?.show()
+                }
+            }
+            .testTag("android_apps_search_input"),
+        decorationBox = { innerTextField ->
+            Surface(
+                shape = RoundedCornerShape(11.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f),
+                border = BorderStroke(
+                    width = if (isFocused) 1.5.dp else 1.dp,
+                    color = if (isFocused) KoreCyan else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                ),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = null,
+                        tint = if (isFocused) KoreCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (query.isEmpty()) {
+                            Text(
+                                text = "Search Android apps…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        innerTextField()
+                    }
+                    if (query.isNotBlank()) {
+                        IconButton(onClick = onClearQuery) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Clear search",
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun AndroidApp8x4Tile(
     app: InstalledAppInfo,
+    tileWidth: Dp,
+    tileHeight: Dp,
     isFocused: Boolean,
     isPinned: Boolean,
     isHidden: Boolean,
     onSelectAndLaunch: () -> Unit,
-    onTogglePin: () -> Unit,
-    onToggleHidden: () -> Unit
+    modifier: Modifier = Modifier
 ) {
     val iconBitmap = rememberAndroidAppIcon(app.packageName)
+    val minCell = minOf(tileWidth, tileHeight)
+    val cornerRadius = (minCell * 0.17f).coerceIn(8.dp, 14.dp)
+    val iconSize = (minCell * 0.48f).coerceIn(18.dp, 46.dp)
+    val iconCorner = (iconSize * 0.24f).coerceIn(5.dp, 12.dp)
+    val badgeIconSize = (minCell * 0.15f).coerceIn(9.dp, 13.dp)
+    val labelGap = (tileHeight * 0.06f).coerceIn(2.dp, 6.dp)
+    val padH = (tileWidth * 0.07f).coerceIn(3.dp, 8.dp)
+    val padV = (tileHeight * 0.07f).coerceIn(3.dp, 8.dp)
+    val labelFontSize = when {
+        tileWidth < 62.dp || tileHeight < 52.dp -> 9.sp
+        tileWidth < 86.dp || tileHeight < 70.dp -> 10.sp
+        else -> 11.sp
+    }
+
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.035f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "android_8x4_tile_scale"
+    )
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(cornerRadius),
         color = MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(
-            width = if (isFocused) 2.5.dp else 1.dp,
+            width = if (isFocused) 2.dp else 1.dp,
             color = when {
                 isFocused -> MaterialTheme.colorScheme.primary
-                isPinned -> HardcoreGold.copy(alpha = 0.6f)
-                else -> MaterialTheme.colorScheme.outline
+                isPinned -> HardcoreGold.copy(alpha = 0.65f)
+                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
             }
         ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+        shadowElevation = if (isFocused) 6.dp else 0.dp,
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(cornerRadius))
             .clickable(onClick = onSelectAndLaunch)
             .testTag("android_app_card_${app.packageName}")
     ) {
-        Column(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            KoreCyan.copy(alpha = if (isFocused) 0.16f else 0.07f),
+                            KoreCyan.copy(alpha = if (isFocused) 0.18f else 0.06f),
                             ObsidianDeck
                         )
                     )
                 )
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(horizontal = padH, vertical = padV)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(
-                    onClick = onTogglePin,
-                    modifier = Modifier.testTag("android_pin_${app.packageName}")
-                ) {
-                    Icon(
-                        imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                        contentDescription = if (isPinned) "Unpin from Home" else "Pin to Home",
-                        tint = if (isPinned) HardcoreGold else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
-
-                if (isPinned) {
-                    Surface(
-                        color = HardcoreGold.copy(alpha = 0.18f),
-                        shape = CircleShape,
-                        border = BorderStroke(1.dp, HardcoreGold.copy(alpha = 0.65f))
-                    ) {
-                        Text(
-                            text = "HOME",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = HardcoreGold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                        )
-                    }
-                } else if (isHidden) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shape = CircleShape
-                    ) {
-                        Text(
-                            text = "HIDDEN",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                        )
-                    }
-                }
-
-                IconButton(
-                    onClick = onToggleHidden,
-                    modifier = Modifier.testTag("android_hide_${app.packageName}")
-                ) {
-                    Icon(
-                        imageVector = if (isHidden) Icons.Outlined.Visibility else Icons.Filled.VisibilityOff,
-                        contentDescription = if (isHidden) "Unhide app" else "Hide bloatware app",
-                        tint = if (isHidden) CloudEmerald else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
-            }
-
-            if (iconBitmap != null) {
-                Image(
-                    bitmap = iconBitmap,
-                    contentDescription = app.label,
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                )
-            } else {
+            if (isPinned) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = KoreCyan.copy(alpha = 0.18f),
-                    border = BorderStroke(1.dp, KoreCyan.copy(alpha = 0.55f)),
-                    modifier = Modifier.size(52.dp)
+                    color = HardcoreGold.copy(alpha = 0.20f),
+                    shape = CircleShape,
+                    border = BorderStroke(0.8.dp, HardcoreGold.copy(alpha = 0.7f)),
+                    modifier = Modifier.align(Alignment.TopEnd)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = app.label.take(2).uppercase(),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = Color.White
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Filled.PushPin,
+                        contentDescription = "Pinned to Home",
+                        tint = HardcoreGold,
+                        modifier = Modifier
+                            .padding(2.dp)
+                            .size(badgeIconSize)
+                    )
+                }
+            } else if (isHidden) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = CircleShape,
+                    modifier = Modifier.align(Alignment.TopEnd)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.VisibilityOff,
+                        contentDescription = "Hidden app",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .padding(2.dp)
+                            .size(badgeIconSize)
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                if (iconBitmap != null) {
+                    Image(
+                        bitmap = iconBitmap,
+                        contentDescription = app.label,
+                        modifier = Modifier
+                            .size(iconSize)
+                            .clip(RoundedCornerShape(iconCorner))
+                    )
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(iconCorner),
+                        color = KoreCyan.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, KoreCyan.copy(alpha = 0.55f)),
+                        modifier = Modifier.size(iconSize)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = app.label.take(2).uppercase(),
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = labelFontSize
+                                ),
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
 
-            Text(
-                text = app.label,
-                style = MaterialTheme.typography.titleSmall,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Text(
-                text = app.packageName,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .widthIn(max = 180.dp)
-                    .padding(top = 2.dp)
-            )
+                Spacer(modifier = Modifier.height(labelGap))
+
+                Text(
+                    text = app.label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = labelFontSize,
+                        lineHeight = (labelFontSize.value + 2f).sp,
+                        fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium
+                    ),
+                    color = if (isFocused) Color.White else Color.White.copy(alpha = 0.88f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }

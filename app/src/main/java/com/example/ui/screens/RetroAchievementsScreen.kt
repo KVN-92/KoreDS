@@ -135,7 +135,6 @@ fun RetroAchievementsScreen(
                 .fillMaxSize()
                 .padding(horizontal = adaptiveLayout.screenHorizontalPadding)
         ) {
-            Spacer(modifier = Modifier.height(if (adaptiveLayout.isCompactHeight) 6.dp else 10.dp))
             IllustratedServiceLoginCard(
                 illustrationRes = R.drawable.img_trophy_neon_1797913648386,
                 illustrationContentDescription = "RetroAchievements Gold Trophy Neon Illustration",
