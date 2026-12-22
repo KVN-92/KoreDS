@@ -16,8 +16,14 @@ android {
     applicationId = "com.aistudio.koreds.xqvpmz"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    val baseVersionName = "1.0"
+    val autoVersionCode = ((System.currentTimeMillis() / 30_000L).toInt()).coerceAtLeast(2)
+    versionCode = (project.findProperty("koreVersionCode") as? String)?.toIntOrNull()
+      ?: System.getenv("KORE_VERSION_CODE")?.toIntOrNull()
+      ?: autoVersionCode
+    versionName = (project.findProperty("koreVersionName") as? String)?.trim()?.takeIf { it.isNotEmpty() }
+      ?: System.getenv("KORE_VERSION_NAME")?.trim()?.takeIf { it.isNotEmpty() }
+      ?: baseVersionName
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

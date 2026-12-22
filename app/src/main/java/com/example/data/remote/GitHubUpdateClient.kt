@@ -2,10 +2,14 @@ package com.example.data.remote
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.net.toUri
+import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -76,6 +80,21 @@ sealed class ApkUpdateDownloadState {
     ) : ApkUpdateDownloadState()
 
     data class Error(val message: String) : ApkUpdateDownloadState()
+}
+
+sealed class ApkInstallPreflight {
+    data class Compatible(
+        val archiveVersionName: String,
+        val archiveVersionCode: Long
+    ) : ApkInstallPreflight()
+
+    data class SignatureMismatch(
+        val message: String
+    ) : ApkInstallPreflight()
+
+    data class InvalidOrIncompatible(
+        val message: String
+    ) : ApkInstallPreflight()
 }
 
 class GitHubUpdateClient(
@@ -456,17 +475,153 @@ class GitHubUpdateClient(
             }
         }
 
+        fun createAppDetailsSettingsIntent(context: Context): Intent {
+            return Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                "package:${context.packageName}".toUri()
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+
         fun createInstallApkIntent(context: Context, apkFile: File): Intent {
             val contentUri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
                 apkFile
             )
+            @Suppress("DEPRECATION")
             return Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(contentUri, "application/vnd.android.package-archive")
+                putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+                putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, context.packageName)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
+        }
+
+        /**
+         * Pure, unit-testable compatibility evaluator comparing an APK archive's metadata and
+         * SHA-256 signing certificate fingerprints against the currently installed application.
+         */
+        fun evaluateArchiveCompatibility(
+            installedPackageName: String,
+            installedVersionCode: Long,
+            installedCertFingerprints: Set<String>,
+            archivePackageName: String?,
+            archiveVersionName: String?,
+            archiveVersionCode: Long,
+            archiveCertFingerprints: Set<String>
+        ): ApkInstallPreflight {
+            if (archivePackageName.isNullOrBlank()) {
+                return ApkInstallPreflight.InvalidOrIncompatible(
+                    "Downloaded file is not a valid Android APK (the download may have been interrupted)."
+                )
+            }
+            if (archivePackageName != installedPackageName) {
+                return ApkInstallPreflight.InvalidOrIncompatible(
+                    "Package ID mismatch ($archivePackageName vs installed $installedPackageName). Export a backup in Settings → Storage & Backup, uninstall once, then install the new APK."
+                )
+            }
+            if (installedCertFingerprints.isNotEmpty() &&
+                archiveCertFingerprints.isNotEmpty() &&
+                installedCertFingerprints.intersect(archiveCertFingerprints).isEmpty()
+            ) {
+                return ApkInstallPreflight.SignatureMismatch(
+                    "Your current KoreDS install was signed with an older one-time build key. Export a Full Backup in Settings → Storage & Backup, uninstall KoreDS once, and install this update—all future updates will install directly without uninstalling."
+                )
+            }
+            if (installedVersionCode > 0L && archiveVersionCode > 0L && archiveVersionCode < installedVersionCode) {
+                return ApkInstallPreflight.InvalidOrIncompatible(
+                    "This APK has an older build number ($archiveVersionCode) than your installed app ($installedVersionCode)."
+                )
+            }
+            return ApkInstallPreflight.Compatible(
+                archiveVersionName = archiveVersionName.orEmpty(),
+                archiveVersionCode = archiveVersionCode
+            )
+        }
+
+        fun inspectDownloadedApk(context: Context, apkFile: File): ApkInstallPreflight {
+            if (!apkFile.exists() || apkFile.length() <= 0L) {
+                return ApkInstallPreflight.InvalidOrIncompatible(
+                    "Downloaded APK file is missing or empty. Tap Download & Install to retry."
+                )
+            }
+            return runCatching {
+                val pm = context.packageManager
+                val archiveInfo = getArchivePackageInfo(pm, apkFile.absolutePath)
+                    ?: return ApkInstallPreflight.InvalidOrIncompatible(
+                        "Downloaded file is corrupted or incomplete. Tap Download & Install to retry."
+                    )
+                val installedInfo = getInstalledPackageInfo(pm, context.packageName)
+                evaluateArchiveCompatibility(
+                    installedPackageName = context.packageName,
+                    installedVersionCode = installedInfo?.let { PackageInfoCompat.getLongVersionCode(it) } ?: 0L,
+                    installedCertFingerprints = extractCertFingerprints(installedInfo),
+                    archivePackageName = archiveInfo.packageName,
+                    archiveVersionName = archiveInfo.versionName,
+                    archiveVersionCode = PackageInfoCompat.getLongVersionCode(archiveInfo),
+                    archiveCertFingerprints = extractCertFingerprints(archiveInfo)
+                )
+            }.getOrElse {
+                // If OEM PackageManager blocks archive certificate introspection, fall through to system installer
+                ApkInstallPreflight.Compatible(archiveVersionName = "", archiveVersionCode = 0L)
+            }
+        }
+
+        private fun getArchivePackageInfo(pm: PackageManager, archivePath: String): PackageInfo? {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(
+                    archivePath,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+                )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                @Suppress("DEPRECATION")
+                pm.getPackageArchiveInfo(archivePath, PackageManager.GET_SIGNING_CERTIFICATES)
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageArchiveInfo(archivePath, PackageManager.GET_SIGNATURES)
+            }
+        }
+
+        private fun getInstalledPackageInfo(pm: PackageManager, packageName: String): PackageInfo? {
+            return runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(
+                        packageName,
+                        PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+                    )
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+                }
+            }.getOrNull()
+        }
+
+        private fun extractCertFingerprints(info: PackageInfo?): Set<String> {
+            if (info == null) return emptySet()
+            val rawSigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val signingInfo = info.signingInfo
+                when {
+                    signingInfo == null -> null
+                    signingInfo.hasMultipleSigners() -> signingInfo.apkContentsSigners
+                    else -> signingInfo.signingCertificateHistory
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                info.signatures
+            } ?: return emptySet()
+
+            return rawSigs.mapNotNull { sig ->
+                runCatching {
+                    val digest = MessageDigest.getInstance("SHA-256").digest(sig.toByteArray())
+                    digest.joinToString(":") { "%02X".format(it) }
+                }.getOrNull()
+            }.toSet()
         }
     }
 }

@@ -65,6 +65,39 @@ class ExampleUnitTest {
         assertFalse(client.isSafeAssetDownloadUrl("http://github.com/myuser/KoreDS.apk"))
 
         assertEquals("KoreDS-v1.0-pre.4.apk", client.sanitizeApkFileName("../KoreDS-v1.0-pre.4.apk"))
+
+        val compatible = GitHubUpdateClient.evaluateArchiveCompatibility(
+            installedPackageName = "com.aistudio.koreds.xqvpmz",
+            installedVersionCode = 100L,
+            installedCertFingerprints = setOf("17:D8:C9"),
+            archivePackageName = "com.aistudio.koreds.xqvpmz",
+            archiveVersionName = "1.0-pre.8",
+            archiveVersionCode = 105L,
+            archiveCertFingerprints = setOf("17:D8:C9")
+        )
+        assertTrue(compatible is com.example.data.remote.ApkInstallPreflight.Compatible)
+
+        val mismatchedCert = GitHubUpdateClient.evaluateArchiveCompatibility(
+            installedPackageName = "com.aistudio.koreds.xqvpmz",
+            installedVersionCode = 1L,
+            installedCertFingerprints = setOf("OLD:RANDOM:CI:CERT"),
+            archivePackageName = "com.aistudio.koreds.xqvpmz",
+            archiveVersionName = "1.0-pre.8",
+            archiveVersionCode = 105L,
+            archiveCertFingerprints = setOf("17:D8:C9")
+        )
+        assertTrue(mismatchedCert is com.example.data.remote.ApkInstallPreflight.SignatureMismatch)
+
+        val downgraded = GitHubUpdateClient.evaluateArchiveCompatibility(
+            installedPackageName = "com.aistudio.koreds.xqvpmz",
+            installedVersionCode = 200L,
+            installedCertFingerprints = setOf("17:D8:C9"),
+            archivePackageName = "com.aistudio.koreds.xqvpmz",
+            archiveVersionName = "1.0-pre.2",
+            archiveVersionCode = 120L,
+            archiveCertFingerprints = setOf("17:D8:C9")
+        )
+        assertTrue(downgraded is com.example.data.remote.ApkInstallPreflight.InvalidOrIncompatible)
     }
 
     @Test

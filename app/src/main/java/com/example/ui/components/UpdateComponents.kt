@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.remote.ApkInstallPreflight
 import com.example.data.remote.ApkUpdateDownloadState
 import com.example.data.remote.GitHubReleaseInfo
 import com.example.data.remote.GitHubUpdateClient
@@ -188,23 +189,41 @@ fun GitHubUpdateDialog(
     val context = LocalContext.current
     var canInstallApps by remember { mutableStateOf(GitHubUpdateClient.canInstallPackages(context)) }
     var installError by remember { mutableStateOf<String?>(null) }
+    var hasSignatureMismatch by remember { mutableStateOf(false) }
     var autoLaunchedForPath by remember { mutableStateOf<String?>(null) }
 
-    fun launchSystemApkInstaller(apkPath: String) {
+    fun launchSystemApkInstaller(apkPath: String, bypassSignatureWarning: Boolean = false) {
         val file = File(apkPath)
         if (!file.exists()) {
             installError = "Downloaded APK file is missing. Tap Download & Install to retry."
+            hasSignatureMismatch = false
             return
+        }
+        when (val preflight = GitHubUpdateClient.inspectDownloadedApk(context, file)) {
+            is ApkInstallPreflight.InvalidOrIncompatible -> {
+                installError = preflight.message
+                hasSignatureMismatch = false
+                return
+            }
+            is ApkInstallPreflight.SignatureMismatch -> {
+                hasSignatureMismatch = true
+                installError = preflight.message
+                if (!bypassSignatureWarning) {
+                    return
+                }
+            }
+            is ApkInstallPreflight.Compatible -> {
+                hasSignatureMismatch = false
+                installError = null
+            }
         }
         canInstallApps = GitHubUpdateClient.canInstallPackages(context)
         if (!canInstallApps) {
-            installError = null
             return
         }
         runCatching {
             val installIntent = GitHubUpdateClient.createInstallApkIntent(context, file)
             context.startActivity(installIntent)
-            installError = null
         }.onFailure { err ->
             installError = "Could not open Android APK installer: ${err.localizedMessage}"
         }
@@ -228,6 +247,16 @@ fun GitHubUpdateDialog(
             canInstallApps = GitHubUpdateClient.canInstallPackages(context)
             if (canInstallApps) {
                 launchSystemApkInstaller(ready.apkFilePath)
+            } else {
+                // Still run preflight early so any key mismatch or corruption is visible right away
+                val preflight = GitHubUpdateClient.inspectDownloadedApk(context, File(ready.apkFilePath))
+                if (preflight is ApkInstallPreflight.SignatureMismatch) {
+                    hasSignatureMismatch = true
+                    installError = preflight.message
+                } else if (preflight is ApkInstallPreflight.InvalidOrIncompatible) {
+                    hasSignatureMismatch = false
+                    installError = preflight.message
+                }
             }
         }
     }
@@ -458,8 +487,27 @@ fun GitHubUpdateDialog(
                     }
 
                     readyState != null -> {
+                        if (hasSignatureMismatch) {
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(GitHubUpdateClient.createAppDetailsSettingsIntent(context))
+                                    }
+                                },
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("github_open_app_info_button")
+                            ) {
+                                Text("App Info (Uninstall Old Key)")
+                            }
+                        }
                         Button(
-                            onClick = { launchSystemApkInstaller(readyState.apkFilePath) },
+                            onClick = {
+                                launchSystemApkInstaller(
+                                    apkPath = readyState.apkFilePath,
+                                    bypassSignatureWarning = hasSignatureMismatch
+                                )
+                            },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = CloudEmerald,
                                 contentColor = MaterialTheme.colorScheme.onPrimary

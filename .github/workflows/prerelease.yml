@@ -46,7 +46,7 @@ jobs:
         id: version
         shell: bash
         run: |
-          BASE_VERSION=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          BASE_VERSION=$(grep -E '(baseVersionName|versionName)\s*=\s*"' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
           BASE_VERSION=${BASE_VERSION:-1.0}
           INPUT_TAG="${{ github.event.inputs.version_override }}"
           if [ -n "$INPUT_TAG" ]; then
@@ -54,10 +54,13 @@ jobs:
           else
             TAG="v${BASE_VERSION}-pre.${{ github.run_number }}"
           fi
+          VERSION_NAME="${TAG#v}"
+          VERSION_NAME="${VERSION_NAME#V}"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "base_version=$BASE_VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Configure APK signing (GitHub Secret keystore with debug fallback)
+      - name: Configure APK signing (GitHub Secret keystore or persistent repository keystore)
         id: signing
         shell: bash
         env:
@@ -66,11 +69,14 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > "${{ github.workspace }}/my-upload-key.jks"
+            tr -d '\r\n ' <<< "$KEYSTORE_BASE64" | base64 --decode > "${{ github.workspace }}/my-upload-key.jks"
             echo "mode=release" >> "$GITHUB_OUTPUT"
             echo "gradle_task=assembleRelease" >> "$GITHUB_OUTPUT"
-            echo "signing_note=Signed with repository Release Keystore" >> "$GITHUB_OUTPUT"
+            echo "signing_note=Signed with repository Release Keystore (in-place updates enabled)" >> "$GITHUB_OUTPUT"
           else
+            if [ ! -f "${{ github.workspace }}/debug.keystore" ] && [ -f "${{ github.workspace }}/debug.keystore.base64" ]; then
+              tr -d '\r\n ' < "${{ github.workspace }}/debug.keystore.base64" | base64 --decode > "${{ github.workspace }}/debug.keystore"
+            fi
             if [ ! -f "${{ github.workspace }}/debug.keystore" ]; then
               keytool -genkeypair -v \
                 -keystore "${{ github.workspace }}/debug.keystore" \
@@ -81,10 +87,12 @@ jobs:
                 -keysize 2048 \
                 -validity 10000 \
                 -dname "CN=KoreDS Debug,O=KoreDS,C=US"
+              echo "signing_note=Signed with fallback CI Debug Keystore" >> "$GITHUB_OUTPUT"
+            else
+              echo "signing_note=Signed with persistent KoreDS repository keystore (in-place updates compatible across GitHub & AI Studio)" >> "$GITHUB_OUTPUT"
             fi
             echo "mode=debug" >> "$GITHUB_OUTPUT"
             echo "gradle_task=assembleDebug" >> "$GITHUB_OUTPUT"
-            echo "signing_note=Signed with CI Debug Fallback Keystore (add KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD secrets for release signing)" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Build KoreDS APK
@@ -92,6 +100,7 @@ jobs:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KORE_VERSION_NAME: ${{ steps.version.outputs.version_name }}
         run: |
           if [ -x "./gradlew" ]; then
             ./gradlew :app:${{ steps.signing.outputs.gradle_task }} --no-daemon
