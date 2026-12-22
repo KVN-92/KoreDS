@@ -60,7 +60,8 @@ data class SettingsUiState(
     val storageMaintenance: StorageMaintenanceSnapshot = StorageMaintenanceSnapshot(),
     val removableVolumes: List<String> = emptyList(),
     val pendingFullBackupRestore: PortableFullBackup? = null,
-    val inlineFeedback: Map<String, InlineCardFeedback> = emptyMap()
+    val inlineFeedback: Map<String, InlineCardFeedback> = emptyMap(),
+    val focusedSettingRowId: String? = null
 )
 
 fun defaultUserSettings(): UserSettings = UserSettings(
@@ -137,14 +138,17 @@ class SettingsViewModel(
     private val _pendingFullBackupRestore = MutableStateFlow<PortableFullBackup?>(null)
     val pendingFullBackupRestore: StateFlow<PortableFullBackup?> = _pendingFullBackupRestore.asStateFlow()
 
+    private val _focusedSettingRowId = MutableStateFlow<String?>(null)
+    val focusedSettingRowId: StateFlow<String?> = _focusedSettingRowId.asStateFlow()
+
     private var apkDownloadJob: Job? = null
 
     val uiState: StateFlow<SettingsUiState> = combine(
         combine(settings, _permissionState, _hasAllFilesAccess, _workspaceStatus) { s, perms, allFiles, ws ->
             SettingsCoreSlice(s, perms, allFiles, ws)
         },
-        combine(_hardwareTelemetry, _controllerTesterState) { tel, pad ->
-            SettingsCompanionSlice(tel, pad)
+        combine(_hardwareTelemetry, _controllerTesterState, _focusedSettingRowId) { tel, pad, focusedRow ->
+            SettingsCompanionSlice(tel, pad, focusedRow)
         },
         combine(_updateCheckState, _showUpdateDialog, _apkDownloadState) { check, dialog, dl ->
             SettingsUpdateSlice(check, dialog, dl)
@@ -167,7 +171,8 @@ class SettingsViewModel(
             storageMaintenance = maint.snapshot,
             removableVolumes = maint.removableVolumes,
             pendingFullBackupRestore = maint.pendingRestore,
-            inlineFeedback = inlineMap
+            inlineFeedback = inlineMap,
+            focusedSettingRowId = companion.focusedRowId
         )
     }.stateIn(
         scope = viewModelScope,
@@ -444,6 +449,12 @@ class SettingsViewModel(
                 effectiveRomsPath = current.effectiveRomsPath,
                 effectiveMediaPath = current.effectiveMediaPath
             )
+        }
+    }
+
+    fun setFocusedSettingRowId(rowId: String?) {
+        if (_focusedSettingRowId.value != rowId) {
+            _focusedSettingRowId.value = rowId
         }
     }
 
@@ -822,7 +833,8 @@ class SettingsViewModel(
 
     private data class SettingsCompanionSlice(
         val telemetry: HardwareTelemetrySnapshot,
-        val controllerTester: ControllerTesterState
+        val controllerTester: ControllerTesterState,
+        val focusedRowId: String?
     )
 
     private data class SettingsUpdateSlice(

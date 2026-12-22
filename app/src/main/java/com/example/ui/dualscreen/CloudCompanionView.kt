@@ -16,21 +16,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
@@ -53,12 +49,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -66,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.core.util.KoreFormatters
 import com.example.data.local.GameEntity
 import com.example.data.local.RommAuthMode
 import com.example.data.remote.DownloadStatus
@@ -78,9 +77,10 @@ import com.example.ui.theme.consoleAccentColor
 import java.util.Locale
 
 /**
- * Zero-redundancy Cloud Library (RomM) Companion View.
+ * Pure Cloud Library (RomM) Companion View:
  * - When unauthenticated: provides a Dual-Screen Quick Touch Login Helper for effortless thumb typing.
- * - When connected: hosts the live Download Queue, platform sync coverage, and rich ROM metadata/screenshots.
+ * - When signed in: pure Platform Sync Coverage or ROM Synopsis, Metadata, File Size & Screenshots Inspector
+ *   (all browse/download actions live on primary controller bindings; transfer queues live on Downloads).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -101,16 +101,8 @@ fun CloudCompanionView(
     onLogin: (baseUrl: String, authMode: RommAuthMode, username: String, password: String, apiToken: String) -> Unit = { _, _, _, _, _ -> },
     onStartTouchEditing: () -> Unit = {},
     onFinishTouchEditing: () -> Unit = {},
-    onOpenPlatform: (RommPlatform) -> Unit,
-    onDownloadRom: (RommRomItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val activeQueue = downloads.filter {
-        it.status == DownloadStatus.DOWNLOADING ||
-            it.status == DownloadStatus.QUEUED ||
-            it.status == DownloadStatus.FAILED
-    }
-
     if (!isRommConfigured) {
         val clipboardManager = LocalClipboardManager.current
         val keyboardController = LocalSoftwareKeyboardController.current
@@ -332,91 +324,9 @@ fun CloudCompanionView(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Live Download Queue (sole home in Dual Mode)
-            if (activeQueue.isNotEmpty()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, CloudEmerald.copy(alpha = 0.5f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("companion_cloud_download_queue")
-                ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CloudDownload,
-                                    contentDescription = null,
-                                    tint = CloudEmerald,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = stringResource(R.string.cloud_queue_header),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = CloudEmerald
-                                )
-                            }
-                            Text(
-                                text = "${activeQueue.size} active",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        activeQueue.take(3).forEach { task ->
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = task.title,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = when (task.status) {
-                                            DownloadStatus.DOWNLOADING -> "${(task.progressFraction * 100).toInt()}%"
-                                            DownloadStatus.QUEUED -> "QUEUED"
-                                            DownloadStatus.FAILED -> "FAILED"
-                                            DownloadStatus.COMPLETED -> "DONE"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (task.status == DownloadStatus.FAILED) {
-                                            MaterialTheme.colorScheme.error
-                                        } else {
-                                            CloudEmerald
-                                        }
-                                    )
-                                }
-                                if (task.status == DownloadStatus.DOWNLOADING) {
-                                    LinearProgressIndicator(
-                                        progress = { task.progressFraction },
-                                        color = CloudEmerald,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
             if (selectedPlatform != null && highlightedRom != null) {
                 val rom = highlightedRom
                 val isDownloadedLocally = localGames.any { local ->
@@ -428,7 +338,62 @@ fun CloudCompanionView(
                 val isDownloading = activeTask?.status == DownloadStatus.DOWNLOADING ||
                     activeTask?.status == DownloadStatus.QUEUED
 
-                // Scrollable Metadata & Synopsis Core (never repeats primary boxart card or file size)
+                // Pure ROM Title & File Telemetry Header
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val sizeLabel = if (rom.fileSizeBytes > 0L) {
+                            " • ${KoreFormatters.formatBytes(rom.fileSizeBytes)}"
+                        } else {
+                            ""
+                        }
+                        Text(
+                            text = "${rom.mappedLocalSlug.uppercase(Locale.US)}$sizeLabel",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = romAccent
+                        )
+                        if (isDownloadedLocally) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = CloudEmerald,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "Saved locally",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CloudEmerald
+                                )
+                            }
+                        } else if (isDownloading && activeTask != null) {
+                            Text(
+                                text = if (activeTask.status == DownloadStatus.DOWNLOADING) {
+                                    "Downloading ${(activeTask.progressFraction * 100).toInt()}%"
+                                } else {
+                                    "Queued"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = CloudEmerald
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = rom.name,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -440,7 +405,6 @@ fun CloudCompanionView(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Release Year / Genres / Regions / Publisher Chips
                         val metaChips = buildList {
                             rom.releaseYear?.takeIf { it.isNotBlank() }?.let { add(it) }
                             rom.publisher?.takeIf { it.isNotBlank() }?.let { add(it) }
@@ -469,7 +433,6 @@ fun CloudCompanionView(
                             }
                         }
 
-                        // Synopsis Block
                         Surface(
                             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
                             shape = RoundedCornerShape(10.dp),
@@ -482,7 +445,7 @@ fun CloudCompanionView(
                             ) {
                                 Text(
                                     text = stringResource(R.string.companion_cloud_synopsis),
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = romAccent
                                 )
                                 when {
@@ -502,6 +465,7 @@ fun CloudCompanionView(
                                             )
                                         }
                                     }
+
                                     !rom.summary.isNullOrBlank() -> {
                                         Text(
                                             text = rom.summary,
@@ -509,6 +473,7 @@ fun CloudCompanionView(
                                             color = MaterialTheme.colorScheme.onBackground
                                         )
                                     }
+
                                     else -> {
                                         Text(
                                             text = stringResource(R.string.companion_cloud_no_synopsis),
@@ -520,7 +485,6 @@ fun CloudCompanionView(
                             }
                         }
 
-                        // Screenshot Gallery Strip
                         if (rom.screenshotUrls.isNotEmpty()) {
                             Text(
                                 text = stringResource(R.string.companion_cloud_screenshots),
@@ -537,7 +501,7 @@ fun CloudCompanionView(
                                         contentDescription = "${rom.name} screenshot",
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
-                                            .height(82.dp)
+                                            .height(92.dp)
                                             .aspectRatio(16f / 10f)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(MaterialTheme.colorScheme.surfaceVariant)
@@ -550,88 +514,7 @@ fun CloudCompanionView(
                     }
                     BottomScrollFade(modifier = Modifier.align(Alignment.BottomCenter))
                 }
-
-                // Bottom Thumb-Zone Action Pill
-                val downloadingTask = activeTask?.takeIf { isDownloading }
-                when {
-                    downloadingTask != null -> {
-                        Surface(
-                            color = CloudEmerald.copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(24.dp),
-                            border = BorderStroke(1.dp, CloudEmerald.copy(alpha = 0.55f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "Downloading → /${rom.mappedLocalSlug}/",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = CloudEmerald
-                                    )
-                                    Text(
-                                        text = "${(downloadingTask.progressFraction * 100).toInt()}%",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = CloudEmerald
-                                    )
-                                }
-                                LinearProgressIndicator(
-                                    progress = { downloadingTask.progressFraction },
-                                    color = CloudEmerald,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-                    }
-                    isDownloadedLocally -> {
-                        Surface(
-                            color = CloudEmerald.copy(alpha = 0.16f),
-                            shape = RoundedCornerShape(24.dp),
-                            border = BorderStroke(1.dp, CloudEmerald.copy(alpha = 0.6f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = null,
-                                    tint = CloudEmerald,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Ready locally in /${rom.mappedLocalSlug}/",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = CloudEmerald
-                                )
-                            }
-                        }
-                    }
-                    else -> {
-                        CompanionThumbPillButton(
-                            text = "Download to /${rom.mappedLocalSlug}/",
-                            icon = Icons.Default.Download,
-                            hapticsEnabled = hapticsEnabled,
-                            onClick = { onDownloadRom(rom) },
-                            containerColor = CloudEmerald,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("companion_cloud_download_button")
-                        )
-                    }
-                }
             } else if (highlightedPlatform != null) {
-                // Platform Grid Companion: Sync Coverage vs Local Folder (never duplicates platform card name/count alone)
                 val platform = highlightedPlatform
                 val localCount = localGames.count { it.consoleSlug == platform.mappedLocalSlug }
                 val totalCloud = platform.romCount.coerceAtLeast(0)
@@ -657,13 +540,20 @@ fun CloudCompanionView(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
                                 text = "LOCAL SYNC COVERAGE",
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = accent
+                            )
+                            Text(
+                                text = consoleSystem?.displayName ?: platform.name,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -671,11 +561,11 @@ fun CloudCompanionView(
                             ) {
                                 Text(
                                     text = "$localCount local / $totalCloud cloud ROMs",
-                                    style = MaterialTheme.typography.titleSmall
+                                    style = MaterialTheme.typography.bodyMedium
                                 )
                                 Text(
                                     text = "${(syncRatio * 100).toInt()}%",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = CloudEmerald
                                 )
                             }
@@ -685,7 +575,7 @@ fun CloudCompanionView(
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Text(
-                                text = "Local destination: /${platform.mappedLocalSlug}/ • Emulator: ${ConsoleCatalog.defaultPresetForConsole(platform.mappedLocalSlug)?.displayName ?: "System Intent"}",
+                                text = "Destination: /ROMs/${platform.mappedLocalSlug}/ • Emulator: ${ConsoleCatalog.defaultPresetForConsole(platform.mappedLocalSlug)?.displayName ?: "System Intent"}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -693,22 +583,11 @@ fun CloudCompanionView(
                     }
 
                     Text(
-                        text = "Highlight any ROM inside this platform to read its full synopsis, release regions, and screenshots here.",
+                        text = "Open this platform on the main display and highlight any ROM to read its full synopsis, metadata, and screenshots here.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-
-                CompanionThumbPillButton(
-                    text = "Browse ${platform.mappedLocalSlug.uppercase(Locale.US)} Cloud",
-                    icon = Icons.Default.FolderOpen,
-                    hapticsEnabled = hapticsEnabled,
-                    onClick = { onOpenPlatform(platform) },
-                    containerColor = CloudEmerald,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("companion_cloud_browse_platform_button")
-                )
             } else {
                 Box(
                     modifier = Modifier

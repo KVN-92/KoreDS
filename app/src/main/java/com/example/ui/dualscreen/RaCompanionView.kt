@@ -1,7 +1,7 @@
 package com.example.ui.dualscreen
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,27 +13,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -49,16 +45,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -67,8 +61,6 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.remote.RaGameProgressDetail
 import com.example.data.remote.RaPlayedGameProgress
-import com.example.data.remote.RaUserProfile
-import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.SoftcoreSky
 import com.example.util.HapticHelper
@@ -83,11 +75,11 @@ private enum class RaTrophyFilter {
 }
 
 /**
- * Zero-redundancy RetroAchievements Companion View.
+ * Pure RetroAchievements Companion View:
  * - When unauthenticated: provides a Dual-Screen Quick Touch Login Helper for effortless thumb typing.
- * - When connected: sole home of the Profile Hero, custom OLED Mastery Ring, Hardcore vs. Softcore ratio,
- *   full Gold/Sky progress bars for the highlighted RA game, quick touch filter chips,
- *   and scrollable Trophy Checklist.
+ * - When connected: dedicates the entire screen height to the Highlighted Game Trophy Checklist
+ *   with `All / Unlocked / Locked / Hardcore` touch filter chips (removing duplicate Profile Hero
+ *   and Refresh controls that live on the primary Trophies screen).
  */
 @Composable
 fun RaCompanionView(
@@ -95,7 +87,6 @@ fun RaCompanionView(
     initialUsername: String = "",
     isAuthenticating: Boolean = false,
     authErrorMessage: String? = null,
-    profile: RaUserProfile?,
     highlightedGame: RaPlayedGameProgress?,
     gameDetail: RaGameProgressDetail?,
     isLoadingDetail: Boolean,
@@ -103,7 +94,6 @@ fun RaCompanionView(
     onLogin: (username: String, apiKey: String) -> Unit = { _, _ -> },
     onStartTouchEditing: () -> Unit = {},
     onFinishTouchEditing: () -> Unit = {},
-    onRefreshProfile: () -> Unit,
     modifier: Modifier = Modifier,
     companionScrollDelta: SharedFlow<Float> = remember { MutableSharedFlow() }
 ) {
@@ -244,223 +234,42 @@ fun RaCompanionView(
         return
     }
 
-    if (profile == null) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .testTag("companion_ra_unconfigured"),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.padding(16.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.EmojiEvents,
-                    contentDescription = null,
-                    tint = HardcoreGold,
-                    modifier = Modifier.size(36.dp)
-                )
-                Text(
-                    text = stringResource(R.string.companion_tab_ra),
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(
-                    text = "Tap Sync to load your RetroAchievements profile and trophy checklist.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                CompanionThumbPillButton(
-                    text = "Sync Profile",
-                    icon = Icons.Default.Refresh,
-                    hapticsEnabled = hapticsEnabled,
-                    onClick = onRefreshProfile,
-                    containerColor = HardcoreGold,
-                    modifier = Modifier.testTag("companion_ra_primary_action")
-                )
-            }
-        }
-        return
-    }
-
-    val totalPointsPool = (profile.hardcorePoints + profile.softcorePoints).coerceAtLeast(1)
-    val hardcoreRatio = (profile.hardcorePoints.toFloat() / totalPointsPool.toFloat()).coerceIn(0f, 1f)
-    val masteredCount = profile.playedGames.count {
-        it.numPossible > 0 && it.unlockedHardcore >= it.numPossible
-    }
-
     Column(
         modifier = modifier
             .fillMaxSize()
             .testTag("companion_ra_view"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Profile Hero + Custom OLED Mastery Ring (sole home in Dual Mode)
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, HardcoreGold.copy(alpha = 0.5f)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("companion_ra_mastery_ring")
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Hardcore vs. Softcore Mastery Ring
-                Box(
-                    modifier = Modifier.size(62.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val trackColor = MaterialTheme.colorScheme.outline
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val stroke = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round)
-                        val inset = 4.dp.toPx()
-                        val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
-                        val topLeft = Offset(inset, inset)
-                        drawArc(
-                            color = trackColor,
-                            startAngle = -90f,
-                            sweepAngle = 360f,
-                            useCenter = false,
-                            topLeft = topLeft,
-                            size = arcSize,
-                            style = stroke
-                        )
-                        drawArc(
-                            color = SoftcoreSky,
-                            startAngle = -90f,
-                            sweepAngle = 360f,
-                            useCenter = false,
-                            topLeft = topLeft,
-                            size = arcSize,
-                            alpha = 0.45f,
-                            style = stroke
-                        )
-                        drawArc(
-                            color = HardcoreGold,
-                            startAngle = -90f,
-                            sweepAngle = 360f * hardcoreRatio,
-                            useCenter = false,
-                            topLeft = topLeft,
-                            size = arcSize,
-                            style = stroke
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = "${(hardcoreRatio * 100).toInt()}%",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = HardcoreGold
-                        )
-                        Text(
-                            text = "HC",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = profile.username,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = "Rank #${profile.rank ?: "—"}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CloudEmerald
-                        )
-                    }
-                    Text(
-                        text = "${profile.hardcorePoints} HC • ${profile.softcorePoints} SC • ${profile.trueRatioPoints} True",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = HardcoreGold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "$masteredCount Mastered • ${profile.playedGames.size} Games Tracked",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-
-        // Highlighted Game Hardcore vs Softcore Breakdown (removed from Primary rows!)
         if (highlightedGame != null) {
-            val total = highlightedGame.numPossible.coerceAtLeast(1)
-            val hcFrac = (highlightedGame.unlockedHardcore.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-            val scFrac = (highlightedGame.unlockedSoftcore.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    modifier = Modifier.padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
+                Text(
+                    text = highlightedGame.title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = highlightedGame.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = "HC ${highlightedGame.unlockedHardcore}/${highlightedGame.numPossible}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = HardcoreGold
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Hardcore ${highlightedGame.unlockedHardcore}/${highlightedGame.numPossible}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = HardcoreGold
-                        )
-                        Text(
-                            text = "Softcore ${highlightedGame.unlockedSoftcore}/${highlightedGame.numPossible}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = SoftcoreSky
-                        )
-                    }
-                    LinearProgressIndicator(
-                        progress = { hcFrac },
-                        color = HardcoreGold,
-                        trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    LinearProgressIndicator(
-                        progress = { scFrac },
-                        color = SoftcoreSky,
-                        trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
-                        modifier = Modifier.fillMaxWidth()
+                    Text(
+                        text = "SC ${highlightedGame.unlockedSoftcore}/${highlightedGame.numPossible}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SoftcoreSky
                     )
                 }
             }
         }
 
-        // Quick Touch Filter Chips for Trophy List
+        // Quick Touch Filter Chips for Trophy Checklist
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxWidth()
@@ -507,7 +316,7 @@ fun RaCompanionView(
             }
         }
 
-        // Scrollable Highlighted Trophy Checklist
+        // Full-Height Scrollable Highlighted Trophy Checklist
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -523,15 +332,22 @@ fun RaCompanionView(
                         )
                     }
                 }
+
                 gameDetail == null -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Text(
-                            text = "Tap or highlight a played game on the primary screen to inspect its full trophy checklist.",
+                            text = "Highlight a played game on the main screen to inspect its full RetroAchievements trophy checklist here.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
+
                 else -> {
                     val filteredAchievements = remember(gameDetail.achievements, filter) {
                         when (filter) {

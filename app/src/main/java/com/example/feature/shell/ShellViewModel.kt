@@ -250,7 +250,10 @@ data class ShellUiState(
     val activeInputMode: ShellInputMode = ShellInputMode.CONTROLLER,
     val isLandscapePageBarVisible: Boolean = true,
     val areCornerPromptsVisible: Boolean = false,
-    val cornerCursorOverlap: CornerCursorOverlap = CornerCursorOverlap()
+    val cornerCursorOverlap: CornerCursorOverlap = CornerCursorOverlap(),
+    val isQuickSettingsBladeOpen: Boolean = false,
+    val hasUnreadBladeNotifications: Boolean = false,
+    val notificationEdgePulseTick: Int = 0
 )
 
 /**
@@ -380,6 +383,20 @@ class ShellViewModel(
     private val _cornerCursorOverlap = MutableStateFlow(CornerCursorOverlap())
     val cornerCursorOverlap: StateFlow<CornerCursorOverlap> = _cornerCursorOverlap.asStateFlow()
 
+    private val _isQuickSettingsBladeOpen = MutableStateFlow(false)
+    val isQuickSettingsBladeOpen: StateFlow<Boolean> = _isQuickSettingsBladeOpen.asStateFlow()
+
+    private val _hasUnreadBladeNotifications = MutableStateFlow(false)
+    val hasUnreadBladeNotifications: StateFlow<Boolean> = _hasUnreadBladeNotifications.asStateFlow()
+
+    private val _notificationEdgePulseTick = MutableStateFlow(0)
+    val notificationEdgePulseTick: StateFlow<Int> = _notificationEdgePulseTick.asStateFlow()
+
+    private val _bladeNavEvents = MutableSharedFlow<GridNavEvent>(extraBufferCapacity = 24)
+    val bladeNavEvents: SharedFlow<GridNavEvent> = _bladeNavEvents.asSharedFlow()
+
+    private var seenNotificationKeys: Set<String> = emptySet()
+
     private var cornerPromptsIdleJob: Job? = null
 
     private val voiceSearchController = VoiceSearchController(
@@ -455,6 +472,14 @@ class ShellViewModel(
         )
     }
 
+    private val quickBladeSlice = combine(
+        _isQuickSettingsBladeOpen,
+        _hasUnreadBladeNotifications,
+        _notificationEdgePulseTick
+    ) { isOpen, hasUnread, pulseTick ->
+        QuickBladeSlice(isOpen, hasUnread, pulseTick)
+    }
+
     val uiState: StateFlow<ShellUiState> = combine(
         coreSlice,
         emulatorManagerSlice,
@@ -462,11 +487,10 @@ class ShellViewModel(
         combine(statusBus.statusBanner, _deviceQuickStatus, _voiceSearchState) { banner, quick, voice ->
             ShellStatusSlice(banner, quick, voice)
         },
-        combine(_landscapeTopBarState, _areCornerPromptsVisible, _cornerCursorOverlap) { topBar, cornersVisible, overlap ->
-            Triple(topBar, cornersVisible, overlap)
+        combine(_landscapeTopBarState, _areCornerPromptsVisible, _cornerCursorOverlap, quickBladeSlice) { topBar, cornersVisible, overlap, blade ->
+            ChromeHudSlice(topBar, cornersVisible, overlap, blade)
         }
     ) { core, emuNav, dialogs, status, chromeHud ->
-        val (topBar, cornersVisible, overlap) = chromeHud
         ShellUiState(
             currentTab = core.tab,
             tabs = tabRegistry.visibleTabs(
@@ -491,10 +515,13 @@ class ShellViewModel(
             statusBanner = status.banner,
             deviceQuickStatus = status.quickStatus,
             voiceSearchState = status.voiceSearch,
-            activeInputMode = topBar.inputMode,
-            isLandscapePageBarVisible = topBar.isVisible,
-            areCornerPromptsVisible = cornersVisible,
-            cornerCursorOverlap = overlap
+            activeInputMode = chromeHud.topBar.inputMode,
+            isLandscapePageBarVisible = chromeHud.topBar.isVisible,
+            areCornerPromptsVisible = chromeHud.cornersVisible,
+            cornerCursorOverlap = chromeHud.overlap,
+            isQuickSettingsBladeOpen = chromeHud.blade.isOpen,
+            hasUnreadBladeNotifications = chromeHud.blade.hasUnread,
+            notificationEdgePulseTick = chromeHud.blade.pulseTick
         )
     }.stateIn(
         scope = viewModelScope,
@@ -508,7 +535,35 @@ class ShellViewModel(
     init {
         observeBackgroundSyncJobs()
         observeHiddenOptionalTabs()
+        observeBladeNotificationSignals()
         onUserActivityForCornerPrompts()
+    }
+
+    private fun observeBladeNotificationSignals() {
+        viewModelScope.launch {
+            combine(
+                companionNotifications,
+                container.preferences.settingsFlow.map { it.showCompanionTicker }.distinctUntilChanged()
+            ) { items, tickerEnabled ->
+                items to tickerEnabled
+            }.collect { (items, tickerEnabled) ->
+                if (!tickerEnabled || items.isEmpty()) {
+                    seenNotificationKeys = items.map { it.key }.toSet()
+                    _hasUnreadBladeNotifications.value = false
+                    return@collect
+                }
+                val currentKeys = items.map { it.key }.toSet()
+                val newKeys = currentKeys - seenNotificationKeys
+                if (_isQuickSettingsBladeOpen.value) {
+                    seenNotificationKeys = currentKeys
+                    _hasUnreadBladeNotifications.value = false
+                } else if (newKeys.isNotEmpty()) {
+                    seenNotificationKeys = seenNotificationKeys + newKeys
+                    _hasUnreadBladeNotifications.value = true
+                    _notificationEdgePulseTick.value = _notificationEdgePulseTick.value + 1
+                }
+            }
+        }
     }
 
     private fun observeHiddenOptionalTabs() {
@@ -935,6 +990,32 @@ class ShellViewModel(
         _isCompanionSearchEditing.value = editing
     }
 
+    fun openQuickSettingsBlade() {
+        refreshQuickStatus()
+        seenNotificationKeys = companionNotifications.value.map { it.key }.toSet()
+        _hasUnreadBladeNotifications.value = false
+        _isQuickSettingsBladeOpen.value = true
+        onUserActivityForCornerPrompts()
+    }
+
+    fun closeQuickSettingsBlade() {
+        _isQuickSettingsBladeOpen.value = false
+        onUserActivityForCornerPrompts()
+    }
+
+    fun toggleQuickSettingsBlade() {
+        if (_isQuickSettingsBladeOpen.value) {
+            closeQuickSettingsBlade()
+        } else {
+            openQuickSettingsBlade()
+        }
+    }
+
+    fun emitBladeNavEvent(event: GridNavEvent) {
+        onUserActivityForCornerPrompts()
+        _bladeNavEvents.tryEmit(event)
+    }
+
     fun refreshQuickStatus() {
         _deviceQuickStatus.value = permissionsManager.readQuickStatus()
     }
@@ -945,6 +1026,34 @@ class ShellViewModel(
                 brightnessLevel = level.coerceIn(10, 255)
             )
         }
+    }
+
+    fun stepSystemBrightness(deltaPercent: Int) {
+        val currentPct = ((_deviceQuickStatus.value.brightnessLevel / 255f) * 100f).toInt()
+        val nextPct = (currentPct + deltaPercent).coerceIn(4, 100)
+        val nextRaw = ((nextPct / 100f) * 255f).toInt().coerceIn(10, 255)
+        setSystemBrightness(nextRaw)
+    }
+
+    fun setMediaVolumePercent(percent: Int) {
+        val (appliedPercent, muted) = permissionsManager.setMediaVolumePercent(percent)
+        _deviceQuickStatus.value = _deviceQuickStatus.value.copy(
+            mediaVolumePercent = appliedPercent,
+            isMediaMuted = muted
+        )
+    }
+
+    fun stepMediaVolume(deltaPercent: Int) {
+        val nextPct = (_deviceQuickStatus.value.mediaVolumePercent + deltaPercent).coerceIn(0, 100)
+        setMediaVolumePercent(nextPct)
+    }
+
+    fun toggleMediaMute() {
+        val (appliedPercent, muted) = permissionsManager.toggleMediaMute()
+        _deviceQuickStatus.value = _deviceQuickStatus.value.copy(
+            mediaVolumePercent = appliedPercent,
+            isMediaMuted = muted
+        )
     }
 
     fun clearStatusBanner() = statusBus.clear()
@@ -1078,8 +1187,18 @@ class ShellViewModel(
     fun toggleMediaPlayPause() = CompanionNotificationBridge.togglePlayPause()
     fun skipMediaNext() = CompanionNotificationBridge.skipNext()
     fun skipMediaPrevious() = CompanionNotificationBridge.skipPrevious()
-    fun dismissCompanionNotification(key: String) =
+    fun dismissCompanionNotification(key: String) {
         CompanionNotificationBridge.dismissNotification(key)
+        if (companionNotifications.value.isEmpty()) {
+            _hasUnreadBladeNotifications.value = false
+        }
+    }
+
+    fun clearAllCompanionNotifications() {
+        CompanionNotificationBridge.clearNotificationsOnly()
+        seenNotificationKeys = emptySet()
+        _hasUnreadBladeNotifications.value = false
+    }
 
     fun updateInlineModalHostState(hasActiveModal: Boolean, onDismissTop: (() -> Boolean)?) {
         _hasInlineModalOpen.value = hasActiveModal
@@ -1090,6 +1209,10 @@ class ShellViewModel(
      * Dismisses shell-owned overlays/dialogs/sub-screens first before delegating back navigation to active tabs.
      */
     fun handleShellLevelBack(): Boolean {
+        if (_isQuickSettingsBladeOpen.value) {
+            closeQuickSettingsBlade()
+            return true
+        }
         if (_isCompanionSearchEditing.value) {
             _isCompanionSearchEditing.value = false
             return true
@@ -1178,5 +1301,18 @@ class ShellViewModel(
         val banner: String?,
         val quickStatus: DeviceQuickStatus,
         val voiceSearch: VoiceSearchState
+    )
+
+    private data class QuickBladeSlice(
+        val isOpen: Boolean,
+        val hasUnread: Boolean,
+        val pulseTick: Int
+    )
+
+    private data class ChromeHudSlice(
+        val topBar: LandscapeTopBarState,
+        val cornersVisible: Boolean,
+        val overlap: CornerCursorOverlap,
+        val blade: QuickBladeSlice
     )
 }

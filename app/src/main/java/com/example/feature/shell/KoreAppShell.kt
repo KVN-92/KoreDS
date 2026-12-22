@@ -3,6 +3,7 @@ package com.example.feature.shell
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.os.Build
 import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -583,6 +584,8 @@ fun MainAppDeck(
     val focusSearchRequestTick by shellViewModel.focusSearchRequestTick.collectAsStateWithLifecycle()
     val quickActionBarRequestTick by shellViewModel.quickActionBarRequestTick.collectAsStateWithLifecycle()
     val isSettingsTextEditing by shellViewModel.isSettingsTextEditing.collectAsStateWithLifecycle()
+    val companionMedia by shellViewModel.companionMedia.collectAsStateWithLifecycle()
+    val companionNotifications by shellViewModel.companionNotifications.collectAsStateWithLifecycle()
 
     val settings = settingsState.settings
     val availableRelease = (settingsState.updateCheckState as? UpdateCheckState.UpdateAvailable)?.release
@@ -642,6 +645,12 @@ fun MainAppDeck(
         if (granted && !shellViewModel.startVoiceSearch()) {
             runCatching { voiceFallbackLauncher.launch(VoiceSearchController.createSpeechIntent()) }
         }
+    }
+
+    val bluetoothPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        refreshPermissionsAndStatus()
     }
 
     val triggerVoiceSearch: () -> Unit = {
@@ -1018,6 +1027,7 @@ fun MainAppDeck(
                             highlightedRomId = cloudState.highlightedRom?.id,
                             adaptiveLayout = adaptiveLayout,
                             gridNavEvents = shellViewModel.gridNavEvents,
+                            pageShortcutEvents = shellViewModel.pageShortcutEvents,
                             quickActionBarRequestTick = quickActionBarRequestTick,
                             onSetTextEditing = shellViewModel::setSettingsTextEditing,
                             onLogin = cloudViewModel::login,
@@ -1050,6 +1060,7 @@ fun MainAppDeck(
                             hapticsEnabled = settings.focusHapticsEnabled,
                             adaptiveLayout = adaptiveLayout,
                             gridNavEvents = shellViewModel.gridNavEvents,
+                            pageShortcutEvents = shellViewModel.pageShortcutEvents,
                             quickActionBarRequestTick = quickActionBarRequestTick,
                             onSetTextEditing = shellViewModel::setSettingsTextEditing,
                             onLogin = raViewModel::saveAndSync,
@@ -1261,6 +1272,8 @@ fun MainAppDeck(
                                     isSettingsTextEditing = isSettingsTextEditing,
                                     settingsNavEvents = shellViewModel.settingsNavEvents,
                                     onSetSettingsTextEditing = shellViewModel::setSettingsTextEditing,
+                                    onFocusedSettingRowChanged = settingsViewModel::setFocusedSettingRowId,
+                                    onToggleControllerTestCapturing = settingsViewModel::setControllerTestCapturing,
                                     onCornerOverlapChanged = shellViewModel::updateCornerCursorOverlap,
                                     modifier = Modifier.fillMaxSize()
                                 )
@@ -1290,13 +1303,14 @@ fun MainAppDeck(
         ) {
             val isInGameGrid = libraryState.selectedConsoleSlug != null ||
                 libraryState.activeShelf != LibraryShelf.AllConsoles
+            val swapHint = if (isDualScreenActive) " / Hold Swap" else ""
             when (shellState.currentTab) {
                 KoreTab.HOME -> Triple(
                     listOf(
-                        DynamicLegendHint("X", "Actions"),
-                        DynamicLegendHint("Y", "Fav / Unpin"),
-                        DynamicLegendHint("SELECT", "Search"),
-                        DynamicLegendHint("START", "Surprise")
+                        DynamicLegendHint("Y", "Search / Hold Fav"),
+                        DynamicLegendHint("X", "Collections$swapHint"),
+                        DynamicLegendHint("START", "Blade / Hold Menu"),
+                        DynamicLegendHint("SELECT", "Random")
                     ),
                     "Launch",
                     null
@@ -1306,9 +1320,10 @@ fun MainAppDeck(
                     Triple(
                         listOf(
                             DynamicLegendHint("L2/R2", "A–Z"),
-                            DynamicLegendHint("X", "Actions"),
-                            DynamicLegendHint("Y", "Fav"),
-                            DynamicLegendHint("SELECT", "Search")
+                            DynamicLegendHint("Y", "Search / Hold Fav"),
+                            DynamicLegendHint("X", "Sort$swapHint"),
+                            DynamicLegendHint("START", "Blade / Hold Menu"),
+                            DynamicLegendHint("SELECT", "Random")
                         ),
                         "Launch",
                         "Consoles"
@@ -1316,8 +1331,10 @@ fun MainAppDeck(
                 } else {
                     Triple(
                         listOf(
-                            DynamicLegendHint("SELECT", "Search"),
-                            DynamicLegendHint("START", "Surprise")
+                            DynamicLegendHint("Y", "Search"),
+                            DynamicLegendHint("X", "Scan$swapHint"),
+                            DynamicLegendHint("START", "Blade"),
+                            DynamicLegendHint("SELECT", "Random")
                         ),
                         "Open",
                         null
@@ -1327,10 +1344,9 @@ fun MainAppDeck(
                 KoreTab.ANDROID_APPS -> Triple(
                     listOf(
                         DynamicLegendHint("L2/R2", "Page"),
-                        DynamicLegendHint("X", "Hide"),
-                        DynamicLegendHint("Y", "Pin Home"),
-                        DynamicLegendHint("SELECT", "Search"),
-                        DynamicLegendHint("START", "Filter")
+                        DynamicLegendHint("Y", "Search / Hold Pin"),
+                        DynamicLegendHint("X", "Hide$swapHint"),
+                        DynamicLegendHint("START", "Blade / Hold Filter")
                     ),
                     "Launch",
                     null
@@ -1338,9 +1354,12 @@ fun MainAppDeck(
 
                 KoreTab.CLOUD_LIBRARY -> Triple(
                     if (settings.isRommConfigured) {
-                        listOf(DynamicLegendHint("START", "Sync"))
+                        listOf(
+                            DynamicLegendHint("X", "Sync$swapHint"),
+                            DynamicLegendHint("START", "Blade")
+                        )
                     } else {
-                        emptyList()
+                        listOf(DynamicLegendHint("START", "Blade"))
                     },
                     if (settings.isRommConfigured) "Select" else "Edit / Sign In",
                     if (cloudState.selectedPlatform != null) "Platforms" else null
@@ -1348,9 +1367,12 @@ fun MainAppDeck(
 
                 KoreTab.RETRO_ACHIEVEMENTS -> Triple(
                     if (settings.isRaConfigured) {
-                        listOf(DynamicLegendHint("START", "Sync"))
+                        listOf(
+                            DynamicLegendHint("X", "Sync$swapHint"),
+                            DynamicLegendHint("START", "Blade")
+                        )
                     } else {
-                        emptyList()
+                        listOf(DynamicLegendHint("START", "Blade"))
                     },
                     if (settings.isRaConfigured) null else "Edit / Sign In",
                     null
@@ -1358,8 +1380,8 @@ fun MainAppDeck(
 
                 KoreTab.DOWNLOADS -> Triple(
                     listOf(
-                        DynamicLegendHint("X", "Clear Done"),
-                        DynamicLegendHint("START", "Scrape Art")
+                        DynamicLegendHint("X", "Clear Done$swapHint"),
+                        DynamicLegendHint("START", "Blade / Hold Scrape")
                     ),
                     "Select",
                     null
@@ -1369,20 +1391,26 @@ fun MainAppDeck(
                     shellState.showEmulatorManager -> Triple(
                         listOf(
                             DynamicLegendHint("L2/R2", "Filter"),
-                            DynamicLegendHint("X", "Reset Auto"),
-                            DynamicLegendHint("Y", if (isDualScreenActive) "2nd Screen" else "Inspector"),
-                            DynamicLegendHint("START", "Tools")
+                            DynamicLegendHint("X", "Reset$swapHint"),
+                            DynamicLegendHint("Hold Y", if (isDualScreenActive) "2nd Screen" else "Inspector"),
+                            DynamicLegendHint("START", "Blade / Hold Tools")
                         ),
                         "Pick Core",
                         "Settings"
                     )
                     shellState.settingsFocusZone == SettingsFocusZone.CATEGORY_CONTENT -> Triple(
-                        listOf(DynamicLegendHint("LB/RB", "Pages")),
+                        listOf(
+                            DynamicLegendHint("START", "Blade"),
+                            DynamicLegendHint("LB/RB", "Pages")
+                        ),
                         "Toggle / Edit",
                         "Categories"
                     )
                     else -> Triple(
-                        listOf(DynamicLegendHint("LB/RB", "Pages")),
+                        listOf(
+                            DynamicLegendHint("START", "Blade"),
+                            DynamicLegendHint("LB/RB", "Pages")
+                        ),
                         "Enter Pane",
                         null
                     )
@@ -1451,6 +1479,91 @@ fun MainAppDeck(
                 PrimaryEdgeProgressOverlay(
                     state = edgeProgressState,
                     insets = WindowInsets(0, 0, 0, 0),
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                QuickSettingsBladeOverlay(
+                    isOpen = shellState.isQuickSettingsBladeOpen,
+                    inputMode = shellState.activeInputMode,
+                    permissionState = settingsState.permissionState,
+                    deviceQuickStatus = shellState.deviceQuickStatus,
+                    batteryPercent = settingsState.hardwareTelemetry.batteryPercent,
+                    isDualScreenActive = isDualScreenActive,
+                    swapScreensActive = settings.swapPrimaryAndSecondaryScreens,
+                    isSecondaryManuallySleeping = shellState.isSecondaryManuallySleeping,
+                    mediaState = companionMedia,
+                    recentNotifications = companionNotifications,
+                    showMediaAndTicker = settings.showCompanionTicker,
+                    hasUnreadNotifications = shellState.hasUnreadBladeNotifications,
+                    notificationEdgePulseTick = shellState.notificationEdgePulseTick,
+                    hapticsEnabled = settings.focusHapticsEnabled,
+                    bladeNavEvents = shellViewModel.bladeNavEvents,
+                    onOpen = shellViewModel::openQuickSettingsBlade,
+                    onClose = shellViewModel::closeQuickSettingsBlade,
+                    onBrightnessChanged = shellViewModel::setSystemBrightness,
+                    onStepBrightness = shellViewModel::stepSystemBrightness,
+                    onVolumePercentChanged = shellViewModel::setMediaVolumePercent,
+                    onStepVolume = shellViewModel::stepMediaVolume,
+                    onToggleMute = shellViewModel::toggleMediaMute,
+                    onToggleSwapScreens = {
+                        settingsViewModel.setSwapPrimaryAndSecondaryScreens(!settings.swapPrimaryAndSecondaryScreens)
+                    },
+                    onToggleSleepSecondScreen = onToggleSecondaryManualSleep,
+                    onBluetoothAction = {
+                        if (!settingsState.permissionState.hasBluetoothConnect &&
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                        ) {
+                            bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                        } else {
+                            runCatching {
+                                context.startActivity(
+                                    shellViewModel.permissionsManager.createBluetoothSettingsIntent()
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }
+                    },
+                    onWifiAction = {
+                        runCatching {
+                            context.startActivity(
+                                shellViewModel.permissionsManager.createWifiSettingsIntent()
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    },
+                    onRequestBrightnessPermission = {
+                        runCatching {
+                            context.startActivity(
+                                shellViewModel.permissionsManager.createWriteSettingsIntent()
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    },
+                    onRequestNotificationAccess = {
+                        runCatching {
+                            context.startActivity(
+                                shellViewModel.permissionsManager.createNotificationListenerIntent()
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    },
+                    onRequestBluetoothPermission = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                        } else {
+                            runCatching {
+                                context.startActivity(
+                                    shellViewModel.permissionsManager.createBluetoothSettingsIntent()
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }
+                    },
+                    onMediaPrev = shellViewModel::skipMediaPrevious,
+                    onMediaPlayPause = shellViewModel::toggleMediaPlayPause,
+                    onMediaNext = shellViewModel::skipMediaNext,
+                    onDismissNotification = shellViewModel::dismissCompanionNotification,
+                    onClearAllNotifications = shellViewModel::clearAllCompanionNotifications,
                     modifier = Modifier.fillMaxSize()
                 )
 

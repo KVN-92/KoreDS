@@ -4,10 +4,12 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -35,9 +37,9 @@ import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,6 +48,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -53,11 +56,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -84,6 +86,8 @@ import com.example.system.SystemPermissionsManager
 import com.example.ui.adaptive.KoreAdaptiveLayout
 import com.example.ui.components.KoreAlertDialog
 import com.example.ui.components.PermissionsHubCard
+import com.example.ui.theme.ScrapeLavender
+import com.example.ui.theme.TextPrimary
 import com.example.util.HapticHelper
 import com.example.util.UiSoundEffect
 import com.example.util.UiSoundEngine
@@ -92,8 +96,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 
-private val WhiteIceFocusColor = Color(0xFFF4FAFF)
-private val WhiteIceInkColor = Color(0xFF070A0F)
+private val SettingsAccent = ScrapeLavender
 
 private enum class FolderPickTarget {
     WORKSPACE_ROOT,
@@ -185,6 +188,8 @@ fun SettingsScreen(
     isSettingsTextEditing: Boolean = false,
     settingsNavEvents: SharedFlow<GridNavEvent> = remember { MutableSharedFlow() },
     onSetSettingsTextEditing: (Boolean) -> Unit = {},
+    onFocusedSettingRowChanged: (String?) -> Unit = {},
+    onToggleControllerTestCapturing: (Boolean) -> Unit = {},
     onCornerOverlapChanged: (Boolean, Boolean) -> Unit = { _, _ -> }
 ) {
     // Back inside right pane returns focus to the 30% category rail; Back on the rail is a strict no-op (never jumps pages).
@@ -502,6 +507,7 @@ fun SettingsScreen(
                 add(SettingsRowSpec("smooth_repeat", SettingsRowBehavior.Toggle({ settings.smoothRepeatScroll }, onSetSmoothRepeatScroll)))
                 add(SettingsRowSpec("focus_haptics", SettingsRowBehavior.Toggle({ settings.focusHapticsEnabled }, onSetFocusHaptics)))
                 add(SettingsRowSpec("ui_sounds", SettingsRowBehavior.Toggle({ settings.uiSoundsEnabled }, onSetUiSoundsEnabled)))
+                add(SettingsRowSpec("controller_tester", SettingsRowBehavior.ActionGroup()))
             }
 
             SettingsCategory.EMULATORS -> {
@@ -663,11 +669,20 @@ fun SettingsScreen(
     }
 
     val isBottomRowFocused = navigator.isOnBottomRow
+    val activeFocusedRowId = if (focusZone == SettingsFocusZone.CATEGORY_CONTENT) {
+        navigator.focusedRowId
+    } else {
+        null
+    }
+    LaunchedEffect(activeFocusedRowId) {
+        onFocusedSettingRowChanged(activeFocusedRowId)
+    }
     LaunchedEffect(isBottomRowFocused) {
         onCornerOverlapChanged(isBottomRowFocused, isBottomRowFocused)
     }
     DisposableEffect(Unit) {
         onDispose {
+            onFocusedSettingRowChanged(null)
             onCornerOverlapChanged(false, false)
             onSetSettingsTextEditing(false)
         }
@@ -710,6 +725,8 @@ fun SettingsScreen(
     val controllerAudioCard: @Composable () -> Unit = {
         ControllerAudioSettingsCard(
             settings = settings,
+            isControllerTestCapturing = uiState.controllerTesterState.isCapturing,
+            onToggleControllerTestCapturing = onToggleControllerTestCapturing,
             onSetButtonLayout = onSetButtonLayout,
             onSetSwapPhysicalAbSignals = onSetSwapPhysicalAbSignals,
             onSetFocusHaptics = onSetFocusHaptics,
@@ -879,9 +896,9 @@ fun SettingsScreen(
 
             Row(
                 modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.spacedBy(0.dp)
             ) {
-                SettingsCollapsibleWhiteIceRail(
+                SettingsBorderlessCategoryRail(
                     activeCategory = activeCategory,
                     isExpanded = isRailExpanded,
                     railWidth = railWidth,
@@ -898,6 +915,15 @@ fun SettingsScreen(
                     }
                 )
 
+                // Single clean vertical divider separating left categories from the right pane window
+                Box(
+                    modifier = Modifier
+                        .padding(vertical = 8.dp)
+                        .width(1.dp)
+                        .fillMaxHeight()
+                        .background(Color.White.copy(alpha = 0.11f))
+                )
+
                 BoxWithConstraints(
                     modifier = Modifier
                         .weight(1f)
@@ -909,9 +935,9 @@ fun SettingsScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(verticalScrollState)
-                            .padding(top = 8.dp, bottom = 28.dp)
+                            .padding(start = 16.dp, top = 8.dp, end = 4.dp, bottom = 28.dp)
                             .testTag("settings_list"),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         when (activeCategory) {
@@ -1022,156 +1048,175 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsCollapsibleWhiteIceRail(
+private fun SettingsBorderlessCategoryRail(
     activeCategory: SettingsCategory,
     isExpanded: Boolean,
     railWidth: Dp,
     onCategoryTap: (SettingsCategory) -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    Column(
         modifier = Modifier
             .width(railWidth)
             .fillMaxHeight()
-            .padding(vertical = 8.dp)
-            .testTag("settings_category_rail")
+            .verticalScroll(rememberScrollState())
+            .padding(
+                top = 10.dp,
+                bottom = 12.dp,
+                start = if (isExpanded) 2.dp else 4.dp,
+                end = if (isExpanded) 10.dp else 6.dp
+            )
+            .testTag("settings_category_rail"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalAlignment = if (isExpanded) Alignment.Start else Alignment.CenterHorizontally
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(vertical = 10.dp, horizontal = if (isExpanded) 8.dp else 4.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            horizontalAlignment = if (isExpanded) Alignment.Start else Alignment.CenterHorizontally
-        ) {
+        if (isExpanded) {
+            Text(
+                text = "SETTINGS",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+            )
+        }
+
+        SettingsCategory.entries.forEach { category ->
+            val isSelected = category == activeCategory
+            val icon = categoryIcon(category)
+
+            val tintBg by animateColorAsState(
+                targetValue = if (isSelected) {
+                    SettingsAccent.copy(alpha = if (isExpanded) 0.13f else 0.16f)
+                } else {
+                    Color.Transparent
+                },
+                animationSpec = tween(durationMillis = 180),
+                label = "settings_cat_tint_${category.name}"
+            )
+            val accentBarAlpha by animateFloatAsState(
+                targetValue = if (isSelected) 1f else 0f,
+                animationSpec = tween(durationMillis = 180),
+                label = "settings_cat_bar_${category.name}"
+            )
+            val iconTint by animateColorAsState(
+                targetValue = if (isSelected) SettingsAccent else TextPrimary.copy(alpha = 0.58f),
+                animationSpec = tween(durationMillis = 180),
+                label = "settings_cat_icon_${category.name}"
+            )
+            val labelColor by animateColorAsState(
+                targetValue = if (isSelected) Color.White else TextPrimary.copy(alpha = 0.68f),
+                animationSpec = tween(durationMillis = 180),
+                label = "settings_cat_label_${category.name}"
+            )
+
             if (isExpanded) {
-                Text(
-                    text = "SETTINGS",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                var containerWidthPx by remember { mutableIntStateOf(0) }
+                var contentWidthPx by remember { mutableIntStateOf(0) }
+                val centerProgress by animateFloatAsState(
+                    targetValue = if (isSelected) 1f else 0f,
+                    animationSpec = spring(
+                        dampingRatio = 0.72f,
+                        stiffness = Spring.StiffnessMediumLow
+                    ),
+                    label = "settings_cat_center_glide_${category.name}"
                 )
-            }
+                val contentScale = 1f + (0.04f * centerProgress)
 
-            SettingsCategory.entries.forEach { category ->
-                val isSelected = category == activeCategory
-                val icon = categoryIcon(category)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(tintBg)
+                        .semantics { selected = isSelected }
+                        .clickable(role = Role.Tab) { onCategoryTap(category) }
+                        .testTag("settings_tab_${category.name.lowercase()}"),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    // Crisp vertical left accent bar
+                    if (accentBarAlpha > 0.01f) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .width(3.dp)
+                                .height(24.dp)
+                                .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
+                                .background(SettingsAccent.copy(alpha = accentBarAlpha))
+                        )
+                    }
 
-                if (isExpanded) {
-                    val glowAlpha by animateFloatAsState(
-                        targetValue = if (isSelected) 1f else 0f,
-                        animationSpec = tween(durationMillis = 190),
-                        label = "settings_category_2d_feather_${category.name}"
-                    )
-                    // Unclipped 2D elliptical radial White-Ice glow feathering smoothly to 0% on all 4 edges
+                    // Measure available inner width so focused category glides smoothly from left-aligned to exact center
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .drawBehind {
-                                if (glowAlpha > 0.005f && size.width > 1f && size.height > 1f) {
-                                    val rx = (size.width * 0.52f).coerceAtLeast(1f)
-                                    val ry = (size.height * 0.58f).coerceAtLeast(1f)
-                                    withTransform({
-                                        scale(
-                                            scaleX = 1f,
-                                            scaleY = (ry / rx).coerceAtLeast(0.05f),
-                                            pivot = center
-                                        )
-                                    }) {
-                                        drawCircle(
-                                            brush = Brush.radialGradient(
-                                                0.00f to WhiteIceFocusColor.copy(alpha = 0.96f * glowAlpha),
-                                                0.34f to WhiteIceFocusColor.copy(alpha = 0.86f * glowAlpha),
-                                                0.62f to WhiteIceFocusColor.copy(alpha = 0.46f * glowAlpha),
-                                                0.84f to WhiteIceFocusColor.copy(alpha = 0.14f * glowAlpha),
-                                                1.00f to Color.Transparent,
-                                                center = center,
-                                                radius = rx
-                                            ),
-                                            radius = rx,
-                                            center = center
-                                        )
-                                    }
-                                }
-                            }
-                            .clip(RoundedCornerShape(14.dp))
-                            .semantics { selected = isSelected }
-                            .clickable(role = Role.Tab) { onCategoryTap(category) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                            .testTag("settings_tab_${category.name.lowercase()}"),
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .onSizeChanged { containerWidthPx = it.width },
                         contentAlignment = Alignment.CenterStart
                     ) {
+                        val targetShiftPx = ((containerWidthPx - contentWidthPx) / 2f)
+                            .coerceAtLeast(0f) * centerProgress
+
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .onSizeChanged { contentWidthPx = it.width }
+                                .graphicsLayer {
+                                    translationX = targetShiftPx
+                                    scaleX = contentScale
+                                    scaleY = contentScale
+                                }
                         ) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = category.label,
-                                tint = if (isSelected) {
-                                    WhiteIceInkColor
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.size(20.dp)
+                                tint = iconTint,
+                                modifier = Modifier.size(19.dp)
                             )
                             Text(
                                 text = category.label,
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                 ),
-                                color = if (isSelected) {
-                                    WhiteIceInkColor
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
+                                color = labelColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-                } else {
-                    // Shrunk 56.dp icons-only rail: active icon keeps a 100% solid White-Ice rounded fill;
-                    // tapping ANY icon re-expands the 30% rail and selects that category.
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .semantics { selected = isSelected }
-                            .clickable(role = Role.Tab) { onCategoryTap(category) }
-                            .testTag("settings_tab_${category.name.lowercase()}"),
-                        contentAlignment = Alignment.Center
-                    ) {
+                }
+            } else {
+                // Collapsed slim icon rail beside the vertical divider: keeps left accent bar + subtle dark tint
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(tintBg)
+                        .semantics { selected = isSelected }
+                        .clickable(role = Role.Tab) { onCategoryTap(category) }
+                        .testTag("settings_tab_${category.name.lowercase()}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (accentBarAlpha > 0.01f) {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (isSelected) WhiteIceFocusColor else Color.Transparent
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = category.label,
-                                tint = if (isSelected) {
-                                    WhiteIceInkColor
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                                .align(Alignment.CenterStart)
+                                .width(3.dp)
+                                .height(22.dp)
+                                .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
+                                .background(SettingsAccent.copy(alpha = accentBarAlpha))
+                        )
                     }
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = category.label,
+                        tint = iconTint,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
-            Spacer(modifier = Modifier.height(4.dp))
         }
+        Spacer(modifier = Modifier.height(4.dp))
     }
 }
 
@@ -1183,29 +1228,39 @@ private fun categoryIcon(category: SettingsCategory): ImageVector = when (catego
     SettingsCategory.UPDATES_ABOUT -> Icons.Default.SystemUpdateAlt
 }
 
+/**
+ * Borderless flat Settings section container (zero outer box or gray card fill),
+ * featuring a crisp section header and thin horizontal divider line.
+ */
 @Composable
 internal fun SettingsCard(
     title: String,
     icon: @Composable () -> Unit,
     content: @Composable () -> Unit
 ) {
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                icon()
-                Text(text = title, style = MaterialTheme.typography.titleLarge)
-            }
+            icon()
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = Color.White
+            )
+        }
+        HorizontalDivider(color = Color.White.copy(alpha = 0.09f))
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             content()
         }
     }

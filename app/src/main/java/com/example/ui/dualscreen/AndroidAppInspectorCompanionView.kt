@@ -7,13 +7,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,12 +21,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -53,23 +46,22 @@ import com.example.feature.androidapps.rememberAndroidAppIcon
 import com.example.feature.androidapps.rememberAndroidAppVersion
 import com.example.system.PlaytimeTracker
 import com.example.ui.components.formatLastPlayed
+import com.example.ui.theme.AndroidGreen
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.KoreCyan
 
 /**
- * 2nd-screen touch companion inspector displayed whenever the user's cursor highlights
- * an Android application on either the dedicated `Android` page or `Home -> Pinned Apps`.
+ * Pure 2nd-screen Android App Inspector displayed whenever the cursor highlights
+ * an Android application on either the `Android` page or `Home -> Pinned Apps`.
+ * Retains only the unique OS-level `App Info` shortcut (all Launch / Pin / Hide actions
+ * live on primary controller bindings).
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AndroidAppInspectorCompanionView(
     app: InstalledAppInfo?,
     pinnedGame: GameEntity?,
     isHidden: Boolean,
-    onLaunch: () -> Unit,
-    onTogglePin: () -> Unit,
-    onToggleHidden: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -98,12 +90,12 @@ fun AndroidAppInspectorCompanionView(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "Android App Deck",
-                        style = MaterialTheme.typography.titleMedium,
+                        text = "Android App Inspector",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = Color.White
                     )
                     Text(
-                        text = "Highlight any Android app on the top screen to inspect playtime, pin favorites to Home, or open system App Info.",
+                        text = "Highlight any Android app on the main display to inspect version, package details, playtime, or open Android App Info.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -113,7 +105,7 @@ fun AndroidAppInspectorCompanionView(
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(1.dp, KoreCyan.copy(alpha = 0.45f)),
+                border = BorderStroke(1.dp, AndroidGreen.copy(alpha = 0.45f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -129,28 +121,31 @@ fun AndroidAppInspectorCompanionView(
                                 bitmap = iconBitmap,
                                 contentDescription = displayTitle,
                                 modifier = Modifier
-                                    .size(56.dp)
+                                    .size(58.dp)
                                     .clip(RoundedCornerShape(14.dp))
                             )
                         } else {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = KoreCyan.copy(alpha = 0.2f),
-                                border = BorderStroke(1.dp, KoreCyan.copy(alpha = 0.6f)),
-                                modifier = Modifier.size(56.dp)
+                                color = AndroidGreen.copy(alpha = 0.2f),
+                                border = BorderStroke(1.dp, AndroidGreen.copy(alpha = 0.55f)),
+                                modifier = Modifier.size(58.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Default.Android,
                                         contentDescription = null,
-                                        tint = KoreCyan,
+                                        tint = AndroidGreen,
                                         modifier = Modifier.size(30.dp)
                                     )
                                 }
                             }
                         }
 
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text(
                                 text = displayTitle,
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -169,7 +164,26 @@ fun AndroidAppInspectorCompanionView(
                                 Text(
                                     text = "Version $versionLabel",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = KoreCyan
+                                    color = AndroidGreen
+                                )
+                            }
+                        }
+                    }
+
+                    if (isPinned || isHidden) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (isPinned) {
+                                StatusBadge(
+                                    label = "Pinned to Home",
+                                    icon = Icons.Default.PushPin,
+                                    accent = HardcoreGold
+                                )
+                            }
+                            if (isHidden) {
+                                StatusBadge(
+                                    label = "Hidden",
+                                    icon = Icons.Default.VisibilityOff,
+                                    accent = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -202,72 +216,59 @@ fun AndroidAppInspectorCompanionView(
                         )
                     }
 
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                val intent = Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    "package:$packageName".toUri()
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                context.startActivity(intent)
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .focusProperties { canFocus = false }
+                            .testTag("companion_android_app_info_button")
                     ) {
-                        Button(
-                            onClick = onLaunch,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .focusProperties { canFocus = false }
-                                .testTag("companion_android_launch_button")
-                        ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Launch")
-                        }
-
-                        FilledTonalButton(
-                            onClick = onTogglePin,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .focusProperties { canFocus = false }
-                                .testTag("companion_android_pin_button")
-                        ) {
-                            Icon(Icons.Default.PushPin, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isPinned) "Unpin from Home" else "Pin to Home")
-                        }
-
-                        OutlinedButton(
-                            onClick = onToggleHidden,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .focusProperties { canFocus = false }
-                                .testTag("companion_android_hide_button")
-                        ) {
-                            Icon(
-                                imageVector = if (isHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                contentDescription = null,
-                                modifier = Modifier.size(17.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isHidden) "Unhide" else "Hide App")
-                        }
-
-                        OutlinedButton(
-                            onClick = {
-                                runCatching {
-                                    val intent = Intent(
-                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                        "package:$packageName".toUri()
-                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    context.startActivity(intent)
-                                }
-                            },
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .focusProperties { canFocus = false }
-                                .testTag("companion_android_app_info_button")
-                        ) {
-                            Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("App Info")
-                        }
+                        Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Android App Info")
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun StatusBadge(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    accent: Color
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = accent.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.4f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = accent
+            )
         }
     }
 }

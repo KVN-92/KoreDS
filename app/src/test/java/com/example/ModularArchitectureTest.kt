@@ -37,12 +37,21 @@ import com.example.feature.emulator.EmulatorManagerDomain
 import com.example.feature.emulator.EmulatorManagerFilter
 import com.example.feature.library.GameSortOrder
 import com.example.feature.library.LocalLibraryDomain
+import com.example.feature.settings.SettingsGuideCatalog
 import com.example.feature.shell.ControllerInputRouter
 import com.example.feature.shell.ControllerRouteDecision
+import com.example.feature.shell.ControllerTapHoldTracker
 import com.example.feature.shell.EdgeBarProgress
 import com.example.feature.shell.PrimaryEdgeProgressResolver
+import com.example.feature.shell.SettingsCategory
+import com.example.feature.shell.TapHoldButton
 import com.example.model.ConsoleCatalog
 import com.example.model.SecondScreenLaunchPolicy
+import com.example.system.SystemPermissionState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1058,6 +1067,190 @@ class ModularArchitectureTest {
         )
         assertSame(ControllerRouteDecision.Consumed, homeRes)
         assertEquals(1, homeJumped)
+    }
+
+    @Test
+    fun controllerTapHoldTracker_distinguishesHoldFromQuickTapAndSupportsCancelAll() = runBlocking {
+        val taps = mutableListOf<TapHoldButton>()
+        val holds = mutableListOf<TapHoldButton>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val tracker = ControllerTapHoldTracker(
+                scope = scope,
+                holdThresholdMs = 80L,
+                onTap = { taps.add(it) },
+                onHold = { holds.add(it) }
+            )
+
+            // 1. Quick release before threshold -> fires onTap only
+            tracker.onButtonDown(TapHoldButton.SEMANTIC_Y)
+            kotlinx.coroutines.delay(20L)
+            tracker.onButtonUp(TapHoldButton.SEMANTIC_Y)
+            assertEquals(listOf(TapHoldButton.SEMANTIC_Y), taps)
+            assertTrue(holds.isEmpty())
+
+            // 2. Holding past threshold -> fires onHold and suppresses onTap on release
+            tracker.onButtonDown(TapHoldButton.SEMANTIC_X)
+            kotlinx.coroutines.delay(130L)
+            tracker.onButtonUp(TapHoldButton.SEMANTIC_X)
+            assertEquals(listOf(TapHoldButton.SEMANTIC_Y), taps)
+            assertEquals(listOf(TapHoldButton.SEMANTIC_X), holds)
+
+            // 3. cancelAll() cancels pending hold and prevents both onHold and onTap
+            tracker.onButtonDown(TapHoldButton.START)
+            kotlinx.coroutines.delay(20L)
+            tracker.cancelAll()
+            kotlinx.coroutines.delay(110L)
+            tracker.onButtonUp(TapHoldButton.START)
+            assertEquals(listOf(TapHoldButton.SEMANTIC_Y), taps)
+            assertEquals(listOf(TapHoldButton.SEMANTIC_X), holds)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun settingsGuideCatalog_resolvesDescriptionsForAllCategoriesAndKeyRows() {
+        val settings = UserSettings(
+            rootRomsPath = "/storage/emulated/0/KoreDS/ROMs",
+            buttonLayout = FaceButtonLayout.NINTENDO,
+            focusHapticsEnabled = true,
+            rommBaseUrl = "",
+            rommAuthMode = RommAuthMode.OAUTH,
+            rommUsername = "",
+            rommAccessToken = "",
+            rommApiToken = "",
+            raUsername = "",
+            raApiKey = ""
+        )
+        val perms = SystemPermissionState()
+
+        for (category in SettingsCategory.entries) {
+            val overview = SettingsGuideCatalog.resolve(
+                activeCategory = category,
+                focusedRowId = null,
+                settings = settings,
+                permissionState = perms,
+                isControllerTesting = false
+            )
+            assertTrue("Category ${category.name} title must be non-blank", overview.title.isNotBlank())
+            assertTrue("Category ${category.name} description must be non-blank", overview.description.isNotBlank())
+        }
+
+        val keyRows = listOf(
+            SettingsCategory.GENERAL to "immersive_mode",
+            SettingsCategory.GENERAL to "display_mode",
+            SettingsCategory.GENERAL to "swap_screens",
+            SettingsCategory.GENERAL to "show_cloud_page",
+            SettingsCategory.CONTROLLER to "face_layout",
+            SettingsCategory.CONTROLLER to "swap_ab_signals",
+            SettingsCategory.CONTROLLER to "controller_tester",
+            SettingsCategory.EMULATORS to "open_emulator_manager",
+            SettingsCategory.STORAGE_BACKUP to "full_backup_json",
+            SettingsCategory.UPDATES_ABOUT to "check_updates"
+        )
+        keyRows.forEach { (cat, rowId) ->
+            val entry = SettingsGuideCatalog.resolve(
+                activeCategory = cat,
+                focusedRowId = rowId,
+                settings = settings,
+                permissionState = perms,
+                isControllerTesting = false
+            )
+            assertTrue("Row $rowId title must be non-blank", entry.title.isNotBlank())
+            assertTrue("Row $rowId description must be non-blank", entry.description.isNotBlank())
+            assertNotNull("Row $rowId should report live currentValue", entry.currentValue)
+        }
+    }
+
+    @Test
+    fun controllerInputRouter_trapsQuickBladeAndRoutesTapHoldUpEvents() {
+        var tabCycles = 0
+        var startDown = 0
+        var startUp = 0
+        var yDown = 0
+        var yUp = 0
+        var xDown = 0
+        var xUp = 0
+
+        // When Quick Settings Blade is open, R1 is consumed without cycling top-level tabs
+        val trappedR1 = ControllerInputRouter.routeKeyEvent(
+            keyCode = KeyEvent.KEYCODE_BUTTON_R1,
+            action = KeyEvent.ACTION_DOWN,
+            repeatCount = 0,
+            currentTab = KoreTab.HOME,
+            isPadTestCapturing = false,
+            isTextEditing = false,
+            buttonLayout = FaceButtonLayout.NINTENDO,
+            onPadTestKey = { _, _ -> },
+            onCycleTab = { tabCycles++ },
+            onBackAction = { true },
+            isQuickBladeOpen = true
+        )
+        assertSame(ControllerRouteDecision.Consumed, trappedR1)
+        assertEquals(0, tabCycles)
+
+        // START DOWN + UP both route cleanly while Quick Settings Blade is open
+        ControllerInputRouter.routeKeyEvent(
+            keyCode = KeyEvent.KEYCODE_BUTTON_START,
+            action = KeyEvent.ACTION_DOWN,
+            repeatCount = 0,
+            currentTab = KoreTab.HOME,
+            isPadTestCapturing = false,
+            isTextEditing = false,
+            buttonLayout = FaceButtonLayout.NINTENDO,
+            onPadTestKey = { _, _ -> },
+            onCycleTab = {},
+            onBackAction = { true },
+            isQuickBladeOpen = true,
+            onButtonStart = { startDown++ },
+            onButtonStartUp = { startUp++ }
+        )
+        ControllerInputRouter.routeKeyEvent(
+            keyCode = KeyEvent.KEYCODE_BUTTON_START,
+            action = KeyEvent.ACTION_UP,
+            repeatCount = 0,
+            currentTab = KoreTab.HOME,
+            isPadTestCapturing = false,
+            isTextEditing = false,
+            buttonLayout = FaceButtonLayout.NINTENDO,
+            onPadTestKey = { _, _ -> },
+            onCycleTab = {},
+            onBackAction = { true },
+            isQuickBladeOpen = true,
+            onButtonStart = { startDown++ },
+            onButtonStartUp = { startUp++ }
+        )
+        assertEquals(1, startDown)
+        assertEquals(1, startUp)
+
+        // X and Y DOWN/UP both dispatch cleanly for Tap/Hold tracking
+        listOf(KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y).forEach { key ->
+            listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).forEach { act ->
+                val decision = ControllerInputRouter.routeKeyEvent(
+                    keyCode = key,
+                    action = act,
+                    repeatCount = 0,
+                    currentTab = KoreTab.LOCAL_LIBRARY,
+                    isPadTestCapturing = false,
+                    isTextEditing = false,
+                    buttonLayout = FaceButtonLayout.NINTENDO,
+                    onPadTestKey = { _, _ -> },
+                    onCycleTab = {},
+                    onBackAction = { true },
+                    isPageActionShortcutsEnabled = true,
+                    onButtonX = { xDown++ },
+                    onButtonXUp = { xUp++ },
+                    onButtonY = { yDown++ },
+                    onButtonYUp = { yUp++ }
+                )
+                assertSame(ControllerRouteDecision.Consumed, decision)
+            }
+        }
+        assertEquals(1, xDown)
+        assertEquals(1, xUp)
+        assertEquals(1, yDown)
+        assertEquals(1, yUp)
     }
 
     private fun sampleGameEntity(

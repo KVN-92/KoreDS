@@ -110,18 +110,18 @@ fun PermissionsHubCard(
         }
     }
 
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("permissions_hub_card")
+            .padding(vertical = 8.dp)
+            .testTag("permissions_hub_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(top = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -429,8 +429,8 @@ fun PermissionsHubCard(
             )
             PermissionFeatureToggleRow(
                 rowId = "perm_toggle_companion_ticker",
-                title = stringResource(R.string.toggle_companion_ticker_title),
-                description = stringResource(R.string.toggle_companion_ticker_desc),
+                title = "Quick Blade Notifications & Media",
+                description = "Show Now Playing controls, notifications, and the right-edge light alert for the Quick Settings Blade.",
                 checked = settings.showCompanionTicker,
                 testTag = "toggle_companion_ticker",
                 onCheckedChange = { enable ->

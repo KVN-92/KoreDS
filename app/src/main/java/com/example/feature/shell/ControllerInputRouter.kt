@@ -6,6 +6,10 @@ import android.view.KeyEvent
 import com.example.core.plugins.KoreTab
 import com.example.data.local.FaceButtonLayout
 import com.example.system.ControllerKeyCatalog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Pure, unit-testable routing decision for hardware controller key events on the primary deck.
@@ -17,16 +21,77 @@ sealed class ControllerRouteDecision {
 }
 
 /**
+ * Semantic controller buttons participating in the universal 400ms Tap vs. Hold state machine.
+ */
+enum class TapHoldButton {
+    SEMANTIC_Y,
+    SEMANTIC_X,
+    START
+}
+
+/**
+ * Coroutine-driven 400ms Tap vs. Hold state machine for Y, X, and START:
+ * - Holding a button for [holdThresholdMs] fires [onHold] immediately and suppresses [onTap] on release.
+ * - Releasing before [holdThresholdMs] cancels the hold timer and fires [onTap] cleanly.
+ * - Calling [cancelAll] cancels pending timers on focus loss, pause, text editing, or Pad Test capture.
+ */
+class ControllerTapHoldTracker(
+    private val scope: CoroutineScope,
+    private val holdThresholdMs: Long = DEFAULT_HOLD_THRESHOLD_MS,
+    private val onTap: (TapHoldButton) -> Unit,
+    private val onHold: (TapHoldButton) -> Unit
+) {
+    private val activeJobs = mutableMapOf<TapHoldButton, Job>()
+    private val holdFired = mutableSetOf<TapHoldButton>()
+    private val pressedButtons = mutableSetOf<TapHoldButton>()
+
+    fun onButtonDown(button: TapHoldButton) {
+        if (button in pressedButtons) return
+        pressedButtons.add(button)
+        holdFired.remove(button)
+        activeJobs.remove(button)?.cancel()
+        activeJobs[button] = scope.launch {
+            delay(holdThresholdMs)
+            if (button in pressedButtons) {
+                holdFired.add(button)
+                onHold(button)
+            }
+        }
+    }
+
+    fun onButtonUp(button: TapHoldButton) {
+        activeJobs.remove(button)?.cancel()
+        val wasDown = pressedButtons.remove(button)
+        val didFireHold = holdFired.remove(button)
+        if (wasDown && !didFireHold) {
+            onTap(button)
+        }
+    }
+
+    fun cancelAll() {
+        activeJobs.values.forEach { it.cancel() }
+        activeJobs.clear()
+        holdFired.clear()
+        pressedButtons.clear()
+    }
+
+    companion object {
+        const val DEFAULT_HOLD_THRESHOLD_MS: Long = 400L
+    }
+}
+
+/**
  * Encapsulates KoreDS hardware controller routing:
  * 1. Normalizes physical face-button locations via Android 13+ `InputDevice.getKeyCodeForKeyLocation`
  *    (plus optional firmware A/B swap) so `FaceButtonLayout.NINTENDO` guarantees physical East = Confirm
  *    and physical South = Back across standard Xbox HID and Switch `.kl` controllers alike.
  * 2. Explicit Settings Pad Test capture (blocks navigation cleanly while recording DOWN/UP).
- * 3. L1/R1 top-level tab cycling when not typing into a text field.
+ * 3. L1/R1 top-level tab cycling when not typing into a text field or inside the Quick Settings Blade.
  * 4. Nintendo vs. Xbox ABXY confirm/back mapping with a strict Root Back Guard so pressing Back/South
  *    never accidentally exits or closes KoreDS, and mapped UP events never leak.
  * 5. Unified L2/R2 digital trigger forwarding (`onTriggerKey`) so dual-signal Hall triggers never double-fire.
- * 6. Index-locked navigation (DPAD + Confirm) for both Console/Game Grids and Settings rows.
+ * 6. Index-locked navigation (DPAD + Confirm) for Grids, Settings rows, and Quick Settings Blade.
+ * 7. Full DOWN/UP interception for X, Y, and START to power universal 400ms Tap vs. Hold shortcuts.
  */
 object ControllerInputRouter {
 
@@ -95,6 +160,7 @@ object ControllerInputRouter {
         isGameGridOpen: Boolean = false,
         isSettingsTabOpen: Boolean = (currentTab == KoreTab.SETTINGS && !isEmulatorManagerOpen),
         isGridNavLocked: Boolean = false,
+        isQuickBladeOpen: Boolean = false,
         onGridDpadDown: (NavDirection) -> Unit = {},
         onGridDpadUp: (NavDirection) -> Unit = {},
         onGridConfirm: () -> Unit = {},
@@ -102,8 +168,11 @@ object ControllerInputRouter {
         onTriggerR2: () -> Unit = {},
         onTriggerKey: ((isLeft: Boolean, isDown: Boolean) -> Unit)? = null,
         onButtonX: () -> Unit = {},
+        onButtonXUp: (() -> Unit)? = null,
         onButtonY: () -> Unit = {},
+        onButtonYUp: (() -> Unit)? = null,
         onButtonStart: () -> Unit = {},
+        onButtonStartUp: (() -> Unit)? = null,
         onButtonSelect: () -> Unit = {},
         isPageActionShortcutsEnabled: Boolean = false,
         onHomeKey: (() -> Boolean)? = null
@@ -140,10 +209,14 @@ object ControllerInputRouter {
             (keyCode == KeyEvent.KEYCODE_BUTTON_A && buttonLayout == FaceButtonLayout.XBOX) ||
             (keyCode == KeyEvent.KEYCODE_BUTTON_B && buttonLayout == FaceButtonLayout.NINTENDO)
 
-        // L2 / R2 triggers are active only in Game Grids and Emulator Manager (disabled in Settings)
-        val isTriggerContextActive = isEmulatorManagerOpen || isGameGridOpen
+        val isStartKey = keyCode == KeyEvent.KEYCODE_BUTTON_START || keyCode == KeyEvent.KEYCODE_MENU
+        val shortcutsActive = !isQuickBladeOpen &&
+            (isEmulatorManagerOpen || isGameGridOpen || isPageActionShortcutsEnabled || isSettingsTabOpen)
 
-        // 2. Always consume UP events for mapped back/confirm keys, trigger latches, and locked DPAD keys
+        // L2 / R2 triggers are active only in Game Grids and Emulator Manager (disabled in Settings & Quick Blade)
+        val isTriggerContextActive = !isQuickBladeOpen && (isEmulatorManagerOpen || isGameGridOpen)
+
+        // 2. Always consume UP events for mapped back/confirm, Tap-vs-Hold shortcuts, trigger latches, and locked DPAD keys
         if (!isTextEditing && action == KeyEvent.ACTION_UP) {
             if (keyCode == KeyEvent.KEYCODE_BUTTON_L2 || keyCode == KeyEvent.KEYCODE_BUTTON_R2) {
                 if (isTriggerContextActive && onTriggerKey != null) {
@@ -152,6 +225,18 @@ object ControllerInputRouter {
                 } else if (isTriggerContextActive) {
                     return ControllerRouteDecision.Consumed
                 }
+            }
+            if (isStartKey && onButtonStartUp != null) {
+                onButtonStartUp()
+                return ControllerRouteDecision.Consumed
+            }
+            if (keyCode == KeyEvent.KEYCODE_BUTTON_X && onButtonXUp != null) {
+                onButtonXUp()
+                return ControllerRouteDecision.Consumed
+            }
+            if (keyCode == KeyEvent.KEYCODE_BUTTON_Y && onButtonYUp != null) {
+                onButtonYUp()
+                return ControllerRouteDecision.Consumed
             }
             if (isMappedBackKey || isMappedConfirmKey) {
                 return ControllerRouteDecision.Consumed
@@ -183,7 +268,7 @@ object ControllerInputRouter {
             return ControllerRouteDecision.Consumed
         }
 
-        // 4. Index-locked Console / Game Grid / Settings Row / Page Cursor DPAD & Confirm interception
+        // 4. Index-locked Console / Game Grid / Settings Row / Quick Blade DPAD & Confirm interception
         if (!isTextEditing && isGridNavLocked && action == KeyEvent.ACTION_DOWN) {
             val dpadDir = keyCodeToNavDirection(keyCode)
             if (dpadDir != null) {
@@ -203,11 +288,11 @@ object ControllerInputRouter {
         if (!isTextEditing && action == KeyEvent.ACTION_DOWN && repeatCount == 0) {
             when (keyCode) {
                 KeyEvent.KEYCODE_BUTTON_L1 -> {
-                    onCycleTab(-1)
+                    if (!isQuickBladeOpen) onCycleTab(-1)
                     return ControllerRouteDecision.Consumed
                 }
                 KeyEvent.KEYCODE_BUTTON_R1 -> {
-                    onCycleTab(1)
+                    if (!isQuickBladeOpen) onCycleTab(1)
                     return ControllerRouteDecision.Consumed
                 }
                 KeyEvent.KEYCODE_BACK -> {
@@ -235,13 +320,13 @@ object ControllerInputRouter {
                     }
                 }
                 KeyEvent.KEYCODE_BUTTON_X -> {
-                    if (isEmulatorManagerOpen || isGameGridOpen || isPageActionShortcutsEnabled) {
+                    if (shortcutsActive) {
                         onButtonX()
                         return ControllerRouteDecision.Consumed
                     }
                 }
                 KeyEvent.KEYCODE_BUTTON_Y -> {
-                    if (isEmulatorManagerOpen || isGameGridOpen || isPageActionShortcutsEnabled) {
+                    if (shortcutsActive) {
                         onButtonY()
                         return ControllerRouteDecision.Consumed
                     }
@@ -252,15 +337,18 @@ object ControllerInputRouter {
                     return ControllerRouteDecision.Consumed
                 }
                 KeyEvent.KEYCODE_BUTTON_SELECT -> {
-                    onButtonSelect()
+                    if (!isQuickBladeOpen) {
+                        onButtonSelect()
+                    }
                     return ControllerRouteDecision.Consumed
                 }
             }
         }
 
-        // Prevent held A/B repeats from leaking into Android's default Xbox back/click handlers
+        // Prevent held A/B/X/Y/START repeats from leaking into Android's default handlers
         if (!isTextEditing && action == KeyEvent.ACTION_DOWN && repeatCount > 0 &&
-            (isMappedBackKey || isMappedConfirmKey)
+            (isMappedBackKey || isMappedConfirmKey || isStartKey ||
+                keyCode == KeyEvent.KEYCODE_BUTTON_X || keyCode == KeyEvent.KEYCODE_BUTTON_Y)
         ) {
             return ControllerRouteDecision.Consumed
         }

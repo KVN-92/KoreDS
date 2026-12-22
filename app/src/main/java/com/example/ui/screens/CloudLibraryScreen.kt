@@ -115,6 +115,7 @@ fun CloudLibraryScreen(
     highlightedRomId: Int? = null,
     adaptiveLayout: KoreAdaptiveLayout,
     gridNavEvents: SharedFlow<GridNavEvent> = remember { MutableSharedFlow() },
+    pageShortcutEvents: SharedFlow<com.example.feature.shell.PageShortcutAction> = remember { MutableSharedFlow() },
     quickActionBarRequestTick: Int = 0,
     onSetTextEditing: (Boolean) -> Unit = {},
     onLogin: (
@@ -149,13 +150,26 @@ fun CloudLibraryScreen(
         }
     }
 
-    // START -> Sync / Refresh when signed in
+    // Tap X (Context Button) or secondary shortcut -> Sync / Refresh when signed in
     LaunchedEffect(quickActionBarRequestTick) {
         if (quickActionBarRequestTick > 0 && isRommConfigured && !isEditingServer) {
             if (selectedPlatform != null) {
                 onOpenPlatform(selectedPlatform)
             } else {
                 onRefreshPlatforms()
+            }
+        }
+    }
+    LaunchedEffect(pageShortcutEvents, isRommConfigured, isEditingServer, selectedPlatform) {
+        pageShortcutEvents.collect { shortcut ->
+            if (shortcut == com.example.feature.shell.PageShortcutAction.TERTIARY_X &&
+                isRommConfigured && !isEditingServer
+            ) {
+                if (selectedPlatform != null) {
+                    onOpenPlatform(selectedPlatform)
+                } else {
+                    onRefreshPlatforms()
+                }
             }
         }
     }

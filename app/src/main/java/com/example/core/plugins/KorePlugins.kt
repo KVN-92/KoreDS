@@ -17,9 +17,17 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.R
 import com.example.data.local.GameEntity
+import com.example.ui.theme.AndroidGreen
+import com.example.ui.theme.CloudEmerald
+import com.example.ui.theme.HardcoreGold
+import com.example.ui.theme.KoreCyan
+import com.example.ui.theme.LuminousIndigo
+import com.example.ui.theme.ScrapeLavender
+import com.example.ui.theme.SoftcoreSky
 
 /**
  * Built-in primary navigation destinations in exact LB / RB order:
@@ -46,7 +54,8 @@ data class KoreTabDescriptor(
     val railLabel: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
-    val testTag: String
+    val testTag: String,
+    val accentColor: Color = KoreCyan
 ) {
     /** Concise 1-word label for compact top docks. */
     val shortLabel: String get() = railLabel
@@ -131,7 +140,8 @@ class KoreTabRegistry(
                 railLabel = "Home",
                 selectedIcon = Icons.Filled.Home,
                 unselectedIcon = Icons.Outlined.Home,
-                testTag = "tab_home"
+                testTag = "tab_home",
+                accentColor = KoreCyan
             ),
             KoreTabDescriptor(
                 id = "local_library",
@@ -140,7 +150,8 @@ class KoreTabRegistry(
                 railLabel = "Library",
                 selectedIcon = Icons.Filled.SportsEsports,
                 unselectedIcon = Icons.Outlined.SportsEsports,
-                testTag = "tab_local_library"
+                testTag = "tab_local_library",
+                accentColor = LuminousIndigo
             ),
             KoreTabDescriptor(
                 id = "android_apps",
@@ -149,7 +160,8 @@ class KoreTabRegistry(
                 railLabel = "Android",
                 selectedIcon = Icons.Filled.Android,
                 unselectedIcon = Icons.Outlined.Android,
-                testTag = "tab_android"
+                testTag = "tab_android",
+                accentColor = AndroidGreen
             ),
             KoreTabDescriptor(
                 id = "cloud_library",
@@ -158,7 +170,8 @@ class KoreTabRegistry(
                 railLabel = "Cloud",
                 selectedIcon = Icons.Filled.Cloud,
                 unselectedIcon = Icons.Outlined.Cloud,
-                testTag = "tab_cloud_library"
+                testTag = "tab_cloud_library",
+                accentColor = CloudEmerald
             ),
             KoreTabDescriptor(
                 id = "retro_achievements",
@@ -167,7 +180,8 @@ class KoreTabRegistry(
                 railLabel = "Trophies",
                 selectedIcon = Icons.Filled.EmojiEvents,
                 unselectedIcon = Icons.Outlined.EmojiEvents,
-                testTag = "tab_retro_achievements"
+                testTag = "tab_retro_achievements",
+                accentColor = HardcoreGold
             ),
             KoreTabDescriptor(
                 id = "downloads",
@@ -176,7 +190,8 @@ class KoreTabRegistry(
                 railLabel = "Downloads",
                 selectedIcon = Icons.Filled.Download,
                 unselectedIcon = Icons.Outlined.Download,
-                testTag = "tab_downloads"
+                testTag = "tab_downloads",
+                accentColor = SoftcoreSky
             ),
             KoreTabDescriptor(
                 id = "settings",
@@ -185,7 +200,8 @@ class KoreTabRegistry(
                 railLabel = "Settings",
                 selectedIcon = Icons.Filled.Settings,
                 unselectedIcon = Icons.Outlined.Settings,
-                testTag = "tab_settings"
+                testTag = "tab_settings",
+                accentColor = ScrapeLavender
             )
         )
     }

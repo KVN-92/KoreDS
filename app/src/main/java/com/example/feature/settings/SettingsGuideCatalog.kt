@@ -1,0 +1,505 @@
+package com.example.feature.settings
+
+import androidx.compose.runtime.Immutable
+import com.example.data.local.DisplayMode
+import com.example.data.local.FaceButtonLayout
+import com.example.data.local.GridDensity
+import com.example.data.local.UserSettings
+import com.example.feature.shell.SettingsCategory
+import com.example.system.SystemPermissionState
+import kotlin.math.roundToInt
+
+@Immutable
+data class SettingGuideEntry(
+    val title: String,
+    val categoryLabel: String,
+    val currentValue: String?,
+    val description: String,
+    val tip: String? = null
+)
+
+/**
+ * Plain-English Setting Description Guide driving the live Settings Companion inspector.
+ * Every Settings category and every individual SettingsRowSpec ID resolves to a detailed,
+ * human-readable explanation and live current value.
+ */
+object SettingsGuideCatalog {
+
+    fun resolve(
+        activeCategory: SettingsCategory,
+        focusedRowId: String?,
+        settings: UserSettings,
+        permissionState: SystemPermissionState,
+        isControllerTesting: Boolean
+    ): SettingGuideEntry {
+        if (focusedRowId == null) {
+            return categoryOverview(activeCategory)
+        }
+        return rowGuide(
+            rowId = focusedRowId,
+            activeCategory = activeCategory,
+            settings = settings,
+            permissionState = permissionState,
+            isControllerTesting = isControllerTesting
+        )
+    }
+
+    private fun categoryOverview(category: SettingsCategory): SettingGuideEntry = when (category) {
+        SettingsCategory.GENERAL -> SettingGuideEntry(
+            title = "General & Display",
+            categoryLabel = "CATEGORY",
+            currentValue = "Display • Pages • Permissions",
+            description = "Configure full-screen immersion, single or dual-screen layout, screen swapping, AMOLED burn-in protection, panel refresh rate, poster grid density, optional top-bar pages, and Android system permissions.",
+            tip = "Press Right or Confirm to step into General settings and inspect each option in detail."
+        )
+
+        SettingsCategory.CONTROLLER -> SettingGuideEntry(
+            title = "Controller & Feedback",
+            categoryLabel = "CATEGORY",
+            currentValue = "Gamepad • Haptics • Audio",
+            description = "Tailor face-button layout (Nintendo vs. Xbox), hardware A/B signal remapping, left analog stick deadzone, smooth accelerated scrolling, tactile vibration feedback, UI click sounds, and live gamepad testing.",
+            tip = "Press Right or Confirm to customize controller feel or launch the Controller Input Tester."
+        )
+
+        SettingsCategory.EMULATORS -> SettingGuideEntry(
+            title = "Emulators & Cores",
+            categoryLabel = "CATEGORY",
+            currentValue = "Auto-Detect & Overrides",
+            description = "Inspect installed standalone emulators and RetroArch cores detected on your handheld, rescan newly installed apps, or open the full-screen Emulator Manager to fine-tune per-console launch assignments.",
+            tip = "KoreDS matches installed emulators automatically and lets you override any system individually."
+        )
+
+        SettingsCategory.STORAGE_BACKUP -> SettingGuideEntry(
+            title = "Storage, Artwork & Backup",
+            categoryLabel = "CATEGORY",
+            currentValue = "Folders • Scraper • Backups",
+            description = "Choose where KoreDS stores ROMs and scraped boxart, connect a secondary microSD card, generate standard console folders, batch-scrape missing covers, export/restore portable backups, and clean caches.",
+            tip = "Full Backup saves settings, favorites, collections, pinned apps, hidden apps, and console rules to JSON."
+        )
+
+        SettingsCategory.UPDATES_ABOUT -> SettingGuideEntry(
+            title = "Updates & About",
+            categoryLabel = "CATEGORY",
+            currentValue = "GitHub Releases • Privacy",
+            description = "Connect KoreDS to your GitHub Releases repository for automatic in-app APK update checks, toggle beta pre-release builds, view your installed signing key and build info, or wipe saved tokens.",
+            tip = "Enable Pre-Releases to receive the newest test builds automatically as soon as they publish."
+        )
+    }
+
+    private fun rowGuide(
+        rowId: String,
+        activeCategory: SettingsCategory,
+        settings: UserSettings,
+        permissionState: SystemPermissionState,
+        isControllerTesting: Boolean
+    ): SettingGuideEntry {
+        val cat = activeCategory.label.uppercase()
+        return when (rowId) {
+            // ── GENERAL ──
+            "immersive_mode" -> SettingGuideEntry(
+                title = "True Full-Screen Immersive Mode",
+                categoryLabel = cat,
+                currentValue = if (settings.immersiveMode) "Enabled" else "Disabled",
+                description = "Hides Android's top status bar and bottom gesture navigation pill so KoreDS fills every pixel of your handheld display like a dedicated gaming console. You can still swipe from the screen edge at any time to reveal system bars temporarily.",
+                tip = "Recommended ON for handhelds so artwork and grids stretch cleanly edge-to-edge."
+            )
+
+            "display_mode" -> SettingGuideEntry(
+                title = "Display Mode",
+                categoryLabel = cat,
+                currentValue = when (settings.displayMode) {
+                    DisplayMode.AUTO -> "Auto Detect"
+                    DisplayMode.SINGLE_SCREEN -> "Single Screen"
+                    DisplayMode.DUAL_SCREEN -> "Dual Screen"
+                },
+                description = "Controls whether KoreDS runs as a single-screen launcher or activates the dual-screen Companion Deck. Auto Detect automatically engages dual-screen mode when an external/secondary handheld display is present; Dual Screen forces split mode even on one screen.",
+                tip = "Use Auto Detect for everyday play on dual-screen handhelds like the AYN Thor."
+            )
+
+            "swap_screens" -> SettingGuideEntry(
+                title = "Swap Primary & Secondary Screens",
+                categoryLabel = cat,
+                currentValue = if (settings.swapPrimaryAndSecondaryScreens) "Swapped" else "Standard",
+                description = "Flips the primary controller-navigated launcher and the secondary Companion Deck between your top and bottom screens. Useful if you prefer browsing games on the lower panel while inspecting artwork or guides up top.",
+                tip = "Shortcut: Hold X for 400ms anywhere (or use the Quick Settings Blade) to swap screens on the fly."
+            )
+
+            "companion_oled_dim" -> SettingGuideEntry(
+                title = "Companion OLED Auto-Dim",
+                categoryLabel = cat,
+                currentValue = when (settings.companionOledDimSeconds) {
+                    0 -> "Off"
+                    30 -> "30 Seconds"
+                    60 -> "1 Minute"
+                    120 -> "2 Minutes"
+                    300 -> "5 Minutes"
+                    else -> "${settings.companionOledDimSeconds}s"
+                },
+                description = "Automatically fades the secondary AMOLED display to pure black after the chosen idle period to protect against OLED burn-in and conserve battery. Touching the companion screen or moving your controller wakes it immediately.",
+                tip = "1 Minute or 2 Minutes balances glanceability with long-term OLED panel health."
+            )
+
+            "refresh_rate" -> SettingGuideEntry(
+                title = "App Refresh Rate",
+                categoryLabel = cat,
+                currentValue = settings.appRefreshRate.label,
+                description = "Sets the target display refresh rate for the KoreDS interface. Higher refresh rates (120 Hz) make scrolling, glow glides, and drawer animations ultra-fluid, while 60 Hz or 30 Hz lowers power draw during long browsing sessions.",
+                tip = "Only affects KoreDS itself — emulators continue using their own frame pacing."
+            )
+
+            "grid_density" -> SettingGuideEntry(
+                title = "Poster Grid Density",
+                categoryLabel = cat,
+                currentValue = when (settings.gridDensity) {
+                    GridDensity.COMPACT -> "Compact"
+                    GridDensity.COZY -> "Cozy"
+                    GridDensity.SPACIOUS -> "Spacious"
+                },
+                description = "Adjusts how many console cards and game boxart posters fit on screen at once. Compact displays more titles per row for huge libraries, Cozy balances art size and density, and Spacious showcases larger hero-style artwork.",
+                tip = "Cozy works best on 6-inch 16:9 screens; Compact shines on larger tablets or huge ROM collections."
+            )
+
+            "show_hidden_games" -> SettingGuideEntry(
+                title = "Show Hidden Games",
+                categoryLabel = cat,
+                currentValue = if (settings.showHiddenGames) "Showing Hidden" else "Hidden Filtered Out",
+                description = "Temporarily reveals ROMs and titles you previously hid via the Game Quick Actions menu so you can launch them or unhide them back into your main shelves and console folders.",
+                tip = "Turn this back OFF after unhiding titles to keep BIOS files or duplicates out of sight."
+            )
+
+            "show_cloud_page" -> SettingGuideEntry(
+                title = "Show Cloud (RomM) Page",
+                categoryLabel = cat,
+                currentValue = if (settings.showCloudPage) "Visible" else "Hidden",
+                description = "Shows or hides the Cloud (RomM) destination in the top pages bar. Turn this off if you play strictly from local ROM storage and want fewer tabs to step through with LB and RB.",
+                tip = "Hiding the Cloud tab never deletes your saved server credentials or downloaded games."
+            )
+
+            "show_trophies_page" -> SettingGuideEntry(
+                title = "Show Trophies (RetroAchievements) Page",
+                categoryLabel = cat,
+                currentValue = if (settings.showTrophiesPage) "Visible" else "Hidden",
+                description = "Shows or hides the Trophies destination in the top pages bar and controls whether RetroAchievements trophy checklists load on the Game Inspector companion screen.",
+                tip = "Turn off if you do not use RetroAchievements to keep tab cycling snappy and offline-quiet."
+            )
+
+            "perm_default_home" -> SettingGuideEntry(
+                title = "Default Home Launcher",
+                categoryLabel = "PERMISSIONS",
+                currentValue = if (permissionState.isDefaultHome) "Active Home App" else "Not Default",
+                description = "Registers KoreDS as your handheld's system Home screen so booting up or pressing the physical Home button lands straight inside your game dashboard instead of standard Android.",
+                tip = "Use 'Switch Launcher' anytime if you ever want to jump back to the stock Android launcher."
+            )
+
+            "perm_storage" -> SettingGuideEntry(
+                title = "All-Files Storage Access",
+                categoryLabel = "PERMISSIONS",
+                currentValue = if (permissionState.hasAllFilesAccess) "Granted" else "Required",
+                description = "Allows KoreDS to scan ROM folders, save downloaded RomM games directly into console directories, cache artwork in your workspace, and read/write portable backup JSON files across internal storage and microSD cards.",
+                tip = "Required for scanning local ROM libraries and saving Cloud downloads."
+            )
+
+            "perm_install_apk" -> SettingGuideEntry(
+                title = "Install App Updates",
+                categoryLabel = "PERMISSIONS",
+                currentValue = if (permissionState.canInstallUnknownApps) "Granted" else "Optional",
+                description = "Permits KoreDS to hand downloaded GitHub Release APK updates directly to Android's package installer so you can update in place from inside the app.",
+                tip = "Only needed if you update KoreDS via the built-in GitHub Releases updater."
+            )
+
+            "perm_usage_stats" -> SettingGuideEntry(
+                title = "Usage Access (Playtime Tracking)",
+                categoryLabel = "PERMISSIONS",
+                currentValue = if (permissionState.hasUsageStatsAccess) "Granted" else "Optional",
+                description = "Lets KoreDS measure accurate foreground session playtime for external emulators and Android apps so your Continue Playing shelf and inspector playtime totals stay accurate.",
+                tip = "Without this permission, KoreDS falls back to simpler launch-to-return elapsed timing."
+            )
+
+            "perm_notifications" -> SettingGuideEntry(
+                title = "Post Notifications",
+                categoryLabel = "PERMISSIONS",
+                currentValue = if (permissionState.hasNotificationPermission) "Granted" else "Optional",
+                description = "Allows KoreDS to show persistent download progress notifications for large RomM ROM transfers and alert you when a newer GitHub Release build is available.",
+                tip = "Helpful when downloading multi-gigabyte disc images in the background."
+            )
+
+            "perm_battery" -> SettingGuideEntry(
+                title = "Unrestricted Battery Usage",
+                categoryLabel = "PERMISSIONS",
+                currentValue = if (permissionState.isIgnoringBatteryOptimizations) "Unrestricted" else "Optimized",
+                description = "Prevents Android from throttling or killing KoreDS while downloading large Cloud ROMs, batch-scraping hundreds of covers, or keeping your dual-screen companion alive while an emulator runs.",
+                tip = "Strongly recommended on handhelds so active downloads never stall mid-transfer."
+            )
+
+            "perm_overlay" -> SettingGuideEntry(
+                title = "Display Over Other Apps",
+                categoryLabel = "PERMISSIONS",
+                currentValue = if (permissionState.canDrawOverlays) "Granted" else "Optional",
+                description = "Enables the persistent secondary-screen Companion Deck to stay visible with game artwork and RetroAchievements checklists even while a full-screen emulator is running on the primary display.",
+                tip = "Pair with 'Persistent 2nd-Screen Overlay' below to keep live trophies visible mid-game."
+            )
+
+            "perm_dnd" -> SettingGuideEntry(
+                title = "Do Not Disturb Access",
+                categoryLabel = "PERMISSIONS",
+                currentValue = if (permissionState.hasDndPolicyAccess) "Granted" else "Optional",
+                description = "Allows KoreDS to automatically silence distracting heads-up notifications while you are playing a game and restore your normal ringer mode the moment you return to the launcher.",
+                tip = "Activate 'Auto Gaming Do Not Disturb' below once granted."
+            )
+
+            "perm_brightness" -> SettingGuideEntry(
+                title = "Modify System Brightness",
+                categoryLabel = "PERMISSIONS",
+                currentValue = if (permissionState.canWriteSystemSettings) "Granted" else "Optional",
+                description = "Lets the Brightness slider inside the right-side Quick Settings Blade adjust your handheld's system screen brightness directly in 5% controller steps or via touch drag.",
+                tip = "You can also unlock this directly from the inline Unlock button inside the Quick Settings Blade."
+            )
+
+            "perm_bluetooth" -> SettingGuideEntry(
+                title = "Nearby Bluetooth Devices",
+                categoryLabel = "PERMISSIONS",
+                currentValue = if (permissionState.hasBluetoothConnect) "Granted" else "Optional",
+                description = "Displays connected Bluetooth controllers and earbuds (plus battery percentage when reported by the device) in the Quick Settings Blade header and top status area.",
+                tip = "Never connects or pairs devices automatically — strictly reads connected status."
+            )
+
+            "perm_notification_listener" -> SettingGuideEntry(
+                title = "Blade Notification & Media Access",
+                categoryLabel = "PERMISSIONS",
+                currentValue = if (permissionState.hasNotificationListenerAccess) "Granted" else "Optional",
+                description = "Feeds active Now Playing media controls (Play/Pause/Next/Prev), scrollable dismissible notifications inside the Quick Settings Blade, and the razor-thin right-edge notification light sweep.",
+                tip = "Required for the right-edge notification light and Quick Settings Blade notifications list."
+            )
+
+            "perm_microphone" -> SettingGuideEntry(
+                title = "Microphone (Voice Search)",
+                categoryLabel = "PERMISSIONS",
+                currentValue = if (permissionState.hasRecordAudioPermission) "Granted" else "Optional",
+                description = "Enables hands-free voice dictation inside the primary search bar so you can speak game titles instead of typing with an on-screen keyboard.",
+                tip = "Only listens when you explicitly tap the microphone button inside Search."
+            )
+
+            "perm_toggle_persistent_overlay" -> SettingGuideEntry(
+                title = "Persistent 2nd-Screen Overlay",
+                categoryLabel = "BEHAVIOR",
+                currentValue = if (settings.persistentSecondaryOverlay) "Enabled" else "Disabled",
+                description = "Keeps the Companion Deck's game artwork and RetroAchievements checklist alive on the secondary screen while an emulator runs on the primary screen (unless a console uses its own native 2nd screen, like Nintendo DS/3DS).",
+                tip = "Dual-screen emulators like MelonDS or Azahar automatically reclaim the 2nd screen when configured."
+            )
+
+            "perm_toggle_auto_dnd" -> SettingGuideEntry(
+                title = "Auto Gaming Do Not Disturb",
+                categoryLabel = "BEHAVIOR",
+                currentValue = if (settings.autoGamingDnd) "Enabled" else "Disabled",
+                description = "Automatically enables Android Do Not Disturb whenever you launch a ROM or Android game from KoreDS, then restores your previous interruption mode when you exit back to KoreDS.",
+                tip = "Requires Do Not Disturb Access above."
+            )
+
+            "perm_toggle_companion_ticker" -> SettingGuideEntry(
+                title = "Quick Blade Notifications & Media",
+                categoryLabel = "BEHAVIOR",
+                currentValue = if (settings.showCompanionTicker) "Enabled" else "Disabled",
+                description = "Controls whether the right-side Quick Settings Blade displays the Now Playing media bar, active notifications list, and the razor-thin right-edge light alert when new notifications arrive.",
+                tip = "Turn off if you want the Quick Settings Blade limited strictly to Brightness, Volume, and Quick Toggles."
+            )
+
+            // ── CONTROLLER ──
+            "button_layout" -> SettingGuideEntry(
+                title = "Face Button Layout",
+                categoryLabel = cat,
+                currentValue = if (settings.buttonLayout == FaceButtonLayout.NINTENDO) "Nintendo (A Right / B Bottom)" else "Xbox (A Bottom / B Right)",
+                description = "Matches KoreDS's Confirm/Back logic and on-screen corner shortcut prompts to your handheld's physical face-button layout so button labels always feel natural.",
+                tip = "Most retro handhelds including the AYN Thor default to Nintendo layout (Right = Confirm, Bottom = Back)."
+            )
+
+            "swap_ab_signals" -> SettingGuideEntry(
+                title = "Swap Physical A / B Signals",
+                categoryLabel = cat,
+                currentValue = if (settings.swapPhysicalAbSignals) "Swapped" else "Default",
+                description = "Reverses the raw Android keycodes sent by your controller's South and East face buttons before KoreDS processes them. Useful if your handheld firmware already swaps A/B at the OS level.",
+                tip = "Toggle this if Confirm and Back feel inverted even after selecting the right Face Button Layout."
+            )
+
+            "analog_deadzone" -> SettingGuideEntry(
+                title = "Left Stick Deadzone",
+                categoryLabel = cat,
+                currentValue = "${(settings.analogDeadzone * 100).roundToInt()}%",
+                description = "Sets how far you must push the left analog stick before KoreDS registers a cursor move. Raising this eliminates phantom scrolling caused by minor stick drift; lowering it makes navigation snappier.",
+                tip = "Use Left/Right on the D-pad to step between 10% and 45% in 5% increments."
+            )
+
+            "smooth_repeat" -> SettingGuideEntry(
+                title = "3-Stage Smooth Repeat Scroll",
+                categoryLabel = cat,
+                currentValue = if (settings.smoothRepeatScroll) "Enabled" else "Disabled",
+                description = "When holding down a D-pad direction or analog stick, smoothly ramps from a 220ms initial delay into medium speed and then turbo scrolling—making it effortless to fly through huge ROM libraries.",
+                tip = "Disable if you prefer a uniform, single-step pace when holding directional inputs."
+            )
+
+            "focus_haptics" -> SettingGuideEntry(
+                title = "Tactile Focus Haptics",
+                categoryLabel = cat,
+                currentValue = if (settings.focusHapticsEnabled) "Enabled" else "Disabled",
+                description = "Delivers crisp, rate-limited vibration ticks as you step across posters, distinct confirmation pulses at the 400ms hold threshold (Favorite / Swap Screens / Quick Actions), and soft boundary thuds at grid edges.",
+                tip = "Uses lightweight micro-pulses tuned for handheld linear actuators."
+            )
+
+            "ui_sounds" -> SettingGuideEntry(
+                title = "UI Navigation Sound Effects",
+                categoryLabel = cat,
+                currentValue = if (settings.uiSoundsEnabled) "Enabled" else "Disabled",
+                description = "Plays subtle synthesized console clicks when moving focus, confirming selections, toggling favorites, or reaching list boundaries.",
+                tip = "Respects your device's media/system volume and mutes cleanly via the Quick Settings Blade."
+            )
+
+            "controller_tester" -> SettingGuideEntry(
+                title = "Controller Input Tester",
+                categoryLabel = cat,
+                currentValue = if (isControllerTesting) "Capturing Live Inputs" else "Ready",
+                description = "Switches the secondary Companion Deck into a live interactive gamepad diagnostic view that lights up every shoulder, trigger, D-pad, face button, stick click, and analog axis in real time.",
+                tip = "Press Confirm to start testing; tap Stop Test on the 2nd screen when finished."
+            )
+
+            // ── EMULATORS ──
+            "emulator_actions" -> SettingGuideEntry(
+                title = "Emulator Manager & Auto-Scan",
+                categoryLabel = cat,
+                currentValue = "Full-Screen Core Manager",
+                description = "Open the full-screen Emulator Manager to inspect or override which emulator and RetroArch core launches each console, configure dual-screen release behavior per system, or run an immediate scan for newly installed emulators.",
+                tip = "Use Left/Right to choose between 'Open Emulator Manager' and 'Rescan Installed Emulators'."
+            )
+
+            // ── STORAGE & BACKUP ──
+            "workspace_root_input", "browse_workspace_root" -> SettingGuideEntry(
+                title = "KoreDS Workspace Root",
+                categoryLabel = cat,
+                currentValue = settings.workspaceRootPath,
+                description = "The primary base folder on internal storage where KoreDS organizes your ROMs, scraped boxart media, portable backups, and downloaded APK updates.",
+                tip = "Press Confirm on Browse to choose a folder safely using Android's system folder picker."
+            )
+
+            "create_esde_folders" -> SettingGuideEntry(
+                title = "Generate Standard Console Folders",
+                categoryLabel = cat,
+                currentValue = "ES-DE Compatible Slugs",
+                description = "Automatically creates clean, ES-DE compatible subfolders for every supported retro console (such as nes, snes, gba, nds, n3ds, psx, psp, gc, ps2) so you can drop ROMs straight into place.",
+                tip = "Safe to run anytime — existing files and folders are never overwritten."
+            )
+
+            "use_custom_roms", "custom_roms_input", "browse_custom_roms" -> SettingGuideEntry(
+                title = "Custom Primary ROMs Folder",
+                categoryLabel = cat,
+                currentValue = if (settings.useCustomRomsPath) settings.rootRomsPath else "Using Workspace /ROMs",
+                description = "Points KoreDS to an existing ROMs directory anywhere on your device instead of the default workspace /ROMs folder—ideal if you share one ROM library with ES-DE, Daijisho, or RetroArch.",
+                tip = "Remember to tap 'Save & Rescan Library' after changing paths."
+            )
+
+            "use_secondary_roms", "secondary_roms_input", "browse_secondary_roms" -> SettingGuideEntry(
+                title = "Secondary ROMs Folder (microSD)",
+                categoryLabel = cat,
+                currentValue = if (settings.useSecondaryRomsPath) settings.secondaryRomsPath.ifBlank { "Enabled" } else "Disabled",
+                description = "Adds a second ROM root—typically on a removable microSD card—that KoreDS scans and merges seamlessly into the same console folders alongside your internal storage ROMs.",
+                tip = "Great for storing large disc-based PS2/GameCube/PSP libraries on SD while keeping handheld ROMs internal."
+            )
+
+            "use_custom_media", "custom_media_input", "browse_custom_media" -> SettingGuideEntry(
+                title = "Custom Downloaded Media Folder",
+                categoryLabel = cat,
+                currentValue = if (settings.useCustomMediaPath) settings.customMediaPath else "Using Workspace /downloaded_media",
+                description = "Sets a custom directory for boxart, title screens, and system covers so you can reuse existing ES-DE scraped artwork folders without re-downloading images.",
+                tip = "Supports standard ES-DE `<console>/covers` and `<console>/screenshots` layouts."
+            )
+
+            "save_and_scan" -> SettingGuideEntry(
+                title = "Save Paths & Rescan Library",
+                categoryLabel = cat,
+                currentValue = "Apply & Index",
+                description = "Persists all workspace, ROM, secondary SD, and media folder paths and immediately runs a fresh library scan across every console folder.",
+                tip = "A thin cyan line appears along the top screen edge while scanning runs in the background."
+            )
+
+            "scraper_actions" -> SettingGuideEntry(
+                title = "Artwork Batch Scraper",
+                categoryLabel = cat,
+                currentValue = "Libretro Thumbnails",
+                description = "Downloads official boxart and title-screen artwork automatically for your retro ROMs. 'Scrape Missing' fills only blank games quickly, while 'Re-Scrape All' refreshes artwork across your entire library.",
+                tip = "A thin light-purple ambient line tracks progress along the bottom screen edge."
+            )
+
+            "full_backup_actions" -> SettingGuideEntry(
+                title = "Portable Full Backup & Restore",
+                categoryLabel = cat,
+                currentValue = "koreds_backup.json",
+                description = "Exports or restores all non-secret KoreDS settings, favorites, playtime totals, custom collections, pinned Android apps, hidden apps, top-bar page toggles, and per-console emulator overrides in one portable file.",
+                tip = "Passwords and API tokens are intentionally excluded for security so the backup file is safe to share or archive."
+            )
+
+            "emulator_json_actions" -> SettingGuideEntry(
+                title = "Emulator Rules JSON Export / Import",
+                categoryLabel = cat,
+                currentValue = "Console Overrides Only",
+                description = "Exports or imports just your console-to-emulator and RetroArch core mapping rules without touching your other settings or game stats.",
+                tip = "Handy when copying a tuned emulator setup between two handhelds."
+            )
+
+            "storage_maintenance_actions" -> SettingGuideEntry(
+                title = "Storage Maintenance & Cache Cleanup",
+                categoryLabel = cat,
+                currentValue = "Image Cache & Old APKs",
+                description = "Reclaims storage space by clearing Coil's decoded thumbnail disk cache or deleting previously downloaded KoreDS update APK installers once you've already installed them.",
+                tip = "Clearing image cache never deletes your saved workspace boxart files."
+            )
+
+            // ── UPDATES & ABOUT ──
+            "github_repo_input" -> SettingGuideEntry(
+                title = "GitHub Releases Repository",
+                categoryLabel = cat,
+                currentValue = settings.githubRepo.ifBlank { "Not Configured" },
+                description = "Sets the GitHub `owner/repo` slug KoreDS queries for new releases and in-app APK downloads (for example, `yourname/KoreDS`).",
+                tip = "Paste either `owner/repo` or a full GitHub repository URL — KoreDS normalizes it automatically."
+            )
+
+            "github_token_input" -> SettingGuideEntry(
+                title = "GitHub Personal Access Token",
+                categoryLabel = cat,
+                currentValue = if (settings.githubToken.isNotBlank()) "Token Saved" else "Optional (Public Repos)",
+                description = "Optional fine-grained read-only token used only when checking updates from a private GitHub repository or raising GitHub's anonymous API rate limit.",
+                tip = "Stored locally and excluded from exported backup files."
+            )
+
+            "github_prereleases" -> SettingGuideEntry(
+                title = "Include Pre-Release Builds",
+                categoryLabel = cat,
+                currentValue = if (settings.includePreReleases) "Enabled" else "Stable Only",
+                description = "Allows the updater to detect and install beta or nightly pre-release APKs tagged on GitHub Releases rather than waiting for full stable releases.",
+                tip = "Enable this if you want the latest automatic CI builds directly in-app."
+            )
+
+            "github_autocheck" -> SettingGuideEntry(
+                title = "Auto-Check Updates on Startup",
+                categoryLabel = cat,
+                currentValue = if (settings.autoCheckUpdates) "Enabled" else "Manual Only",
+                description = "Quietly checks GitHub Releases in the background when KoreDS launches and surfaces a clean inline update banner only when a newer build is ready.",
+                tip = "Never auto-downloads APKs without your confirmation."
+            )
+
+            "github_check_actions" -> SettingGuideEntry(
+                title = "Save & Check for Updates",
+                categoryLabel = cat,
+                currentValue = "GitHub Releases API",
+                description = "Saves your GitHub repository and token settings and queries GitHub immediately to compare the latest release tag against your installed build.",
+                tip = "When an update is available, press Right to open the Download & Install dialog."
+            )
+
+            "clear_credentials" -> SettingGuideEntry(
+                title = "Clear Saved Accounts & Tokens",
+                categoryLabel = cat,
+                currentValue = "RomM • RA • GitHub",
+                description = "Signs out of RomM Cloud and RetroAchievements and clears any saved GitHub access token from device storage without deleting your local ROMs, favorites, or collections.",
+                tip = "Useful before lending out your handheld or switching servers."
+            )
+
+            else -> categoryOverview(activeCategory)
+        }
+    }
+}

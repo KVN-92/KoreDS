@@ -24,6 +24,8 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.StayPrimaryPortrait
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -32,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -486,6 +489,8 @@ internal fun DisplayInputSettingsCard(
 @Composable
 internal fun ControllerAudioSettingsCard(
     settings: UserSettings,
+    isControllerTestCapturing: Boolean = false,
+    onToggleControllerTestCapturing: (Boolean) -> Unit = {},
     onSetButtonLayout: (FaceButtonLayout) -> Unit,
     onSetSwapPhysicalAbSignals: (Boolean) -> Unit,
     onSetFocusHaptics: (Boolean) -> Unit,
@@ -716,16 +721,81 @@ internal fun ControllerAudioSettingsCard(
             }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+
+        // Opt-in Controller Input Tester (activates live gamepad diagram on Companion Deck)
+        val navigator = LocalSettingsNavigator.current
+        SideEffect {
+            navigator?.registerAction("controller_tester", 0) {
+                onToggleControllerTestCapturing(!isControllerTestCapturing)
+            }
+        }
+        SettingsRowContainer(rowId = "controller_tester") { _, _, _ ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Gamepad,
+                        contentDescription = null,
+                        tint = if (isControllerTestCapturing) CloudEmerald else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "Controller Input Tester",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = if (isControllerTestCapturing) {
+                                "Capturing gamepad inputs live on the 2nd screen."
+                            } else {
+                                "Open the live button and analog stick diagnostic view on the companion screen."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                if (isControllerTestCapturing) {
+                    Button(
+                        onClick = { onToggleControllerTestCapturing(false) },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_controller_tester_button")
+                    ) {
+                        Text("Stop Test")
+                    }
+                } else {
+                    FilledTonalButton(
+                        onClick = { onToggleControllerTestCapturing(true) },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_controller_tester_button")
+                    ) {
+                        Text("Start Test")
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                text = "Global Controller Shortcuts",
+                text = "Revamped Controller Shortcuts",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary
             )
             Text(
-                text = "• LB / RB: Switch Pages   • Home / AYN: Jump to Home Page\n• Settings Rail: Up/Down Live-Preview • Confirm/Right Enter Pane • Back Expand Rail\n• X: Quick Actions / Hide / Clear   • Y: Toggle Favorite / Pin to Home\n• Select: Search   • Start: Page Primary Quick Action (Surprise Me / Sync / Filter)",
+                text = "• LB / RB: Switch Pages   • L2 / R2: A–Z Jump / Android Page / Emulator Filter\n• Tap Y: Search   • Hold Y (400ms): Favorite Game / Pin App\n• Tap X: Context Action (Collections / Scan / Sort / Hide / Sync / Clear / Reset)   • Hold X: Swap Screens\n• Tap START: Quick Settings Blade   • Hold START: Game Quick Actions / Page Tools   • SELECT: Randomizer",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

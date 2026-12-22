@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,15 +17,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SettingsEthernet
-import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,13 +29,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.launcher.EmulatorInventorySnapshot
-import com.example.data.launcher.ResolutionSource
 import com.example.data.launcher.SmartEmulatorResolver
 import com.example.data.local.ConsoleOverrideEntity
 import com.example.data.local.GameEntity
@@ -48,14 +41,14 @@ import com.example.model.ConsoleCatalog
 import com.example.model.SecondScreenLaunchPolicy
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
-import com.example.ui.theme.KoreAmber
 import com.example.ui.theme.KoreCyan
-import com.example.util.HapticHelper
+import com.example.ui.theme.LuminousIndigo
 
 /**
- * Zero-redundancy bottom-screen Companion view for the AYN Thor while the user navigates
- * the Emulator Manager on the top screen. Renders live Core, RetroArch config, Launch Intent
- * recipe, file-format capability badges, and 2nd-screen policy diagnostics for the focused console.
+ * Pure Launch Recipe & Core Diagnostics Companion View while the user navigates
+ * Emulator Manager on the top screen. Removes duplicate console/emulator headers
+ * and duplicate action buttons, focusing solely on technical launch telemetry
+ * and detected compatible emulators.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -63,14 +56,8 @@ fun EmulatorManagerCompanionView(
     focusedConsoleSlug: String,
     allGames: List<GameEntity>,
     consoleOverrides: Map<String, ConsoleOverrideEntity>,
-    inventory: EmulatorInventorySnapshot,
-    isScanningEmulators: Boolean,
-    hapticsEnabled: Boolean,
-    onRescanNow: () -> Unit,
-    onCycleSecondScreenPolicy: (String) -> Unit,
-    onResetFocusedToAuto: (String) -> Unit
+    inventory: EmulatorInventorySnapshot
 ) {
-    val context = LocalContext.current
     val system = remember(focusedConsoleSlug) {
         ConsoleCatalog.getBySlug(focusedConsoleSlug) ?: ConsoleCatalog.supportedRomSystems.first()
     }
@@ -84,13 +71,10 @@ fun EmulatorManagerCompanionView(
     val customGameCount = remember(allGames, system.slug) {
         allGames.count { !it.isAndroidApp && it.consoleSlug == system.slug && it.hasManualEmulatorOverride }
     }
-    val accent = remember(system.accentColorHex) { Color(system.accentColorHex) }
-    val statusColor = when (resolved.resolutionSource) {
-        ResolutionSource.PER_CONSOLE_OVERRIDE,
-        ResolutionSource.PER_GAME_OVERRIDE -> HardcoreGold
-        ResolutionSource.SMART_AUTO_MATCH -> KoreCyan
-        ResolutionSource.AUTO_FALLBACK -> KoreAmber
-        ResolutionSource.UNASSIGNED -> Color(0xFFFF6B6B)
+    val detectedCompatiblePresets = remember(system.slug, inventory) {
+        ConsoleCatalog.presetsForConsole(system.slug).filter { preset ->
+            inventory.isPackageInstalled(preset.packageName)
+        }
     }
 
     Column(
@@ -100,81 +84,17 @@ fun EmulatorManagerCompanionView(
             .testTag("emulator_manager_companion_view"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Focused Console Live Target Card
+        // Pure Launch Intent & Core Specs Card
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            border = BorderStroke(1.2.dp, accent.copy(alpha = 0.6f)),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = accent.copy(alpha = 0.22f)
-                        ) {
-                            Text(
-                                text = system.shortBadge,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = accent,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                            )
-                        }
-                        Text(
-                            text = system.displayName,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = statusColor.copy(alpha = 0.18f),
-                        border = BorderStroke(1.dp, statusColor.copy(alpha = 0.55f))
-                    ) {
-                        Text(
-                            text = resolved.resolutionSource.badgeLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = statusColor,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-
-                Text(
-                    text = resolved.displayName,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (resolved.isInstalled) MaterialTheme.colorScheme.onSurface else KoreAmber
-                )
-                Text(
-                    text = resolved.matchReason,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (resolved.isInstalled) CloudEmerald else KoreAmber
-                )
-            }
-        }
-
-        // Launch Intent & Core Specs Card
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -186,9 +106,8 @@ fun EmulatorManagerCompanionView(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "LIVE LAUNCH RECIPE & SPECS",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
+                        text = "LAUNCH RECIPE & CORE DIAGNOSTICS",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = KoreCyan
                     )
                 }
@@ -230,72 +149,66 @@ fun EmulatorManagerCompanionView(
                     if (system.isDualScreenNative) {
                         CapabilityChip("Dual-Screen Native", HardcoreGold)
                     }
-                    system.extensions.take(4).forEach { ext ->
+                    system.extensions.take(6).forEach { ext ->
                         CapabilityChip(".$ext", MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
         }
 
-        // Quick Touch Companion Actions
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        // Detected Compatible Emulators Card
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Button(
-                onClick = {
-                    HapticHelper.performFocusTick(context, hapticsEnabled)
-                    onCycleSecondScreenPolicy(system.slug)
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = accent,
-                    contentColor = Color.Black
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .testTag("companion_cycle_2nd_screen_button")
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.SwapHoriz,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "2nd Screen",
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    text = "DETECTED COMPATIBLE EMULATORS (${detectedCompatiblePresets.size})",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = LuminousIndigo
                 )
-            }
-
-            OutlinedButton(
-                onClick = {
-                    HapticHelper.performFocusTick(context, hapticsEnabled)
-                    if (override?.hasManualEmulatorOverride == true) {
-                        onResetFocusedToAuto(system.slug)
-                    } else {
-                        onRescanNow()
+                if (detectedCompatiblePresets.isEmpty()) {
+                    Text(
+                        text = "No known ${system.shortBadge} emulators detected on this device yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    detectedCompatiblePresets.forEach { preset ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = CloudEmerald,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = preset.displayName,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = preset.packageName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                },
-                enabled = !isScanningEmulators,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .testTag("companion_emulator_secondary_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = if (override?.hasManualEmulatorOverride == true) "Reset Auto" else "Rescan",
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                }
             }
         }
     }

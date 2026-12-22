@@ -72,12 +72,14 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("thor_btn_r1").assertIsDisplayed()
         composeRule.onNodeWithTag("thor_btn_ayn").assertIsDisplayed()
 
-        // Switching to Library shows pure-retro Console Folders with search offloaded to 2nd screen
+        // Switching to Library shows pure-retro Console Folders with zero-redundancy 2nd-screen spotlight
         composeRule.onNodeWithTag("tab_local_library").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("console_folders_grid").assertIsDisplayed()
         composeRule.onNodeWithTag("local_search_input").assertDoesNotExist()
-        composeRule.onNodeWithTag("companion_search_trigger").assertIsDisplayed()
+        composeRule.onNodeWithTag("companion_local_console_view").assertIsDisplayed()
+        composeRule.onNodeWithTag("companion_search_trigger").assertDoesNotExist()
+        composeRule.onNodeWithTag("companion_quick_strip").assertDoesNotExist()
 
         // Exact 16:9 Top and full-width 31:27 Companion aspect ratios + vertical ordering above controller deck
         val topBounds = composeRule.onNodeWithTag("thor_top_16_9_frame").fetchSemanticsNode().boundsInRoot
@@ -389,10 +391,20 @@ class ExampleRobolectricTest {
         try {
             composeRule.waitForIdle()
 
-            // 1. Extended top pages bar displays all 7 page labels simultaneously across full width
-            listOf("Home", "Library", "Android", "Cloud", "Trophies", "Downloads", "Settings").forEach { label ->
-                composeRule.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+            // 1. Condensed top-left pages bar displays all 7 page icons while showing only the active page title
+            listOf(
+                "tab_home",
+                "tab_local_library",
+                "tab_android",
+                "tab_cloud_library",
+                "tab_retro_achievements",
+                "tab_downloads",
+                "tab_settings"
+            ).forEach { tag ->
+                composeRule.onNodeWithTag(tag).assertIsDisplayed()
             }
+            composeRule.onNodeWithText("Home", useUnmergedTree = true).assertIsDisplayed()
+            composeRule.onNodeWithText("Downloads", useUnmergedTree = true).assertDoesNotExist()
 
             // 2. Frameless Cloud & Trophies login pages fit 100% inside viewport with zero scrolling required
             val deckHeight = composeRule.onNodeWithTag("main_app_deck").fetchSemanticsNode().boundsInRoot.bottom
@@ -473,6 +485,43 @@ class ExampleRobolectricTest {
             runBlocking {
                 dao.deleteGamesByIdsSafely(seededIds)
             }
+        }
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w960dp-h540dp-land")
+    fun quickSettingsBlade_opensOnStartTap_trapsTabSwitching_andDismissesOnBackOrStart() {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_settings_blade").assertDoesNotExist()
+
+        // Tap START (< 400ms) opens the Right-Side Quick Settings Blade
+        dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_START)
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodes(hasTestTag("quick_settings_blade")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("quick_settings_blade").assertIsDisplayed()
+
+        // While Quick Settings Blade is open, R1 must stay trapped and NOT switch tabs away from Home
+        dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_R1)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quick_settings_blade").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
+
+        // Pressing Back dismisses the Quick Settings Blade cleanly
+        dispatchKeyPress(KeyEvent.KEYCODE_BACK)
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodes(hasTestTag("quick_settings_blade")).fetchSemanticsNodes().isEmpty()
+        }
+
+        // Second Tap START opens it again, and Tap START closes it
+        dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_START)
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodes(hasTestTag("quick_settings_blade")).fetchSemanticsNodes().isNotEmpty()
+        }
+        dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_START)
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodes(hasTestTag("quick_settings_blade")).fetchSemanticsNodes().isEmpty()
         }
     }
 

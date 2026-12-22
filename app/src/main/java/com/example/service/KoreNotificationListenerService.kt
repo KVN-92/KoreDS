@@ -48,7 +48,7 @@ object CompanionNotificationBridge {
 
     internal fun pushNotification(item: CompanionNotificationItem) {
         val current = _recentNotifications.value.filterNot { it.key == item.key }
-        _recentNotifications.value = (listOf(item) + current).take(5)
+        _recentNotifications.value = (listOf(item) + current).take(10)
     }
 
     internal fun removeNotification(key: String) {
@@ -57,6 +57,10 @@ object CompanionNotificationBridge {
 
     fun dismissNotification(key: String) {
         removeNotification(key)
+    }
+
+    fun clearNotificationsOnly() {
+        _recentNotifications.value = emptyList()
     }
 
     fun clearAll() {

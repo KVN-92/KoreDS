@@ -87,6 +87,7 @@ fun RetroAchievementsScreen(
     hapticsEnabled: Boolean = true,
     adaptiveLayout: KoreAdaptiveLayout,
     gridNavEvents: SharedFlow<GridNavEvent> = remember { MutableSharedFlow() },
+    pageShortcutEvents: SharedFlow<com.example.feature.shell.PageShortcutAction> = remember { MutableSharedFlow() },
     quickActionBarRequestTick: Int = 0,
     onSetTextEditing: (Boolean) -> Unit = {},
     onLogin: (username: String, webApiKey: String) -> Unit = { _, _ -> },
@@ -96,10 +97,17 @@ fun RetroAchievementsScreen(
 ) {
     val context = LocalContext.current
 
-    // START -> Sync profile when signed in
+    // Tap X (Context Button) -> Sync profile when signed in
     LaunchedEffect(quickActionBarRequestTick) {
         if (quickActionBarRequestTick > 0 && isConfigured) {
             onRefresh()
+        }
+    }
+    LaunchedEffect(pageShortcutEvents, isConfigured) {
+        pageShortcutEvents.collect { shortcut ->
+            if (shortcut == com.example.feature.shell.PageShortcutAction.TERTIARY_X && isConfigured) {
+                onRefresh()
+            }
         }
     }
 

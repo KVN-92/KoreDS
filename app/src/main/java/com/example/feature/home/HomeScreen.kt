@@ -400,14 +400,15 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(activeFocusedGame?.id, activeFocusedGame?.isAndroidApp) {
-        onGameFocused(activeFocusedGame)
+    LaunchedEffect(activeFocusedGame?.id, activeFocusedGame?.isAndroidApp, safeRow, isSearching) {
+        val companionInspectedGame = if (!isSearching && safeRow == 0) null else activeFocusedGame
+        onGameFocused(companionInspectedGame)
         onHighlightedAndroidPackageChanged(
-            activeFocusedGame?.takeIf { it.isAndroidApp }?.filePath
+            companionInspectedGame?.takeIf { it.isAndroidApp }?.filePath
         )
     }
 
-    // SELECT -> open & focus cross-console search bar
+    // Tap Y -> open & focus cross-console search bar
     LaunchedEffect(focusSearchRequestTick) {
         if (focusSearchRequestTick > 0) {
             isSearchBarVisible = true
@@ -419,13 +420,14 @@ fun HomeScreen(
         }
     }
 
-    // START -> Surprise Me quick roll across retro ROMs + Pinned Android apps
+    // Hold START -> Game Quick Actions on focused game (or Collections if none)
     LaunchedEffect(quickActionBarRequestTick) {
         if (quickActionBarRequestTick > 0) {
-            if (visibleGames.isNotEmpty()) {
-                onTriggerSurpriseMe(null)
+            val target = activeFocusedGame ?: spotlightGame
+            if (target != null) {
+                onOpenQuickActions(target)
             } else {
-                onNavigateToLibrary()
+                onOpenCollectionsManager()
             }
         }
     }
@@ -566,9 +568,9 @@ fun HomeScreen(
 
     LaunchedEffect(pageShortcutEvents) {
         pageShortcutEvents.collect { shortcut ->
-            val target = latestActiveGame ?: return@collect
             when (shortcut) {
                 PageShortcutAction.SECONDARY_Y -> {
+                    val target = latestActiveGame ?: return@collect
                     val shelf = if (!latestIsSearching && latestRow > 0) {
                         latestShelves.getOrNull(latestRow - 1)
                     } else {
@@ -581,7 +583,7 @@ fun HomeScreen(
                     }
                 }
                 PageShortcutAction.TERTIARY_X -> {
-                    onOpenQuickActions(target)
+                    onOpenCollectionsManager()
                 }
             }
         }

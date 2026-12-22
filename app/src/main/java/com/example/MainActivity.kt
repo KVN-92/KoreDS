@@ -37,6 +37,7 @@ import com.example.feature.settings.SettingsViewModel
 import com.example.feature.shell.ControllerInputRouter
 import com.example.feature.shell.ControllerMotionEngine
 import com.example.feature.shell.ControllerRouteDecision
+import com.example.feature.shell.ControllerTapHoldTracker
 import com.example.feature.shell.GridNavEvent
 import com.example.feature.shell.NavDirection
 import com.example.feature.shell.PageShortcutAction
@@ -44,6 +45,7 @@ import com.example.feature.shell.PrimaryDisplayHost
 import com.example.feature.shell.SecondaryDisplayHost
 import com.example.feature.shell.SettingsFocusZone
 import com.example.feature.shell.ShellViewModel
+import com.example.feature.shell.TapHoldButton
 import com.example.feature.thor.VirtualGamepadSink
 import com.example.system.ControllerKeyCatalog
 import com.example.system.ImmersiveModeController
@@ -93,6 +95,7 @@ class MainActivity : ComponentActivity() {
                     NavDirection.RIGHT -> GridNavEvent.MOVE_RIGHT
                 }
                 when {
+                    shellViewModel.isQuickSettingsBladeOpen.value -> shellViewModel.emitBladeNavEvent(gridEvent)
                     isSettingsNavLocked() -> shellViewModel.emitSettingsNavEvent(gridEvent)
                     isPrimaryPageNavLocked() -> shellViewModel.emitGridNavEvent(gridEvent)
                     else -> synthesizeDpadKey(dir)
@@ -116,13 +119,140 @@ class MainActivity : ComponentActivity() {
             onRightStickPage = { deltaPages ->
                 shellViewModel.onControllerOtherButtonInput(settingsViewModel.settings.value.landscapeTopBarMode)
                 shellViewModel.onUserActivityForCornerPrompts()
-                if (isPrimaryPageNavLocked()) {
+                if (!shellViewModel.isQuickSettingsBladeOpen.value && isPrimaryPageNavLocked()) {
                     shellViewModel.emitGridNavEvent(
                         if (deltaPages < 0) GridNavEvent.PAGE_UP else GridNavEvent.PAGE_DOWN
                     )
                 }
             }
         )
+    }
+
+    private val tapHoldTracker: ControllerTapHoldTracker by lazy {
+        ControllerTapHoldTracker(
+            scope = lifecycleScope,
+            holdThresholdMs = ControllerTapHoldTracker.DEFAULT_HOLD_THRESHOLD_MS,
+            onTap = ::handleControllerTap,
+            onHold = ::handleControllerHold
+        )
+    }
+
+    private fun handleControllerTap(button: TapHoldButton) {
+        val s = settingsViewModel.settings.value
+        val currentTab = shellViewModel.currentTab.value
+        val emuManagerOpen = isEmulatorManagerOpen()
+        val gameGridOpen = isGameGridActive()
+        val bladeOpen = shellViewModel.isQuickSettingsBladeOpen.value
+
+        when (button) {
+            TapHoldButton.START -> {
+                HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
+                UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
+                shellViewModel.toggleQuickSettingsBlade()
+            }
+            TapHoldButton.SEMANTIC_Y -> {
+                if (bladeOpen || hasActiveModal()) return
+                HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
+                UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
+                shellViewModel.requestSearchFocus()
+            }
+            TapHoldButton.SEMANTIC_X -> {
+                if (bladeOpen || hasActiveModal()) return
+                HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
+                UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
+                when {
+                    emuManagerOpen -> {
+                        shellViewModel.dispatchEmulatorManagerShortcut(
+                            EmulatorManagerShortcut.RESET_FOCUSED_TO_AUTO
+                        )
+                    }
+                    currentTab == KoreTab.LOCAL_LIBRARY && !gameGridOpen -> {
+                        libraryViewModel.scanLibrary(silent = false)
+                    }
+                    currentTab == KoreTab.LOCAL_LIBRARY && gameGridOpen -> {
+                        val entries = com.example.feature.library.GameSortOrder.entries
+                        val cur = libraryViewModel.uiState.value.sortOrder
+                        val next = entries[(entries.indexOf(cur) + 1) % entries.size]
+                        libraryViewModel.setSortOrder(next)
+                    }
+                    currentTab in setOf(
+                        KoreTab.HOME,
+                        KoreTab.ANDROID_APPS,
+                        KoreTab.CLOUD_LIBRARY,
+                        KoreTab.RETRO_ACHIEVEMENTS,
+                        KoreTab.DOWNLOADS
+                    ) -> {
+                        shellViewModel.emitPageShortcut(PageShortcutAction.TERTIARY_X)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun handleControllerHold(button: TapHoldButton) {
+        val s = settingsViewModel.settings.value
+        val currentTab = shellViewModel.currentTab.value
+        val emuManagerOpen = isEmulatorManagerOpen()
+        val gameGridOpen = isGameGridActive()
+        val bladeOpen = shellViewModel.isQuickSettingsBladeOpen.value
+
+        if (bladeOpen || hasActiveModal()) return
+
+        when (button) {
+            TapHoldButton.SEMANTIC_Y -> {
+                when {
+                    emuManagerOpen -> {
+                        HapticHelper.performFavoritePulse(this, s.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.FAVORITE, s.uiSoundsEnabled)
+                        shellViewModel.dispatchEmulatorManagerShortcut(
+                            EmulatorManagerShortcut.SECONDARY_ACTION_Y
+                        )
+                    }
+                    gameGridOpen -> {
+                        libraryViewModel.highlightedGame.value?.let { game ->
+                            HapticHelper.performFavoritePulse(this, s.focusHapticsEnabled)
+                            UiSoundEngine.play(UiSoundEffect.FAVORITE, s.uiSoundsEnabled)
+                            libraryViewModel.toggleGameFavorite(game)
+                        }
+                    }
+                    currentTab == KoreTab.HOME || currentTab == KoreTab.ANDROID_APPS -> {
+                        HapticHelper.performFavoritePulse(this, s.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.FAVORITE, s.uiSoundsEnabled)
+                        shellViewModel.emitPageShortcut(PageShortcutAction.SECONDARY_Y)
+                    }
+                }
+            }
+            TapHoldButton.SEMANTIC_X -> {
+                if (s.isDualScreenModeActive(shellViewModel.effectiveHardwareSecondaryConnected)) {
+                    HapticHelper.performFavoritePulse(this, s.focusHapticsEnabled)
+                    UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
+                    settingsViewModel.setSwapPrimaryAndSecondaryScreens(!s.swapPrimaryAndSecondaryScreens)
+                }
+            }
+            TapHoldButton.START -> {
+                when {
+                    emuManagerOpen -> {
+                        HapticHelper.performFavoritePulse(this, s.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
+                        shellViewModel.dispatchEmulatorManagerShortcut(
+                            EmulatorManagerShortcut.JUMP_TO_ACTION_BAR
+                        )
+                    }
+                    gameGridOpen -> {
+                        libraryViewModel.highlightedGame.value?.let { game ->
+                            HapticHelper.performFavoritePulse(this, s.focusHapticsEnabled)
+                            UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
+                            shellViewModel.openQuickActionSheet(game.id)
+                        }
+                    }
+                    currentTab in setOf(KoreTab.HOME, KoreTab.ANDROID_APPS, KoreTab.DOWNLOADS) -> {
+                        HapticHelper.performFavoritePulse(this, s.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
+                        shellViewModel.requestQuickActionBar()
+                    }
+                }
+            }
+        }
     }
 
     private fun prepareSecondaryForLaunch(
@@ -582,6 +712,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         controllerMotionEngine.reset()
+        tapHoldTracker.cancelAll()
         settingsViewModel.setControllerTestCapturing(false)
         super.onPause()
     }
@@ -596,12 +727,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         controllerMotionEngine.reset()
+        tapHoldTracker.cancelAll()
         dualScreenController?.onHostStopped()
         super.onStop()
     }
 
     override fun onDestroy() {
         controllerMotionEngine.reset()
+        tapHoldTracker.cancelAll()
         dualScreenController?.stop()
         super.onDestroy()
     }
@@ -792,11 +925,19 @@ class MainActivity : ComponentActivity() {
         val settingsTabOpen = isSettingsTabOpen()
         val primaryNavLocked = isPrimaryPageNavLocked()
         val settingsNavLocked = isSettingsNavLocked()
-        val pageShortcutsEnabled = !hasActiveModal() && currentTab in setOf(
+        val quickBladeOpen = shellViewModel.isQuickSettingsBladeOpen.value
+        val pageShortcutsEnabled = !hasActiveModal() && !quickBladeOpen && currentTab in setOf(
             KoreTab.HOME,
+            KoreTab.LOCAL_LIBRARY,
             KoreTab.ANDROID_APPS,
+            KoreTab.CLOUD_LIBRARY,
+            KoreTab.RETRO_ACHIEVEMENTS,
             KoreTab.DOWNLOADS
         )
+
+        if (isAnyTextEditing || isPadCapturing) {
+            tapHoldTracker.cancelAll()
+        }
 
         if (!isAnyTextEditing && !isPadCapturing &&
             (action == KeyEvent.ACTION_DOWN || action == KeyEvent.ACTION_UP)
@@ -824,52 +965,15 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val dispatchSemanticSecondaryY: () -> Unit = {
-            when {
-                emuManagerOpen -> {
-                    HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
-                    UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
-                    shellViewModel.dispatchEmulatorManagerShortcut(
-                        EmulatorManagerShortcut.SECONDARY_ACTION_Y
-                    )
-                }
-                gameGridOpen -> {
-                    libraryViewModel.highlightedGame.value?.let { game ->
-                        HapticHelper.performFavoritePulse(this, s.focusHapticsEnabled)
-                        UiSoundEngine.play(UiSoundEffect.FAVORITE, s.uiSoundsEnabled)
-                        libraryViewModel.toggleGameFavorite(game)
-                    }
-                }
-                pageShortcutsEnabled -> {
-                    HapticHelper.performFavoritePulse(this, s.focusHapticsEnabled)
-                    UiSoundEngine.play(UiSoundEffect.FAVORITE, s.uiSoundsEnabled)
-                    shellViewModel.emitPageShortcut(PageShortcutAction.SECONDARY_Y)
-                }
-            }
+        val semanticButtonForX = if (effectiveButtonLayout == FaceButtonLayout.NINTENDO) {
+            TapHoldButton.SEMANTIC_Y
+        } else {
+            TapHoldButton.SEMANTIC_X
         }
-
-        val dispatchSemanticTertiaryX: () -> Unit = {
-            when {
-                emuManagerOpen -> {
-                    HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
-                    UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
-                    shellViewModel.dispatchEmulatorManagerShortcut(
-                        EmulatorManagerShortcut.RESET_FOCUSED_TO_AUTO
-                    )
-                }
-                gameGridOpen -> {
-                    libraryViewModel.highlightedGame.value?.let { game ->
-                        HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
-                        UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
-                        shellViewModel.openQuickActionSheet(game.id)
-                    }
-                }
-                pageShortcutsEnabled -> {
-                    HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
-                    UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
-                    shellViewModel.emitPageShortcut(PageShortcutAction.TERTIARY_X)
-                }
-            }
+        val semanticButtonForY = if (effectiveButtonLayout == FaceButtonLayout.NINTENDO) {
+            TapHoldButton.SEMANTIC_X
+        } else {
+            TapHoldButton.SEMANTIC_Y
         }
 
         val decision = ControllerInputRouter.routeKeyEvent(
@@ -900,7 +1004,8 @@ class MainActivity : ComponentActivity() {
             isEmulatorManagerOpen = emuManagerOpen,
             isGameGridOpen = gameGridOpen || isAndroidAppsGridActive() || isEmulatorPickerTriggerActive(),
             isSettingsTabOpen = settingsTabOpen,
-            isGridNavLocked = primaryNavLocked || settingsNavLocked,
+            isGridNavLocked = quickBladeOpen || primaryNavLocked || settingsNavLocked,
+            isQuickBladeOpen = quickBladeOpen,
             onGridDpadDown = { dir ->
                 controllerMotionEngine.onDigitalDpadDown(dir, s.smoothRepeatScroll)
             },
@@ -910,10 +1015,10 @@ class MainActivity : ComponentActivity() {
             onGridConfirm = {
                 HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
                 UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
-                if (settingsNavLocked) {
-                    shellViewModel.emitSettingsNavEvent(GridNavEvent.CONFIRM)
-                } else {
-                    shellViewModel.emitGridNavEvent(GridNavEvent.CONFIRM)
+                when {
+                    quickBladeOpen -> shellViewModel.emitBladeNavEvent(GridNavEvent.CONFIRM)
+                    settingsNavLocked -> shellViewModel.emitSettingsNavEvent(GridNavEvent.CONFIRM)
+                    else -> shellViewModel.emitGridNavEvent(GridNavEvent.CONFIRM)
                 }
             },
             onTriggerL2 = ::handleTriggerL2,
@@ -921,35 +1026,24 @@ class MainActivity : ComponentActivity() {
             onTriggerKey = { isLeft, isDown ->
                 controllerMotionEngine.onDigitalTrigger(isLeft = isLeft, isDown = isDown)
             },
-            onButtonX = {
-                if (effectiveButtonLayout == FaceButtonLayout.NINTENDO) {
-                    dispatchSemanticSecondaryY()
-                } else {
-                    dispatchSemanticTertiaryX()
-                }
-            },
-            onButtonY = {
-                if (effectiveButtonLayout == FaceButtonLayout.NINTENDO) {
-                    dispatchSemanticTertiaryX()
-                } else {
-                    dispatchSemanticSecondaryY()
-                }
-            },
-            onButtonStart = {
-                HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
-                UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
-                if (emuManagerOpen) {
-                    shellViewModel.dispatchEmulatorManagerShortcut(
-                        EmulatorManagerShortcut.JUMP_TO_ACTION_BAR
-                    )
-                } else {
-                    shellViewModel.requestQuickActionBar()
-                }
-            },
+            onButtonX = { tapHoldTracker.onButtonDown(semanticButtonForX) },
+            onButtonXUp = { tapHoldTracker.onButtonUp(semanticButtonForX) },
+            onButtonY = { tapHoldTracker.onButtonDown(semanticButtonForY) },
+            onButtonYUp = { tapHoldTracker.onButtonUp(semanticButtonForY) },
+            onButtonStart = { tapHoldTracker.onButtonDown(TapHoldButton.START) },
+            onButtonStartUp = { tapHoldTracker.onButtonUp(TapHoldButton.START) },
             onButtonSelect = {
-                HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
-                UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
-                shellViewModel.requestSearchFocus()
+                if (!hasActiveModal() && (currentTab == KoreTab.HOME || currentTab == KoreTab.LOCAL_LIBRARY)) {
+                    val pick = libraryViewModel.pickRandomGame()
+                    if (pick != null) {
+                        HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
+                        shellViewModel.openSurpriseMeDialog(pick.id)
+                    } else {
+                        HapticHelper.performBoundaryThud(this, s.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.BOUNDARY, s.uiSoundsEnabled)
+                    }
+                }
             },
             isPageActionShortcutsEnabled = pageShortcutsEnabled,
             onHomeKey = ::jumpToHomePage

@@ -10,6 +10,7 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
@@ -59,6 +60,8 @@ data class BluetoothDeviceBrief(
 
 data class DeviceQuickStatus(
     val brightnessLevel: Int = 140,
+    val mediaVolumePercent: Int = 50,
+    val isMediaMuted: Boolean = false,
     val connectedBluetoothDevices: List<BluetoothDeviceBrief> = emptyList(),
     val isGamingDndActive: Boolean = false
 )
@@ -284,9 +287,62 @@ class SystemPermissionsManager(private val context: Context) {
 
     fun isGamingDndActive(): Boolean = gamingDndEngaged
 
+    fun readMediaVolumePercent(): Int {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 50
+        return runCatching {
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val current = am.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, max)
+            ((current.toFloat() / max.toFloat()) * 100f).toInt().coerceIn(0, 100)
+        }.getOrDefault(50)
+    }
+
+    fun isMediaMuted(): Boolean {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+        return runCatching {
+            am.isStreamMute(AudioManager.STREAM_MUSIC) ||
+                am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
+        }.getOrDefault(false)
+    }
+
+    fun setMediaVolumePercent(percent: Int): Pair<Int, Boolean> {
+        val clamped = percent.coerceIn(0, 100)
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return clamped to (clamped == 0)
+        return runCatching {
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val target = kotlin.math.round((clamped / 100f) * max).toInt().coerceIn(0, max)
+            if (target > 0 && am.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+            }
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+            readMediaVolumePercent() to isMediaMuted()
+        }.getOrDefault(clamped to (clamped == 0))
+    }
+
+    fun toggleMediaMute(): Pair<Int, Boolean> {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return 50 to false
+        return runCatching {
+            val currentlyMuted = isMediaMuted()
+            if (currentlyMuted) {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+                if (am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
+                    val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                    val restore = (max * 0.35f).toInt().coerceAtLeast(1)
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC, restore, 0)
+                }
+            } else {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+            }
+            readMediaVolumePercent() to isMediaMuted()
+        }.getOrDefault(readMediaVolumePercent() to isMediaMuted())
+    }
+
     fun readQuickStatus(): DeviceQuickStatus {
         return DeviceQuickStatus(
             brightnessLevel = readSystemBrightness(),
+            mediaVolumePercent = readMediaVolumePercent(),
+            isMediaMuted = isMediaMuted(),
             connectedBluetoothDevices = readConnectedBluetoothDevices(),
             isGamingDndActive = gamingDndEngaged
         )
@@ -376,6 +432,14 @@ class SystemPermissionsManager(private val context: Context) {
 
     fun createBluetoothSettingsIntent(): Intent {
         return Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+    }
+
+    fun createWifiSettingsIntent(): Intent {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
+        } else {
+            Intent(Settings.ACTION_WIFI_SETTINGS)
+        }
     }
 
     fun createSystemSettingsIntent(): Intent {
