@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.PlayArrow
@@ -98,7 +99,8 @@ fun QuickGameActionSheetDialog(
     onToggleCollection: (String, Boolean) -> Unit,
     onScrapeArt: () -> Unit,
     onToggleHidden: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onRemoveFromContinuePlaying: (() -> Unit)? = null
 ) {
     val system = ConsoleCatalog.getBySlug(game.consoleSlug)
     val accent = consoleAccentColor(system?.accentColorHex ?: 0xFF00E5FF)
@@ -240,6 +242,27 @@ fun QuickGameActionSheetDialog(
                 }
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+                if (game.lastPlayedAt != null && onRemoveFromContinuePlaying != null) {
+                    OutlinedButton(
+                        onClick = {
+                            onRemoveFromContinuePlaying()
+                            onDismiss()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("quick_action_remove_continue_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.History,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Remove from Continue Playing")
+                    }
+                }
 
                 OutlinedButton(
                     onClick = {

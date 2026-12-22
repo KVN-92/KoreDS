@@ -8,40 +8,23 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Android
-import androidx.compose.material.icons.filled.Casino
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CollectionsBookmark
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -61,30 +44,42 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.plugins.KoreTab
 import com.example.data.local.DisplayMode
+import com.example.data.local.GameEntity
+import com.example.data.remote.ApkUpdateDownloadState
+import com.example.data.remote.DownloadStatus
 import com.example.data.remote.GitHubUpdateClient
 import com.example.data.remote.UpdateCheckState
+import com.example.data.scanner.InstalledAppInfo
+import com.example.feature.androidapps.AndroidAppsScreen
 import com.example.feature.cloud.CloudLibraryViewModel
 import com.example.feature.companion.CompanionDeckHost
+import com.example.feature.downloads.DownloadsScreen
 import com.example.feature.emulator.DynamicLegendHint
 import com.example.feature.emulator.EmulatorManagerScreen
+import com.example.feature.emulator.UnifiedEmulatorPickerDialog
+import com.example.feature.home.HomeScreen
+import com.example.feature.library.CollectionsManagerDialog
 import com.example.feature.library.LibraryShelf
 import com.example.feature.library.LocalLibraryScreen
 import com.example.feature.library.LocalLibraryViewModel
+import com.example.feature.library.MissingEmulatorPrompt
+import com.example.feature.library.PerGameMetadataEditorDialog
+import com.example.feature.library.QuickGameActionSheetDialog
+import com.example.feature.library.SurpriseMeDialog
 import com.example.feature.retroachievements.RetroAchievementsViewModel
 import com.example.feature.settings.SettingsScreen
 import com.example.feature.settings.SettingsViewModel
 import com.example.feature.thor.VirtualGamepadSink
 import com.example.feature.thor.VirtualThorControllerDeck
 import com.example.feature.thor.VirtualThorGeometry
+import com.example.model.ConsoleCatalog
 import com.example.system.VoiceSearchController
 import com.example.system.VoiceSearchState
 import com.example.ui.adaptive.computeAdaptiveLayout
-import com.example.ui.components.AllAppsDrawerDialog
 import com.example.ui.components.FloatingCornerPromptsOverlay
 import com.example.ui.components.GitHubUpdateBanner
 import com.example.ui.components.GitHubUpdateDialog
@@ -93,8 +88,6 @@ import com.example.ui.components.TopScreenModalHostState
 import com.example.ui.components.TopScreenModalOverlayHost
 import com.example.ui.screens.CloudLibraryScreen
 import com.example.ui.screens.RetroAchievementsScreen
-import com.example.ui.theme.CloudEmerald
-import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.KoreCyan
 import java.io.File
 
@@ -129,7 +122,7 @@ fun PrimaryDisplayHost(
         }
     }
 
-    // Route live SpeechRecognizer transcript results cleanly into Local Library search
+    // Route live SpeechRecognizer transcript results cleanly into global game search
     LaunchedEffect(voiceTranscript) {
         val spoken = shellViewModel.consumeVoiceTranscript()
         if (!spoken.isNullOrBlank()) {
@@ -225,7 +218,6 @@ fun PrimaryDisplayHost(
                     val renderSimulatedSecondarySurface: @Composable () -> Unit = {
                         when {
                             singleScreenOff -> {
-                                // Strictly powered-off black glass with zero fake tap hints
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
@@ -235,7 +227,6 @@ fun PrimaryDisplayHost(
                                 )
                             }
                             shellState.isSecondaryManuallySleeping -> {
-                                // AMOLED Companion Sleep — wakes via tapping sleeping glass or pressing AYN button
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
@@ -246,7 +237,6 @@ fun PrimaryDisplayHost(
                                 )
                             }
                             shellState.isSecondaryReleasedForLaunch -> {
-                                // Released to dual-screen emulator (e.g., DS/3DS/Wii U or Release policy) — wakes via AYN Home button
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
@@ -294,7 +284,6 @@ fun PrimaryDisplayHost(
                             },
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            // 1. Authentic 16:9 Top Screen Frame (virtual 960x540dp / 1920x1080 @ 2.0x, fontScale = 1f)
                             Box(
                                 modifier = Modifier
                                     .width(rigMetrics.frameWidth)
@@ -323,7 +312,6 @@ fun PrimaryDisplayHost(
                                 }
                             }
 
-                            // 2. Slim 4dp brushed-metal clamshell hinge strip
                             Box(
                                 modifier = Modifier
                                     .width(rigMetrics.frameWidth)
@@ -341,7 +329,6 @@ fun PrimaryDisplayHost(
                                     )
                             )
 
-                            // 3. Full-width 31:27 Companion Screen Frame (virtual 620x540dp / 1240x1080 @ 2.0x, fontScale = 1f)
                             Box(
                                 modifier = Modifier
                                     .width(rigMetrics.frameWidth)
@@ -380,7 +367,6 @@ fun PrimaryDisplayHost(
                             }
                         }
 
-                        // 4. Bottom-filling Virtual AYN Thor Controller Deck (hidden while IME keyboard is open)
                         if (!isImeVisible) {
                             Box(
                                 modifier = Modifier
@@ -565,19 +551,17 @@ fun MainAppDeck(
         forceReleaseSecondScreen: Boolean?
     ) -> Unit,
     modifier: Modifier = Modifier,
+    @Suppress("UNUSED_PARAMETER")
     onToggleSecondaryManualSleep: () -> Unit = {},
     applySafeDrawingInsets: Boolean = true,
     simulatedHardwareSecondary: Boolean = false,
+    @Suppress("UNUSED_PARAMETER")
     constrainModalsToTopScreen: Boolean = false
 ) {
-    // Root Back Guard: consume system/gesture/B Back at root so KoreDS never closes accidentally
+    // Root Back Guard: Back only dismisses open modals, IME/search editing, or Emulator Manager -> Settings.
+    // Back NEVER switches top-level LB/RB pages anywhere, and never closes KoreDS accidentally.
     BackHandler(enabled = true) {
-        if (!shellViewModel.handleShellLevelBack() && shellViewModel.currentTab.value != KoreTab.LOCAL_LIBRARY) {
-            shellViewModel.selectTab(
-                tab = KoreTab.LOCAL_LIBRARY,
-                onLeavingSettings = { settingsViewModel.setControllerTestCapturing(false) }
-            )
-        }
+        shellViewModel.handleShellLevelBack()
     }
 
     val context = LocalContext.current
@@ -605,6 +589,28 @@ fun MainAppDeck(
             onLeavingSettings = { settingsViewModel.setControllerTestCapturing(false) },
             onEnteringSettings = { settingsViewModel.refreshHardwareTelemetry() }
         )
+    }
+
+    val launchGameCoordinated: (GameEntity) -> Unit = { game ->
+        libraryViewModel.launchGame(
+            game = game,
+            currentSettings = settings,
+            onQuickStatusChanged = shellViewModel::refreshQuickStatus,
+            onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
+        )
+    }
+
+    val focusGameCoordinated: (GameEntity?) -> Unit = { game ->
+        libraryViewModel.setHighlightedGame(game) { highlighted ->
+            raViewModel.onLocalGameHighlighted(highlighted, settings)
+        }
+    }
+
+    val triggerSurpriseMeCoordinated: (String?) -> Unit = { excludeId ->
+        val picked = libraryViewModel.pickRandomGame(excludeId)
+        if (picked != null) {
+            shellViewModel.openSurpriseMeDialog(picked.id)
+        }
     }
 
     val voiceFallbackLauncher = rememberLauncherForActivityResult(
@@ -658,8 +664,6 @@ fun MainAppDeck(
         )
 
         val isAnyDualCompanionVisible = isDualScreenActive
-        // Always host KoreDialog / KoreAlertDialog inline inside the active window so physical
-        // controller mappings (e.g. Nintendo East=Confirm / South=Back) and Immersion Mode never revert.
         val topScreenModalHost = remember { TopScreenModalHostState() }
         val hasInlineModal = topScreenModalHost.hasActiveModals
         LaunchedEffect(hasInlineModal) {
@@ -676,119 +680,26 @@ fun MainAppDeck(
 
         val isShowingGameGrid = libraryState.selectedConsoleSlug != null ||
             libraryState.activeShelf != LibraryShelf.AllConsoles
-        var focusedHomeShelfIndex by remember { mutableStateOf<Int?>(null) }
-        var homeConsolePageInfo by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+        var libraryConsolePageInfo by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
         LaunchedEffect(shellState.currentTab, isShowingGameGrid) {
             if (shellState.currentTab != KoreTab.LOCAL_LIBRARY || isShowingGameGrid) {
-                focusedHomeShelfIndex = null
-                homeConsolePageInfo = null
-            }
-        }
-        BackHandler(enabled = focusedHomeShelfIndex != null) {
-            focusedHomeShelfIndex = null
-        }
-
-        val selectShelfCoordinated: (LibraryShelf) -> Unit = { shelf ->
-            focusedHomeShelfIndex = null
-            libraryViewModel.selectShelf(shelf) { game ->
-                raViewModel.onLocalGameHighlighted(game, settings)
-            }
-        }
-        val triggerSurpriseMeCoordinated: (String?) -> Unit = { excludeId ->
-            focusedHomeShelfIndex = null
-            val picked = libraryViewModel.pickRandomGame(excludeId)
-            if (picked != null) {
-                shellViewModel.openSurpriseMeDialog(picked.id)
+                libraryConsolePageInfo = null
             }
         }
 
-        val homeShelfActions = if (shellState.currentTab == KoreTab.LOCAL_LIBRARY && !isShowingGameGrid) {
-            buildList {
-                add(
-                    HomeShelfActionSpec(
-                        id = "consoles",
-                        label = "Consoles",
-                        selected = libraryState.activeShelf == LibraryShelf.AllConsoles,
-                        testTag = "shelf_all_consoles_chip",
-                        onClick = { selectShelfCoordinated(LibraryShelf.AllConsoles) }
-                    )
-                )
-                add(
-                    HomeShelfActionSpec(
-                        id = "favorites",
-                        label = "Favorites (${libraryState.libraryStats.favoritesCount})",
-                        selected = libraryState.activeShelf == LibraryShelf.Favorites,
-                        icon = Icons.Default.Star,
-                        iconTint = HardcoreGold,
-                        testTag = "shelf_favorites_chip",
-                        onClick = { selectShelfCoordinated(LibraryShelf.Favorites) }
-                    )
-                )
-                if (!isAnyDualCompanionVisible && libraryState.libraryStats.recentGames.isNotEmpty()) {
-                    add(
-                        HomeShelfActionSpec(
-                            id = "continue_playing",
-                            label = "Continue (${libraryState.libraryStats.recentGames.size})",
-                            selected = libraryState.activeShelf == LibraryShelf.ContinuePlaying,
-                            icon = Icons.Default.PlayArrow,
-                            iconTint = CloudEmerald,
-                            testTag = "shelf_continue_playing_chip",
-                            onClick = { selectShelfCoordinated(LibraryShelf.ContinuePlaying) }
-                        )
-                    )
-                }
-                libraryState.collections.forEach { coll ->
-                    add(
-                        HomeShelfActionSpec(
-                            id = "coll_${coll.id}",
-                            label = coll.name,
-                            selected = libraryState.activeShelf == LibraryShelf.CustomCollection(coll.id),
-                            testTag = "shelf_collection_${coll.id}",
-                            onClick = { selectShelfCoordinated(LibraryShelf.CustomCollection(coll.id)) }
-                        )
-                    )
-                }
-                add(
-                    HomeShelfActionSpec(
-                        id = "manage_collections",
-                        label = "Collections",
-                        icon = Icons.Default.CollectionsBookmark,
-                        testTag = "manage_collections_chip",
-                        onClick = {
-                            focusedHomeShelfIndex = null
-                            shellViewModel.openCollectionsManager()
-                        }
-                    )
-                )
-                add(
-                    HomeShelfActionSpec(
-                        id = "curate_android",
-                        label = "Android",
-                        icon = Icons.Default.Android,
-                        testTag = "curate_android_button",
-                        onClick = {
-                            focusedHomeShelfIndex = null
-                            shellViewModel.openAndroidPickerDialog()
-                        }
-                    )
-                )
-                if (libraryState.libraryStats.totalGames > 0) {
-                    add(
-                        HomeShelfActionSpec(
-                            id = "surprise_me",
-                            label = "Surprise Me",
-                            icon = Icons.Default.Casino,
-                            iconTint = KoreCyan,
-                            testTag = "surprise_me_chip",
-                            onClick = { triggerSurpriseMeCoordinated(null) }
-                        )
-                    )
-                }
-            }
-        } else {
-            emptyList()
+        val hasActiveDownloadsOrJobs = remember(
+            libraryState.scrapeProgress.isScraping,
+            cloudState.downloads,
+            settingsState.apkDownloadState
+        ) {
+            libraryState.scrapeProgress.isScraping ||
+                cloudState.downloads.any {
+                    it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED
+                } ||
+                settingsState.apkDownloadState is ApkUpdateDownloadState.Downloading
         }
+
         val edgeProgressState = remember(
             libraryState.isScanning,
             libraryState.scrapeProgress,
@@ -807,7 +718,6 @@ fun MainAppDeck(
 
         val mainContentBody: @Composable (Modifier) -> Unit = { contentModifier ->
             Column(modifier = contentModifier) {
-
                 AnimatedVisibility(
                     visible = availableRelease != null &&
                         availableRelease.tagName != settings.dismissedUpdateTag
@@ -823,401 +733,493 @@ fun MainAppDeck(
                     }
                 }
 
-                AnimatedVisibility(visible = shellState.statusBanner != null) {
-                    shellState.statusBanner?.let { msg ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = adaptiveLayout.screenHorizontalPadding, vertical = 5.dp),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = msg,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                IconButton(onClick = shellViewModel::clearStatusBanner) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = "Dismiss notification",
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
+                // Zero pop-up status toast banners app-wide — actions surface inline feedback inside cards.
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
                 ) {
-                    val renderActiveTab: @Composable (Modifier) -> Unit = { tabModifier ->
-                        when (shellState.currentTab) {
-                            KoreTab.LOCAL_LIBRARY -> LocalLibraryScreen(
-                                uiState = libraryState,
-                                hasAllFilesAccess = settingsState.hasAllFilesAccess,
-                                hapticsEnabled = settings.focusHapticsEnabled,
-                                uiSoundsEnabled = settings.uiSoundsEnabled,
-                                hideEmptyConsoles = settings.hideEmptyConsoles,
-                                isRaConfigured = settings.isRaConfigured,
-                                md5VerificationState = md5VerificationState,
-                                isDualCompanionVisible = isAnyDualCompanionVisible,
-                                adaptiveLayout = adaptiveLayout,
-                                showAndroidPicker = shellState.dialogs.showAndroidPickerDialog,
-                                consoleEmulatorDialogSlug = shellState.dialogs.consoleEmulatorDialogSlug,
-                                quickActionGameId = shellState.dialogs.quickActionGameId,
-                                editingGameId = shellState.dialogs.editingGameId,
-                                showCollectionsManager = shellState.dialogs.showCollectionsManager,
-                                surpriseMeGameId = shellState.dialogs.surpriseMeGameId,
-                                customCoverPickerRequestSlug = shellState.dialogs.customCoverPickerRequestSlug,
-                                storagePermissionRequestTick = shellState.dialogs.storagePermissionRequestTick,
-                                voiceSearchState = shellState.voiceSearchState,
-                                gridNavEvents = shellViewModel.gridNavEvents,
-                                letterJumpEvents = shellViewModel.letterJumpEvents,
-                                focusSearchRequestTick = focusSearchRequestTick,
-                                quickActionBarRequestTick = quickActionBarRequestTick,
-                                getScrollMemory = libraryViewModel::getScrollMemory,
-                                saveScrollMemory = libraryViewModel::saveScrollMemory,
-                                onSearchQueryChanged = libraryViewModel::setSearchQuery,
-                                onVoiceSearchClick = triggerVoiceSearch,
-                                onSortOrderChanged = libraryViewModel::setSortOrder,
-                                onConsoleFocused = libraryViewModel::onConsoleHighlighted,
-                                onOpenConsole = { slug ->
-                                    libraryViewModel.openConsoleFolder(slug) { game ->
-                                        raViewModel.onLocalGameHighlighted(game, settings)
-                                    }
-                                },
-                                onSelectShelf = { shelf ->
-                                    libraryViewModel.selectShelf(shelf) { game ->
-                                        raViewModel.onLocalGameHighlighted(game, settings)
-                                    }
-                                },
-                                onCloseConsole = {
-                                    libraryViewModel.closeConsoleFolder(raViewModel::clearLocalGamePreview)
-                                },
-                                onGameFocused = { game ->
-                                    libraryViewModel.setHighlightedGame(game) { highlighted ->
-                                        raViewModel.onLocalGameHighlighted(highlighted, settings)
-                                    }
-                                },
-                                onLaunchGame = { game ->
-                                    libraryViewModel.launchGame(
-                                        game = game,
-                                        currentSettings = settings,
-                                        onQuickStatusChanged = shellViewModel::refreshQuickStatus,
-                                        onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
-                                    )
-                                },
-                                onToggleFavorite = { game -> libraryViewModel.toggleGameFavorite(game) },
-                                onToggleHidden = { game ->
-                                    libraryViewModel.setGameHidden(game, !game.isHidden)
-                                },
-                                onOpenQuickActions = { game ->
-                                    shellViewModel.openQuickActionSheet(game.id)
-                                },
-                                onDismissQuickActions = shellViewModel::closeQuickActionSheet,
-                                onOpenMetadataEditor = { game ->
-                                    raViewModel.clearMd5VerificationState()
-                                    shellViewModel.openGameMetadataEditor(game.id)
-                                },
-                                onDismissMetadataEditor = {
-                                    raViewModel.clearMd5VerificationState()
-                                    shellViewModel.closeGameMetadataEditor()
-                                },
-                                onSaveGameMetadata = libraryViewModel::saveGameMetadata,
-                                onVerifyGameMd5 = { game ->
-                                    raViewModel.verifyGameByMd5(game, settings)
-                                },
-                                onToggleGameInCollection = libraryViewModel::toggleGameInCollection,
-                                onOpenCollectionsManager = shellViewModel::openCollectionsManager,
-                                onDismissCollectionsManager = shellViewModel::closeCollectionsManager,
-                                onCreateCollection = libraryViewModel::createCollection,
-                                onRenameCollection = libraryViewModel::renameCollection,
-                                onDeleteCollection = libraryViewModel::deleteCollection,
-                                onToggleHideEmptyConsoles = {
-                                    settingsViewModel.setHideEmptyConsoles(!settings.hideEmptyConsoles)
-                                },
-                                onTriggerSurpriseMe = { excludeId ->
-                                    val picked = libraryViewModel.pickRandomGame(excludeId)
-                                    if (picked != null) {
-                                        shellViewModel.openSurpriseMeDialog(picked.id)
-                                    }
-                                },
-                                onDismissSurpriseMe = shellViewModel::closeSurpriseMeDialog,
-                                onDismissPendingPrompt = libraryViewModel::dismissPendingLibraryChangePrompt,
-                                onInstallDetectedApk = { apkPath ->
-                                    libraryViewModel.dismissPendingLibraryChangePrompt()
-                                    runCatching {
-                                        val intent = GitHubUpdateClient.createInstallApkIntent(
-                                            context = context,
-                                            apkFile = File(apkPath)
-                                        )
-                                        context.startActivity(intent)
-                                    }
-                                },
-                                onScrapeSingleGame = libraryViewModel::scrapeSingleGame,
-                                onScrapeConsoleOrAll = { slug ->
-                                    libraryViewModel.scrapeAllGames(onlyMissing = true, consoleSlugFilter = slug)
-                                },
-                                onCancelScrape = libraryViewModel::cancelActiveScrape,
-                                onScanFolders = { libraryViewModel.scanLibrary(silent = false) },
-                                onGenerateSlugFolders = {
-                                    libraryViewModel.createFullWorkspace(
-                                        onWorkspaceChanged = { settingsViewModel.refreshWorkspaceStatus() }
-                                    )
-                                },
-                                onToggleAndroidApp = libraryViewModel::toggleInstalledAndroidGame,
-                                onSetCustomConsoleCover = libraryViewModel::setCustomConsoleCover,
-                                onAssignConsoleEmulator = libraryViewModel::assignConsoleEmulator,
-                                onAssignGameEmulator = { game, assignment, launchImmediately ->
-                                    libraryViewModel.assignGameEmulator(
-                                        game = game,
-                                        assignment = assignment,
-                                        launchImmediately = launchImmediately,
-                                        currentSettings = settings,
-                                        onQuickStatusChanged = shellViewModel::refreshQuickStatus,
-                                        onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
-                                    )
-                                },
-                                onDismissMissingEmulator = libraryViewModel::dismissMissingEmulatorPrompt,
-                                onOpenAndroidPicker = shellViewModel::openAndroidPickerDialog,
-                                onDismissAndroidPicker = shellViewModel::closeAndroidPickerDialog,
-                                onOpenConsoleEmulatorDialog = shellViewModel::openConsoleEmulatorDialog,
-                                onDismissConsoleEmulatorDialog = shellViewModel::closeConsoleEmulatorDialog,
-                                onConsumeCustomCoverPickerRequest = shellViewModel::consumeCustomCoverPickerRequest,
-                                onNavigateToSettings = { selectTabCoordinated(KoreTab.SETTINGS) },
-                                onRefreshStoragePermission = refreshPermissionsAndStatus,
-                                topShelfItemCount = homeShelfActions.size,
-                                focusedTopShelfIndex = focusedHomeShelfIndex,
-                                onFocusedTopShelfIndexChanged = { focusedHomeShelfIndex = it },
-                                onActivateTopShelfItem = { idx ->
-                                    homeShelfActions.getOrNull(idx)?.onClick?.invoke()
-                                },
-                                onConsolePageInfoChanged = { current1Based, total ->
-                                    homeConsolePageInfo = if (total > 1) current1Based to total else null
-                                },
-                                onCornerOverlapChanged = shellViewModel::updateCornerCursorOverlap,
-                                modifier = tabModifier
-                            )
+                    when (shellState.currentTab) {
+                        KoreTab.HOME -> HomeScreen(
+                            uiState = libraryState,
+                            showHiddenGames = settings.showHiddenGames,
+                            showCloudPage = settings.showCloudPage,
+                            hapticsEnabled = settings.focusHapticsEnabled,
+                            uiSoundsEnabled = settings.uiSoundsEnabled,
+                            isDualCompanionVisible = isAnyDualCompanionVisible,
+                            adaptiveLayout = adaptiveLayout,
+                            voiceSearchState = shellState.voiceSearchState,
+                            gridNavEvents = shellViewModel.gridNavEvents,
+                            pageShortcutEvents = shellViewModel.pageShortcutEvents,
+                            focusSearchRequestTick = focusSearchRequestTick,
+                            quickActionBarRequestTick = quickActionBarRequestTick,
+                            onSearchQueryChanged = libraryViewModel::setSearchQuery,
+                            onVoiceSearchClick = triggerVoiceSearch,
+                            onSetTextEditing = shellViewModel::setSettingsTextEditing,
+                            onGameFocused = focusGameCoordinated,
+                            onHighlightedAndroidPackageChanged = shellViewModel::setHighlightedAndroidPackage,
+                            onLaunchGame = launchGameCoordinated,
+                            onToggleFavorite = { game -> libraryViewModel.toggleGameFavorite(game) },
+                            onUnpinAndroidApp = { pkg ->
+                                val appInfo = libraryState.installedApps.firstOrNull { it.packageName == pkg }
+                                    ?: InstalledAppInfo(packageName = pkg, label = pkg)
+                                libraryViewModel.toggleInstalledAndroidGame(appInfo, false)
+                            },
+                            onOpenQuickActions = { game -> shellViewModel.openQuickActionSheet(game.id) },
+                            onTriggerSurpriseMe = triggerSurpriseMeCoordinated,
+                            onOpenCollectionsManager = shellViewModel::openCollectionsManager,
+                            onNavigateToLibrary = { selectTabCoordinated(KoreTab.LOCAL_LIBRARY) },
+                            onNavigateToAndroid = {
+                                libraryViewModel.ensureInstalledAppsLoaded()
+                                selectTabCoordinated(KoreTab.ANDROID_APPS)
+                            },
+                            onNavigateToCloud = {
+                                if (settings.showCloudPage) {
+                                    selectTabCoordinated(KoreTab.CLOUD_LIBRARY)
+                                }
+                            },
+                            onNavigateToStorageSettings = {
+                                shellViewModel.selectSettingsCategory(SettingsCategory.STORAGE_BACKUP)
+                                selectTabCoordinated(KoreTab.SETTINGS)
+                            },
+                            onCornerOverlapChanged = shellViewModel::updateCornerCursorOverlap,
+                            modifier = Modifier.fillMaxSize()
+                        )
 
-                            KoreTab.CLOUD_LIBRARY -> CloudLibraryScreen(
-                                isRommConfigured = settings.isRommConfigured,
-                                rommServerUrl = settings.rommBaseUrl,
-                                platforms = cloudState.platforms,
-                                selectedPlatform = cloudState.selectedPlatform,
-                                cloudRoms = cloudState.roms,
-                                localGames = libraryState.allGames,
-                                downloads = cloudState.downloads,
-                                isLoading = cloudState.isLoading,
-                                errorMessage = cloudState.errorMessage,
-                                hapticsEnabled = settings.focusHapticsEnabled,
-                                isDualCompanionVisible = isAnyDualCompanionVisible,
-                                highlightedPlatformId = cloudState.highlightedPlatform?.id,
-                                highlightedRomId = cloudState.highlightedRom?.id,
-                                adaptiveLayout = adaptiveLayout,
-                                onPlatformFocused = cloudViewModel::onPlatformHighlighted,
-                                onRomFocused = { rom -> cloudViewModel.onRomHighlighted(rom, settings) },
-                                onRefreshPlatforms = { cloudViewModel.refreshPlatforms(settingsSnapshot = settings) },
-                                onOpenPlatform = { platform -> cloudViewModel.openPlatform(platform, settings) },
-                                onClosePlatform = cloudViewModel::closePlatform,
-                                onDownloadRom = { rom ->
-                                    cloudViewModel.downloadRom(
-                                        rom = rom,
-                                        currentSettings = settings,
-                                        onDownloaded = libraryViewModel::indexDownloadedRom
+                        KoreTab.LOCAL_LIBRARY -> LocalLibraryScreen(
+                            uiState = libraryState,
+                            hasAllFilesAccess = settingsState.hasAllFilesAccess,
+                            hapticsEnabled = settings.focusHapticsEnabled,
+                            uiSoundsEnabled = settings.uiSoundsEnabled,
+                            hideEmptyConsoles = settings.hideEmptyConsoles,
+                            isRaConfigured = settings.showTrophiesPage && settings.isRaConfigured,
+                            md5VerificationState = md5VerificationState,
+                            isDualCompanionVisible = isAnyDualCompanionVisible,
+                            adaptiveLayout = adaptiveLayout,
+                            showAndroidPicker = shellState.dialogs.showAndroidPickerDialog,
+                            consoleEmulatorDialogSlug = shellState.dialogs.consoleEmulatorDialogSlug,
+                            quickActionGameId = shellState.dialogs.quickActionGameId,
+                            editingGameId = shellState.dialogs.editingGameId,
+                            showCollectionsManager = shellState.dialogs.showCollectionsManager,
+                            surpriseMeGameId = shellState.dialogs.surpriseMeGameId,
+                            customCoverPickerRequestSlug = shellState.dialogs.customCoverPickerRequestSlug,
+                            storagePermissionRequestTick = shellState.dialogs.storagePermissionRequestTick,
+                            voiceSearchState = shellState.voiceSearchState,
+                            gridNavEvents = shellViewModel.gridNavEvents,
+                            letterJumpEvents = shellViewModel.letterJumpEvents,
+                            focusSearchRequestTick = focusSearchRequestTick,
+                            quickActionBarRequestTick = quickActionBarRequestTick,
+                            getScrollMemory = libraryViewModel::getScrollMemory,
+                            saveScrollMemory = libraryViewModel::saveScrollMemory,
+                            onSearchQueryChanged = libraryViewModel::setSearchQuery,
+                            onVoiceSearchClick = triggerVoiceSearch,
+                            onSortOrderChanged = libraryViewModel::setSortOrder,
+                            onConsoleFocused = libraryViewModel::onConsoleHighlighted,
+                            onOpenConsole = { slug ->
+                                libraryViewModel.openConsoleFolder(slug) { game ->
+                                    raViewModel.onLocalGameHighlighted(game, settings)
+                                }
+                            },
+                            onSelectShelf = { shelf ->
+                                libraryViewModel.selectShelf(shelf) { game ->
+                                    raViewModel.onLocalGameHighlighted(game, settings)
+                                }
+                            },
+                            onCloseConsole = {
+                                libraryViewModel.closeConsoleFolder(raViewModel::clearLocalGamePreview)
+                            },
+                            onGameFocused = focusGameCoordinated,
+                            onLaunchGame = launchGameCoordinated,
+                            onToggleFavorite = { game -> libraryViewModel.toggleGameFavorite(game) },
+                            onToggleHidden = { game ->
+                                libraryViewModel.setGameHidden(game, !game.isHidden)
+                            },
+                            onRemoveFromContinuePlaying = libraryViewModel::removeFromContinuePlaying,
+                            onOpenQuickActions = { game ->
+                                shellViewModel.openQuickActionSheet(game.id)
+                            },
+                            onDismissQuickActions = shellViewModel::closeQuickActionSheet,
+                            onOpenMetadataEditor = { game ->
+                                raViewModel.clearMd5VerificationState()
+                                shellViewModel.openGameMetadataEditor(game.id)
+                            },
+                            onDismissMetadataEditor = {
+                                raViewModel.clearMd5VerificationState()
+                                shellViewModel.closeGameMetadataEditor()
+                            },
+                            onSaveGameMetadata = libraryViewModel::saveGameMetadata,
+                            onVerifyGameMd5 = { game ->
+                                raViewModel.verifyGameByMd5(game, settings)
+                            },
+                            onToggleGameInCollection = libraryViewModel::toggleGameInCollection,
+                            onOpenCollectionsManager = shellViewModel::openCollectionsManager,
+                            onDismissCollectionsManager = shellViewModel::closeCollectionsManager,
+                            onCreateCollection = libraryViewModel::createCollection,
+                            onRenameCollection = libraryViewModel::renameCollection,
+                            onDeleteCollection = libraryViewModel::deleteCollection,
+                            onToggleHideEmptyConsoles = {
+                                settingsViewModel.setHideEmptyConsoles(!settings.hideEmptyConsoles)
+                            },
+                            onTriggerSurpriseMe = triggerSurpriseMeCoordinated,
+                            onDismissSurpriseMe = shellViewModel::closeSurpriseMeDialog,
+                            onDismissPendingPrompt = libraryViewModel::dismissPendingLibraryChangePrompt,
+                            onInstallDetectedApk = { apkPath ->
+                                libraryViewModel.dismissPendingLibraryChangePrompt()
+                                runCatching {
+                                    val intent = GitHubUpdateClient.createInstallApkIntent(
+                                        context = context,
+                                        apkFile = File(apkPath)
                                     )
-                                },
-                                onNavigateToSettings = { selectTabCoordinated(KoreTab.SETTINGS) },
-                                onNavigateHome = { selectTabCoordinated(KoreTab.LOCAL_LIBRARY) },
-                                modifier = tabModifier
-                            )
+                                    context.startActivity(intent)
+                                }
+                            },
+                            onScrapeSingleGame = libraryViewModel::scrapeSingleGame,
+                            onScrapeConsoleOrAll = { slug ->
+                                libraryViewModel.scrapeAllGames(onlyMissing = true, consoleSlugFilter = slug)
+                            },
+                            onCancelScrape = libraryViewModel::cancelActiveScrape,
+                            onScanFolders = { libraryViewModel.scanLibrary(silent = false) },
+                            onGenerateSlugFolders = {
+                                libraryViewModel.createFullWorkspace(
+                                    onWorkspaceChanged = { settingsViewModel.refreshWorkspaceStatus() }
+                                )
+                            },
+                            onToggleAndroidApp = libraryViewModel::toggleInstalledAndroidGame,
+                            onSetCustomConsoleCover = libraryViewModel::setCustomConsoleCover,
+                            onAssignConsoleEmulator = libraryViewModel::assignConsoleEmulator,
+                            onAssignGameEmulator = { game, assignment, launchImmediately ->
+                                libraryViewModel.assignGameEmulator(
+                                    game = game,
+                                    assignment = assignment,
+                                    launchImmediately = launchImmediately,
+                                    currentSettings = settings,
+                                    onQuickStatusChanged = shellViewModel::refreshQuickStatus,
+                                    onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
+                                )
+                            },
+                            onDismissMissingEmulator = libraryViewModel::dismissMissingEmulatorPrompt,
+                            onOpenAndroidPicker = { selectTabCoordinated(KoreTab.ANDROID_APPS) },
+                            onDismissAndroidPicker = shellViewModel::closeAndroidPickerDialog,
+                            onOpenConsoleEmulatorDialog = shellViewModel::openConsoleEmulatorDialog,
+                            onDismissConsoleEmulatorDialog = shellViewModel::closeConsoleEmulatorDialog,
+                            onConsumeCustomCoverPickerRequest = shellViewModel::consumeCustomCoverPickerRequest,
+                            onNavigateToSettings = { selectTabCoordinated(KoreTab.SETTINGS) },
+                            onRefreshStoragePermission = refreshPermissionsAndStatus,
+                            onConsolePageInfoChanged = { current1Based, total ->
+                                libraryConsolePageInfo = if (total > 1) current1Based to total else null
+                            },
+                            onCornerOverlapChanged = shellViewModel::updateCornerCursorOverlap,
+                            modifier = Modifier.fillMaxSize()
+                        )
 
-                            KoreTab.RETRO_ACHIEVEMENTS -> RetroAchievementsScreen(
-                                isConfigured = settings.isRaConfigured,
-                                profile = raState.profile,
-                                isLoading = raState.isLoading,
-                                errorMessage = raState.errorMessage,
-                                isDualCompanionVisible = isAnyDualCompanionVisible,
-                                highlightedGameId = raState.highlightedPlayedGame?.gameId,
-                                hapticsEnabled = settings.focusHapticsEnabled,
-                                adaptiveLayout = adaptiveLayout,
-                                onPlayedGameFocused = { played ->
-                                    raViewModel.onPlayedGameHighlighted(played, settings)
-                                },
-                                onRefresh = {
-                                    raViewModel.refreshProfile(
-                                        settingsSnapshot = settings,
-                                        highlightedLocalGame = libraryState.highlightedGame
-                                    )
-                                },
-                                onNavigateToSettings = { selectTabCoordinated(KoreTab.SETTINGS) },
-                                onNavigateHome = { selectTabCoordinated(KoreTab.LOCAL_LIBRARY) },
-                                modifier = tabModifier
-                            )
-
-                            KoreTab.SETTINGS -> {
-                                if (shellState.showEmulatorManager) {
-                                    EmulatorManagerScreen(
-                                        allGames = libraryState.allGames,
-                                        consoleOverrides = libraryState.consoleOverrides,
-                                        inventory = libraryState.emulatorInventory,
-                                        isScanningEmulators = libraryState.isScanningEmulators,
-                                        focusedConsoleSlug = shellState.focusedEmulatorManagerSlug,
-                                        activeFilter = shellState.emulatorManagerFilter,
-                                        shortcutEvent = shellState.emulatorManagerShortcutEvent,
-                                        isDualScreenModeActive = isDualScreenActive,
-                                        hapticsEnabled = settings.focusHapticsEnabled,
-                                        adaptiveLayout = adaptiveLayout,
-                                        onFocusedConsoleChanged = shellViewModel::setFocusedEmulatorManagerSlug,
-                                        onFilterSelected = shellViewModel::setEmulatorManagerFilter,
-                                        onConsumeShortcut = shellViewModel::consumeEmulatorManagerShortcut,
-                                        onRescanNow = { libraryViewModel.rescanEmulators(silent = false) },
-                                        onAssignConsoleEmulator = libraryViewModel::assignConsoleEmulator,
-                                        onResetConsoleToAuto = libraryViewModel::resetConsoleEmulatorToAuto,
-                                        onSetSecondScreenPolicy = libraryViewModel::setConsoleSecondScreenPolicy,
-                                        onCycleSecondScreenPolicy = libraryViewModel::cycleConsoleSecondScreenPolicy,
-                                        onAssignGameEmulator = { game, assignment ->
-                                            libraryViewModel.assignGameEmulator(
-                                                game = game,
-                                                assignment = assignment,
-                                                launchImmediately = false,
-                                                currentSettings = settings,
-                                                onQuickStatusChanged = shellViewModel::refreshQuickStatus,
-                                                onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
-                                            )
-                                        },
-                                        onResetGameToAuto = libraryViewModel::resetGameEmulatorToAuto,
-                                        onResetAllOverrides = libraryViewModel::resetAllEmulatorOverrides,
-                                        onExportConfigJson = libraryViewModel::exportEmulatorConfigJson,
-                                        onImportConfigJson = libraryViewModel::importEmulatorConfigJson,
-                                        onClose = shellViewModel::closeEmulatorManager,
-                                        modifier = tabModifier
-                                    )
-                                } else {
-                                    val emuCount = libraryState.emulatorInventory.installedStandalone.size +
-                                        libraryState.emulatorInventory.installedRetroArch.size
-                                    val manualCount = libraryState.consoleOverrides.values.count {
-                                        it.hasManualEmulatorOverride
-                                    } + libraryState.allGames.count {
-                                        !it.isAndroidApp && it.hasManualEmulatorOverride
-                                    }
-                                    SettingsScreen(
-                                        uiState = settingsState,
-                                        activeCategory = shellState.activeSettingsCategory,
-                                        isDualScreenModeActive = isDualScreenActive,
-                                        permissionsManager = shellViewModel.permissionsManager,
-                                        scrapeProgress = libraryState.scrapeProgress,
-                                        adaptiveLayout = adaptiveLayout,
-                                        onSelectCategory = shellViewModel::selectSettingsCategory,
-                                        onSetImmersiveMode = settingsViewModel::setImmersiveMode,
-                                        onSetDisplayMode = settingsViewModel::setDisplayMode,
-                                        onSetSwapPrimaryAndSecondaryScreens = settingsViewModel::setSwapPrimaryAndSecondaryScreens,
-                                        onSetAppRefreshRate = settingsViewModel::setAppRefreshRate,
-                                        onSetGridDensity = settingsViewModel::setGridDensity,
-                                        onSetShowHiddenGames = settingsViewModel::setShowHiddenGames,
-                                        onSetCompanionOledDimSeconds = settingsViewModel::setCompanionOledDimSeconds,
-                                        onSetButtonLayout = settingsViewModel::setButtonLayout,
-                                        onSetSwapPhysicalAbSignals = settingsViewModel::setSwapPhysicalAbSignals,
-                                        onSetFocusHaptics = settingsViewModel::setFocusHaptics,
-                                        onSetUiSoundsEnabled = settingsViewModel::setUiSoundsEnabled,
-                                        onSetSmoothRepeatScroll = settingsViewModel::setSmoothRepeatScroll,
-                                        onSetAnalogDeadzone = settingsViewModel::setAnalogDeadzone,
-                                        onSetPersistentSecondaryOverlay = settingsViewModel::setPersistentSecondaryOverlay,
-                                        onSetAutoGamingDnd = settingsViewModel::setAutoGamingDnd,
-                                        onSetShowCompanionTicker = settingsViewModel::setShowCompanionTicker,
-                                        onSaveWorkspaceAndScan = { root, useCustomRoms, customRoms, useCustomMedia, customMedia, useSecondaryRoms, secondaryRoms ->
-                                            libraryViewModel.saveWorkspaceAndScan(
-                                                workspaceRootPath = root,
-                                                useCustomRomsPath = useCustomRoms,
-                                                customRomsPath = customRoms,
-                                                useCustomMediaPath = useCustomMedia,
-                                                customMediaPath = customMedia,
-                                                useSecondaryRomsPath = useSecondaryRoms,
-                                                secondaryRomsPath = secondaryRoms,
-                                                onWorkspaceChanged = { settingsViewModel.refreshWorkspaceStatus() }
-                                            )
-                                        },
-                                        onCreateFullWorkspace = { root, useCustomRoms, customRoms, useCustomMedia, customMedia ->
-                                            libraryViewModel.createFullWorkspace(
-                                                workspaceRootPath = root,
-                                                useCustomRomsPath = useCustomRoms,
-                                                customRomsPath = customRoms,
-                                                useCustomMediaPath = useCustomMedia,
-                                                customMediaPath = customMedia,
-                                                onWorkspaceChanged = { settingsViewModel.refreshWorkspaceStatus() }
-                                            )
-                                        },
-                                        onCreateEsdeRomFolders = { romsPath ->
-                                            libraryViewModel.createEsdeRomFolders(
-                                                explicitRomsPath = romsPath,
-                                                onWorkspaceChanged = { settingsViewModel.refreshWorkspaceStatus() }
-                                            )
-                                        },
-                                        onCreateEsdeMediaFolders = { mediaPath ->
-                                            libraryViewModel.createEsdeMediaFolders(
-                                                explicitMediaPath = mediaPath,
-                                                onWorkspaceChanged = { settingsViewModel.refreshWorkspaceStatus() }
-                                            )
-                                        },
-                                        onScrapeMissing = { libraryViewModel.scrapeAllGames(onlyMissing = true) },
-                                        onRescrapeAll = { libraryViewModel.scrapeAllGames(onlyMissing = false) },
-                                        onCancelScrape = libraryViewModel::cancelActiveScrape,
-                                        onExportFullBackup = settingsViewModel::exportFullBackup,
-                                        onPrepareFullBackupRestore = settingsViewModel::prepareFullBackupRestore,
-                                        onConfirmFullBackupRestore = {
-                                            settingsViewModel.confirmFullBackupRestore(
-                                                onRestored = { libraryViewModel.rescanEmulators(silent = true) }
-                                            )
-                                        },
-                                        onCancelFullBackupRestore = settingsViewModel::cancelFullBackupRestore,
-                                        onExportEmulatorConfig = libraryViewModel::exportEmulatorConfigJson,
-                                        onImportEmulatorConfig = libraryViewModel::importEmulatorConfigJson,
-                                        onClearImageCache = settingsViewModel::clearImageCache,
-                                        onClearUpdateApks = settingsViewModel::clearUpdateApks,
-                                        onConnectRomm = cloudViewModel::login,
-                                        onSaveRaAccount = raViewModel::saveAndSync,
-                                        onSaveGitHubAndCheckUpdates = settingsViewModel::saveGitHubUpdateSettingsAndCheck,
-                                        onSetIncludePreReleases = settingsViewModel::setIncludePreReleases,
-                                        onSetAutoCheckUpdates = settingsViewModel::setAutoCheckUpdates,
-                                        onOpenUpdateDialog = settingsViewModel::openUpdateDialog,
-                                        onClearCredentials = {
-                                            settingsViewModel.clearSavedCredentials {
-                                                cloudViewModel.clearSession()
-                                                raViewModel.clearSession()
-                                            }
-                                        },
-                                        onRefreshStoragePermission = refreshPermissionsAndStatus,
-                                        onNavigateHome = { selectTabCoordinated(KoreTab.LOCAL_LIBRARY) },
-                                        installedEmulatorCount = emuCount,
-                                        detectedRetroArchCoreCount = libraryState.emulatorInventory.detectedCores.size,
-                                        manualOverrideCount = manualCount,
-                                        isScanningEmulators = libraryState.isScanningEmulators,
-                                        onOpenEmulatorManager = { shellViewModel.openEmulatorManager() },
-                                        onRescanEmulatorsNow = { libraryViewModel.rescanEmulators(silent = false) },
-                                        isSettingsTextEditing = isSettingsTextEditing,
-                                        settingsNavEvents = shellViewModel.settingsNavEvents,
-                                        onSetSettingsTextEditing = shellViewModel::setSettingsTextEditing,
-                                        onCornerOverlapChanged = shellViewModel::updateCornerCursorOverlap,
-                                        modifier = tabModifier
+                        KoreTab.ANDROID_APPS -> AndroidAppsScreen(
+                            installedApps = libraryState.installedApps,
+                            pinnedGames = libraryState.allGames,
+                            hiddenPackages = settings.hiddenAndroidPackages,
+                            inlineFeedback = settingsState.inlineFeedback["android_apps"],
+                            hapticsEnabled = settings.focusHapticsEnabled,
+                            uiSoundsEnabled = settings.uiSoundsEnabled,
+                            adaptiveLayout = adaptiveLayout,
+                            gridNavEvents = shellViewModel.gridNavEvents,
+                            pageShortcutEvents = shellViewModel.pageShortcutEvents,
+                            focusSearchRequestTick = focusSearchRequestTick,
+                            quickActionBarRequestTick = quickActionBarRequestTick,
+                            onEnsureAppsLoaded = libraryViewModel::ensureInstalledAppsLoaded,
+                            onSetTextEditing = shellViewModel::setSettingsTextEditing,
+                            onHighlightedPackageChanged = shellViewModel::setHighlightedAndroidPackage,
+                            onLaunchPinnedGame = launchGameCoordinated,
+                            onLaunchUnpinnedApp = { app ->
+                                shellViewModel.launchInstalledAppFromDrawer(
+                                    app = app,
+                                    persistentSecondaryOverlay = settings.persistentSecondaryOverlay,
+                                    onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
+                                )
+                            },
+                            onTogglePinToHome = libraryViewModel::toggleInstalledAndroidGame,
+                            onToggleHiddenPackage = settingsViewModel::setAndroidPackageHidden,
+                            onOpenSystemSettings = {
+                                runCatching {
+                                    context.startActivity(
+                                        shellViewModel.permissionsManager.createSystemSettingsIntent()
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                     )
                                 }
+                            },
+                            onSwitchDefaultHome = {
+                                runCatching {
+                                    context.startActivity(
+                                        shellViewModel.permissionsManager.createSwitchHomeLauncherIntent()
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        KoreTab.CLOUD_LIBRARY -> CloudLibraryScreen(
+                            isRommConfigured = settings.isRommConfigured,
+                            rommServerUrl = settings.rommBaseUrl,
+                            rommUsername = settings.rommUsername,
+                            rommAuthMode = settings.rommAuthMode,
+                            platforms = cloudState.platforms,
+                            selectedPlatform = cloudState.selectedPlatform,
+                            cloudRoms = cloudState.roms,
+                            localGames = libraryState.allGames,
+                            downloads = cloudState.downloads,
+                            isLoading = cloudState.isLoading,
+                            errorMessage = cloudState.errorMessage,
+                            hapticsEnabled = settings.focusHapticsEnabled,
+                            uiSoundsEnabled = settings.uiSoundsEnabled,
+                            isTextEditing = isSettingsTextEditing,
+                            isDualCompanionVisible = isAnyDualCompanionVisible,
+                            highlightedPlatformId = cloudState.highlightedPlatform?.id,
+                            highlightedRomId = cloudState.highlightedRom?.id,
+                            adaptiveLayout = adaptiveLayout,
+                            gridNavEvents = shellViewModel.gridNavEvents,
+                            quickActionBarRequestTick = quickActionBarRequestTick,
+                            onSetTextEditing = shellViewModel::setSettingsTextEditing,
+                            onLogin = cloudViewModel::login,
+                            onSignOut = cloudViewModel::signOut,
+                            onPlatformFocused = cloudViewModel::onPlatformHighlighted,
+                            onRomFocused = { rom -> cloudViewModel.onRomHighlighted(rom, settings) },
+                            onRefreshPlatforms = { cloudViewModel.refreshPlatforms(settingsSnapshot = settings) },
+                            onOpenPlatform = { platform -> cloudViewModel.openPlatform(platform, settings) },
+                            onClosePlatform = cloudViewModel::closePlatform,
+                            onDownloadRom = { rom ->
+                                cloudViewModel.downloadRom(
+                                    rom = rom,
+                                    currentSettings = settings,
+                                    onDownloaded = libraryViewModel::indexDownloadedRom
+                                )
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        KoreTab.RETRO_ACHIEVEMENTS -> RetroAchievementsScreen(
+                            isConfigured = settings.isRaConfigured,
+                            raUsername = settings.raUsername,
+                            profile = raState.profile,
+                            isLoading = raState.isLoading,
+                            errorMessage = raState.errorMessage,
+                            uiSoundsEnabled = settings.uiSoundsEnabled,
+                            isTextEditing = isSettingsTextEditing,
+                            isDualCompanionVisible = isAnyDualCompanionVisible,
+                            highlightedGameId = raState.highlightedPlayedGame?.gameId,
+                            hapticsEnabled = settings.focusHapticsEnabled,
+                            adaptiveLayout = adaptiveLayout,
+                            gridNavEvents = shellViewModel.gridNavEvents,
+                            quickActionBarRequestTick = quickActionBarRequestTick,
+                            onSetTextEditing = shellViewModel::setSettingsTextEditing,
+                            onLogin = raViewModel::saveAndSync,
+                            onSignOut = raViewModel::signOut,
+                            onPlayedGameFocused = { played ->
+                                raViewModel.onPlayedGameHighlighted(played, settings)
+                            },
+                            onRefresh = {
+                                raViewModel.refreshProfile(
+                                    settingsSnapshot = settings,
+                                    highlightedLocalGame = libraryState.highlightedGame
+                                )
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        KoreTab.DOWNLOADS -> DownloadsScreen(
+                            downloads = cloudState.downloads,
+                            localGames = libraryState.allGames,
+                            scrapeProgress = libraryState.scrapeProgress,
+                            updateCheckState = settingsState.updateCheckState,
+                            apkDownloadState = settingsState.apkDownloadState,
+                            inlineFeedback = settingsState.inlineFeedback,
+                            isRommConfigured = settings.isRommConfigured,
+                            showCloudPage = settings.showCloudPage,
+                            freeStorageBytes = settingsState.hardwareTelemetry.storageFreeBytes,
+                            hapticsEnabled = settings.focusHapticsEnabled,
+                            uiSoundsEnabled = settings.uiSoundsEnabled,
+                            adaptiveLayout = adaptiveLayout,
+                            gridNavEvents = shellViewModel.gridNavEvents,
+                            pageShortcutEvents = shellViewModel.pageShortcutEvents,
+                            quickActionBarRequestTick = quickActionBarRequestTick,
+                            onCancelDownload = cloudViewModel::cancelDownload,
+                            onRetryDownload = { task ->
+                                cloudViewModel.retryDownload(
+                                    romId = task.romId,
+                                    currentSettings = settings,
+                                    onDownloaded = libraryViewModel::indexDownloadedRom
+                                )
+                            },
+                            onClearFinishedDownloads = cloudViewModel::clearFinishedDownloads,
+                            onLaunchGame = launchGameCoordinated,
+                            onOpenCloudPage = {
+                                if (settings.showCloudPage) {
+                                    selectTabCoordinated(KoreTab.CLOUD_LIBRARY)
+                                }
+                            },
+                            onScrapeMissing = { libraryViewModel.scrapeAllGames(onlyMissing = true) },
+                            onRescrapeAll = { libraryViewModel.scrapeAllGames(onlyMissing = false) },
+                            onCancelScrape = libraryViewModel::cancelActiveScrape,
+                            onCheckUpdates = {
+                                if (settings.isGitHubUpdatesConfigured) {
+                                    settingsViewModel.checkForGitHubUpdates(manual = true)
+                                } else {
+                                    shellViewModel.selectSettingsCategory(SettingsCategory.UPDATES_ABOUT)
+                                    selectTabCoordinated(KoreTab.SETTINGS)
+                                }
+                            },
+                            onOpenUpdateDialog = settingsViewModel::openUpdateDialog,
+                            onCancelApkUpdate = settingsViewModel::cancelApkUpdateDownload,
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        KoreTab.SETTINGS -> {
+                            if (shellState.showEmulatorManager) {
+                                EmulatorManagerScreen(
+                                    allGames = libraryState.allGames,
+                                    consoleOverrides = libraryState.consoleOverrides,
+                                    inventory = libraryState.emulatorInventory,
+                                    isScanningEmulators = libraryState.isScanningEmulators,
+                                    focusedConsoleSlug = shellState.focusedEmulatorManagerSlug,
+                                    activeFilter = shellState.emulatorManagerFilter,
+                                    shortcutEvent = shellState.emulatorManagerShortcutEvent,
+                                    isDualScreenModeActive = isDualScreenActive,
+                                    hapticsEnabled = settings.focusHapticsEnabled,
+                                    adaptiveLayout = adaptiveLayout,
+                                    onFocusedConsoleChanged = shellViewModel::setFocusedEmulatorManagerSlug,
+                                    onFilterSelected = shellViewModel::setEmulatorManagerFilter,
+                                    onConsumeShortcut = shellViewModel::consumeEmulatorManagerShortcut,
+                                    onRescanNow = { libraryViewModel.rescanEmulators(silent = false) },
+                                    onAssignConsoleEmulator = libraryViewModel::assignConsoleEmulator,
+                                    onResetConsoleToAuto = libraryViewModel::resetConsoleEmulatorToAuto,
+                                    onSetSecondScreenPolicy = libraryViewModel::setConsoleSecondScreenPolicy,
+                                    onCycleSecondScreenPolicy = libraryViewModel::cycleConsoleSecondScreenPolicy,
+                                    onAssignGameEmulator = { game, assignment ->
+                                        libraryViewModel.assignGameEmulator(
+                                            game = game,
+                                            assignment = assignment,
+                                            launchImmediately = false,
+                                            currentSettings = settings,
+                                            onQuickStatusChanged = shellViewModel::refreshQuickStatus,
+                                            onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
+                                        )
+                                    },
+                                    onResetGameToAuto = libraryViewModel::resetGameEmulatorToAuto,
+                                    onResetAllOverrides = libraryViewModel::resetAllEmulatorOverrides,
+                                    onExportConfigJson = libraryViewModel::exportEmulatorConfigJson,
+                                    onImportConfigJson = libraryViewModel::importEmulatorConfigJson,
+                                    onClose = shellViewModel::closeEmulatorManager,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                val emuCount = libraryState.emulatorInventory.installedStandalone.size +
+                                    libraryState.emulatorInventory.installedRetroArch.size
+                                val manualCount = libraryState.consoleOverrides.values.count {
+                                    it.hasManualEmulatorOverride
+                                } + libraryState.allGames.count {
+                                    !it.isAndroidApp && it.hasManualEmulatorOverride
+                                }
+                                SettingsScreen(
+                                    uiState = settingsState,
+                                    activeCategory = shellState.activeSettingsCategory,
+                                    focusZone = shellState.settingsFocusZone,
+                                    isDualScreenModeActive = isDualScreenActive,
+                                    permissionsManager = shellViewModel.permissionsManager,
+                                    scrapeProgress = libraryState.scrapeProgress,
+                                    adaptiveLayout = adaptiveLayout,
+                                    onSelectCategory = shellViewModel::selectSettingsCategory,
+                                    onFocusZoneChanged = shellViewModel::setSettingsFocusZone,
+                                    onSetImmersiveMode = settingsViewModel::setImmersiveMode,
+                                    onSetDisplayMode = settingsViewModel::setDisplayMode,
+                                    onSetSwapPrimaryAndSecondaryScreens = settingsViewModel::setSwapPrimaryAndSecondaryScreens,
+                                    onSetAppRefreshRate = settingsViewModel::setAppRefreshRate,
+                                    onSetGridDensity = settingsViewModel::setGridDensity,
+                                    onSetShowHiddenGames = settingsViewModel::setShowHiddenGames,
+                                    onSetShowCloudPage = settingsViewModel::setShowCloudPage,
+                                    onSetShowTrophiesPage = settingsViewModel::setShowTrophiesPage,
+                                    onSetCompanionOledDimSeconds = settingsViewModel::setCompanionOledDimSeconds,
+                                    onSetButtonLayout = settingsViewModel::setButtonLayout,
+                                    onSetSwapPhysicalAbSignals = settingsViewModel::setSwapPhysicalAbSignals,
+                                    onSetFocusHaptics = settingsViewModel::setFocusHaptics,
+                                    onSetUiSoundsEnabled = settingsViewModel::setUiSoundsEnabled,
+                                    onSetSmoothRepeatScroll = settingsViewModel::setSmoothRepeatScroll,
+                                    onSetAnalogDeadzone = settingsViewModel::setAnalogDeadzone,
+                                    onSetPersistentSecondaryOverlay = settingsViewModel::setPersistentSecondaryOverlay,
+                                    onSetAutoGamingDnd = settingsViewModel::setAutoGamingDnd,
+                                    onSetShowCompanionTicker = settingsViewModel::setShowCompanionTicker,
+                                    onSaveWorkspaceAndScan = { root, useCustomRoms, customRoms, useCustomMedia, customMedia, useSecondaryRoms, secondaryRoms ->
+                                        libraryViewModel.saveWorkspaceAndScan(
+                                            workspaceRootPath = root,
+                                            useCustomRomsPath = useCustomRoms,
+                                            customRomsPath = customRoms,
+                                            useCustomMediaPath = useCustomMedia,
+                                            customMediaPath = customMedia,
+                                            useSecondaryRomsPath = useSecondaryRoms,
+                                            secondaryRomsPath = secondaryRoms,
+                                            onWorkspaceChanged = { settingsViewModel.refreshWorkspaceStatus() }
+                                        )
+                                    },
+                                    onCreateFullWorkspace = { root, useCustomRoms, customRoms, useCustomMedia, customMedia ->
+                                        libraryViewModel.createFullWorkspace(
+                                            workspaceRootPath = root,
+                                            useCustomRomsPath = useCustomRoms,
+                                            customRomsPath = customRoms,
+                                            useCustomMediaPath = useCustomMedia,
+                                            customMediaPath = customMedia,
+                                            onWorkspaceChanged = { settingsViewModel.refreshWorkspaceStatus() }
+                                        )
+                                    },
+                                    onCreateEsdeRomFolders = { romsPath ->
+                                        libraryViewModel.createEsdeRomFolders(
+                                            explicitRomsPath = romsPath,
+                                            onWorkspaceChanged = { settingsViewModel.refreshWorkspaceStatus() }
+                                        )
+                                    },
+                                    onCreateEsdeMediaFolders = { mediaPath ->
+                                        libraryViewModel.createEsdeMediaFolders(
+                                            explicitMediaPath = mediaPath,
+                                            onWorkspaceChanged = { settingsViewModel.refreshWorkspaceStatus() }
+                                        )
+                                    },
+                                    onScrapeMissing = { libraryViewModel.scrapeAllGames(onlyMissing = true) },
+                                    onRescrapeAll = { libraryViewModel.scrapeAllGames(onlyMissing = false) },
+                                    onCancelScrape = libraryViewModel::cancelActiveScrape,
+                                    onExportFullBackup = settingsViewModel::exportFullBackup,
+                                    onPrepareFullBackupRestore = settingsViewModel::prepareFullBackupRestore,
+                                    onConfirmFullBackupRestore = {
+                                        settingsViewModel.confirmFullBackupRestore(
+                                            onRestored = { libraryViewModel.rescanEmulators(silent = true) }
+                                        )
+                                    },
+                                    onCancelFullBackupRestore = settingsViewModel::cancelFullBackupRestore,
+                                    onExportEmulatorConfig = libraryViewModel::exportEmulatorConfigJson,
+                                    onImportEmulatorConfig = libraryViewModel::importEmulatorConfigJson,
+                                    onClearImageCache = settingsViewModel::clearImageCache,
+                                    onClearUpdateApks = settingsViewModel::clearUpdateApks,
+                                    onSaveGitHubAndCheckUpdates = settingsViewModel::saveGitHubUpdateSettingsAndCheck,
+                                    onSetIncludePreReleases = settingsViewModel::setIncludePreReleases,
+                                    onSetAutoCheckUpdates = settingsViewModel::setAutoCheckUpdates,
+                                    onOpenUpdateDialog = settingsViewModel::openUpdateDialog,
+                                    onClearCredentials = {
+                                        settingsViewModel.clearSavedCredentials {
+                                            cloudViewModel.clearSession()
+                                            raViewModel.clearSession()
+                                        }
+                                    },
+                                    onRefreshStoragePermission = refreshPermissionsAndStatus,
+                                    installedEmulatorCount = emuCount,
+                                    detectedRetroArchCoreCount = libraryState.emulatorInventory.detectedCores.size,
+                                    manualOverrideCount = manualCount,
+                                    isScanningEmulators = libraryState.isScanningEmulators,
+                                    onOpenEmulatorManager = { shellViewModel.openEmulatorManager() },
+                                    onRescanEmulatorsNow = { libraryViewModel.rescanEmulators(silent = false) },
+                                    isSettingsTextEditing = isSettingsTextEditing,
+                                    settingsNavEvents = shellViewModel.settingsNavEvents,
+                                    onSetSettingsTextEditing = shellViewModel::setSettingsTextEditing,
+                                    onCornerOverlapChanged = shellViewModel::updateCornerCursorOverlap,
+                                    modifier = Modifier.fillMaxSize()
+                                )
                             }
                         }
                     }
-
-                    renderActiveTab(Modifier.fillMaxSize())
                 }
             }
         }
@@ -1231,48 +1233,112 @@ fun MainAppDeck(
         val (dynamicLegendHints, dynamicConfirmLabel, dynamicBackLabel) = remember(
             shellState.currentTab,
             shellState.showEmulatorManager,
+            shellState.settingsFocusZone,
             libraryState.selectedConsoleSlug,
             libraryState.activeShelf,
-            libraryState.highlightedGame,
+            cloudState.selectedPlatform,
+            settings.isRommConfigured,
+            settings.isRaConfigured,
             isDualScreenActive
         ) {
             val isInGameGrid = libraryState.selectedConsoleSlug != null ||
                 libraryState.activeShelf != LibraryShelf.AllConsoles
-            when {
-                shellState.currentTab == KoreTab.SETTINGS && shellState.showEmulatorManager -> Triple(
+            when (shellState.currentTab) {
+                KoreTab.HOME -> Triple(
                     listOf(
-                        DynamicLegendHint("L2/R2", "Filter"),
-                        DynamicLegendHint("X", "Reset Auto"),
-                        DynamicLegendHint("Y", if (isDualScreenActive) "2nd Screen" else "Inspector"),
-                        DynamicLegendHint("START", "Tools")
-                    ),
-                    "Pick Core",
-                    "Settings"
-                )
-                shellState.currentTab == KoreTab.SETTINGS -> Triple(
-                    listOf(DynamicLegendHint("L2/R2", "Category")),
-                    null,
-                    "Home"
-                )
-                shellState.currentTab == KoreTab.LOCAL_LIBRARY && isInGameGrid -> Triple(
-                    listOf(
-                        DynamicLegendHint("L2/R2", "A–Z"),
                         DynamicLegendHint("X", "Actions"),
-                        DynamicLegendHint("Y", "Fav"),
-                        DynamicLegendHint("SELECT", "Search")
-                    ),
-                    "Launch",
-                    "Consoles"
-                )
-                shellState.currentTab == KoreTab.LOCAL_LIBRARY -> Triple(
-                    listOf(
+                        DynamicLegendHint("Y", "Fav / Unpin"),
                         DynamicLegendHint("SELECT", "Search"),
                         DynamicLegendHint("START", "Surprise")
                     ),
-                    "Open",
+                    "Launch",
                     null
                 )
-                else -> Triple(emptyList(), null, "Home")
+
+                KoreTab.LOCAL_LIBRARY -> if (isInGameGrid) {
+                    Triple(
+                        listOf(
+                            DynamicLegendHint("L2/R2", "A–Z"),
+                            DynamicLegendHint("X", "Actions"),
+                            DynamicLegendHint("Y", "Fav"),
+                            DynamicLegendHint("SELECT", "Search")
+                        ),
+                        "Launch",
+                        "Consoles"
+                    )
+                } else {
+                    Triple(
+                        listOf(
+                            DynamicLegendHint("SELECT", "Search"),
+                            DynamicLegendHint("START", "Surprise")
+                        ),
+                        "Open",
+                        null
+                    )
+                }
+
+                KoreTab.ANDROID_APPS -> Triple(
+                    listOf(
+                        DynamicLegendHint("X", "Hide"),
+                        DynamicLegendHint("Y", "Pin Home"),
+                        DynamicLegendHint("SELECT", "Search"),
+                        DynamicLegendHint("START", "Filter")
+                    ),
+                    "Launch",
+                    null
+                )
+
+                KoreTab.CLOUD_LIBRARY -> Triple(
+                    if (settings.isRommConfigured) {
+                        listOf(DynamicLegendHint("START", "Sync"))
+                    } else {
+                        emptyList()
+                    },
+                    if (settings.isRommConfigured) "Select" else "Edit / Sign In",
+                    if (cloudState.selectedPlatform != null) "Platforms" else null
+                )
+
+                KoreTab.RETRO_ACHIEVEMENTS -> Triple(
+                    if (settings.isRaConfigured) {
+                        listOf(DynamicLegendHint("START", "Sync"))
+                    } else {
+                        emptyList()
+                    },
+                    if (settings.isRaConfigured) null else "Edit / Sign In",
+                    null
+                )
+
+                KoreTab.DOWNLOADS -> Triple(
+                    listOf(
+                        DynamicLegendHint("X", "Clear Done"),
+                        DynamicLegendHint("START", "Scrape Art")
+                    ),
+                    "Select",
+                    null
+                )
+
+                KoreTab.SETTINGS -> when {
+                    shellState.showEmulatorManager -> Triple(
+                        listOf(
+                            DynamicLegendHint("L2/R2", "Filter"),
+                            DynamicLegendHint("X", "Reset Auto"),
+                            DynamicLegendHint("Y", if (isDualScreenActive) "2nd Screen" else "Inspector"),
+                            DynamicLegendHint("START", "Tools")
+                        ),
+                        "Pick Core",
+                        "Settings"
+                    )
+                    shellState.settingsFocusZone == SettingsFocusZone.CATEGORY_CONTENT -> Triple(
+                        listOf(DynamicLegendHint("LB/RB", "Pages")),
+                        "Toggle / Edit",
+                        "Categories"
+                    )
+                    else -> Triple(
+                        listOf(DynamicLegendHint("LB/RB", "Pages")),
+                        "Enter Pane",
+                        null
+                    )
+                }
             }
         }
 
@@ -1309,15 +1375,13 @@ fun MainAppDeck(
                         tabs = shellState.tabs,
                         currentTab = shellState.currentTab,
                         inputMode = shellState.activeInputMode,
-                        shelfActions = homeShelfActions,
-                        focusedShelfIndex = focusedHomeShelfIndex,
-                        pageBadgeText = homeConsolePageInfo?.let { (cur, tot) -> "Page $cur / $tot" },
+                        shelfActions = emptyList(),
+                        focusedShelfIndex = null,
+                        pageBadgeText = libraryConsolePageInfo?.let { (cur, tot) -> "Page $cur / $tot" },
                         showSingleScreenUtilities = !isAnyDualCompanionVisible,
                         deviceQuickStatus = shellState.deviceQuickStatus,
                         onSelectTab = selectTabCoordinated,
-                        onOpenAllApps = {
-                            shellViewModel.openAllAppsSheet(libraryViewModel::ensureInstalledAppsLoaded)
-                        }
+                        hasActiveDownloadsOrJobs = hasActiveDownloadsOrJobs
                     )
                     mainContentBody(
                         Modifier
@@ -1326,7 +1390,6 @@ fun MainAppDeck(
                     )
                 }
 
-                // Floating 0.6s-idle bottom-left and bottom-right corner glyphs (25% ghost opacity on cursor overlap)
                 FloatingCornerPromptsOverlay(
                     visible = shellState.areCornerPromptsVisible,
                     overlapBottomLeft = shellState.cornerCursorOverlap.bottomLeft,
@@ -1337,50 +1400,155 @@ fun MainAppDeck(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Edge-to-edge ambient AMOLED progress lines along top (Cyan) and bottom (Green + Light Purple)
                 PrimaryEdgeProgressOverlay(
                     state = edgeProgressState,
                     insets = WindowInsets(0, 0, 0, 0),
                     modifier = Modifier.fillMaxSize()
                 )
 
-                if (shellState.dialogs.showAllAppsSheet) {
-                    val pinnedPackages = libraryState.allGames
-                        .filter { it.isAndroidApp }
-                        .map { it.filePath }
-                        .toSet()
-                    AllAppsDrawerDialog(
-                        installedApps = libraryState.installedApps,
-                        pinnedAndroidPackages = pinnedPackages,
-                        maxListHeight = adaptiveLayout.maxDialogListHeight,
-                        onLaunchApp = { app ->
-                            shellViewModel.launchInstalledAppFromDrawer(
-                                app = app,
-                                persistentSecondaryOverlay = settings.persistentSecondaryOverlay,
-                                onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
+                // Host shared game dialogs (Quick Actions, Metadata Editor, Collections, Surprise Me,
+                // and Missing Emulator picker) when active on Home, Downloads, or Companion triggers.
+                if (shellState.currentTab != KoreTab.LOCAL_LIBRARY) {
+                    var shellSingleGameEmulatorPicker by remember { mutableStateOf<GameEntity?>(null) }
+
+                    val quickActionGame = remember(shellState.dialogs.quickActionGameId, libraryState.allGames) {
+                        shellState.dialogs.quickActionGameId?.let { id ->
+                            libraryState.allGames.firstOrNull { it.id == id }
+                        }
+                    }
+                    if (quickActionGame != null) {
+                        val memberIds = remember(quickActionGame.id, libraryState.collectionGameRefs) {
+                            libraryState.collectionGameRefs
+                                .filter { it.gameId == quickActionGame.id }
+                                .mapTo(HashSet()) { it.collectionId }
+                        }
+                        QuickGameActionSheetDialog(
+                            game = quickActionGame,
+                            collections = libraryState.collections,
+                            memberCollectionIds = memberIds,
+                            onLaunch = { launchGameCoordinated(quickActionGame) },
+                            onToggleFavorite = { libraryViewModel.toggleGameFavorite(quickActionGame) },
+                            onOpenMetadataEditor = {
+                                raViewModel.clearMd5VerificationState()
+                                shellViewModel.openGameMetadataEditor(quickActionGame.id)
+                            },
+                            onOpenEmulatorPicker = { shellSingleGameEmulatorPicker = quickActionGame },
+                            onToggleCollection = { collId, include ->
+                                libraryViewModel.toggleGameInCollection(quickActionGame.id, collId, include)
+                            },
+                            onScrapeArt = { libraryViewModel.scrapeSingleGame(quickActionGame) },
+                            onToggleHidden = {
+                                libraryViewModel.setGameHidden(quickActionGame, !quickActionGame.isHidden)
+                            },
+                            onRemoveFromContinuePlaying = if (quickActionGame.lastPlayedAt != null) {
+                                { libraryViewModel.removeFromContinuePlaying(quickActionGame) }
+                            } else {
+                                null
+                            },
+                            onDismiss = shellViewModel::closeQuickActionSheet
+                        )
+                    }
+
+                    val editingGame = remember(shellState.dialogs.editingGameId, libraryState.allGames) {
+                        shellState.dialogs.editingGameId?.let { id ->
+                            libraryState.allGames.firstOrNull { it.id == id }
+                        }
+                    }
+                    if (editingGame != null) {
+                        val memberIds = remember(editingGame.id, libraryState.collectionGameRefs) {
+                            libraryState.collectionGameRefs
+                                .filter { it.gameId == editingGame.id }
+                                .mapTo(HashSet()) { it.collectionId }
+                        }
+                        PerGameMetadataEditorDialog(
+                            game = editingGame,
+                            collections = libraryState.collections,
+                            initialCollectionIds = memberIds,
+                            md5State = md5VerificationState,
+                            isRaConfigured = settings.showTrophiesPage && settings.isRaConfigured,
+                            maxContentHeight = adaptiveLayout.maxDialogListHeight,
+                            onVerifyMd5 = { raViewModel.verifyGameByMd5(editingGame, settings) },
+                            onScrapeArt = { libraryViewModel.scrapeSingleGame(editingGame) },
+                            onSave = { customTitle, customCoverUri, clearCover, fav, hidden, policy, collIds ->
+                                libraryViewModel.saveGameMetadata(
+                                    editingGame,
+                                    customTitle,
+                                    customCoverUri,
+                                    clearCover,
+                                    fav,
+                                    hidden,
+                                    policy,
+                                    collIds
+                                )
+                            },
+                            onDismiss = {
+                                raViewModel.clearMd5VerificationState()
+                                shellViewModel.closeGameMetadataEditor()
+                            }
+                        )
+                    }
+
+                    if (shellState.dialogs.showCollectionsManager) {
+                        CollectionsManagerDialog(
+                            collections = libraryState.collections,
+                            onCreateCollection = libraryViewModel::createCollection,
+                            onRenameCollection = libraryViewModel::renameCollection,
+                            onDeleteCollection = libraryViewModel::deleteCollection,
+                            onDismiss = shellViewModel::closeCollectionsManager
+                        )
+                    }
+
+                    val surpriseGame = remember(shellState.dialogs.surpriseMeGameId, libraryState.allGames) {
+                        shellState.dialogs.surpriseMeGameId?.let { id ->
+                            libraryState.allGames.firstOrNull { it.id == id }
+                        }
+                    }
+                    if (surpriseGame != null) {
+                        SurpriseMeDialog(
+                            game = surpriseGame,
+                            onPlayNow = { launchGameCoordinated(surpriseGame) },
+                            onRollAgain = { triggerSurpriseMeCoordinated(surpriseGame.id) },
+                            onDismiss = shellViewModel::closeSurpriseMeDialog
+                        )
+                    }
+
+                    val activeMissingPrompt = libraryState.missingEmulatorPrompt
+                        ?: shellSingleGameEmulatorPicker?.let { game ->
+                            MissingEmulatorPrompt(
+                                game = game,
+                                recommendedPresets = ConsoleCatalog.presetsForConsole(game.consoleSlug),
+                                installedApps = libraryState.installedApps,
+                                isMissingAlert = false
                             )
-                        },
-                        onTogglePinToAndroidFolder = libraryViewModel::toggleInstalledAndroidGame,
-                        onOpenAndroidSettings = {
-                            shellViewModel.closeAllAppsSheet()
-                            runCatching {
-                                context.startActivity(
-                                    shellViewModel.permissionsManager.createSystemSettingsIntent()
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+
+                    if (activeMissingPrompt != null) {
+                        val promptGame = activeMissingPrompt.game
+                        UnifiedEmulatorPickerDialog(
+                            consoleSlug = promptGame.consoleSlug,
+                            consoleOverride = libraryState.consoleOverrides[promptGame.consoleSlug],
+                            inventory = libraryState.emulatorInventory,
+                            targetGame = promptGame,
+                            isMissingAlert = activeMissingPrompt.isMissingAlert,
+                            hapticsEnabled = settings.focusHapticsEnabled,
+                            maxContentHeight = adaptiveLayout.maxDialogListHeight,
+                            onSelectAssignment = { assignment, launchImmediately ->
+                                shellSingleGameEmulatorPicker = null
+                                libraryViewModel.assignGameEmulator(
+                                    game = promptGame,
+                                    assignment = assignment,
+                                    launchImmediately = launchImmediately,
+                                    currentSettings = settings,
+                                    onQuickStatusChanged = shellViewModel::refreshQuickStatus,
+                                    onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
                                 )
+                            },
+                            onDismiss = {
+                                shellSingleGameEmulatorPicker = null
+                                libraryViewModel.dismissMissingEmulatorPrompt()
                             }
-                        },
-                        onSwitchDefaultLauncher = {
-                            shellViewModel.closeAllAppsSheet()
-                            runCatching {
-                                context.startActivity(
-                                    shellViewModel.permissionsManager.createSwitchHomeLauncherIntent()
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                )
-                            }
-                        },
-                        onDismiss = shellViewModel::closeAllAppsSheet
-                    )
+                        )
+                    }
                 }
 
                 if (settingsState.showUpdateDialog && availableRelease != null) {
@@ -1396,7 +1564,6 @@ fun MainAppDeck(
                     )
                 }
 
-                // Universal single-window inline modal overlay host
                 TopScreenModalOverlayHost(
                     state = topScreenModalHost,
                     modifier = Modifier.fillMaxSize()

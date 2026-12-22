@@ -145,6 +145,9 @@ class CoreUpgradesUnitTest {
             landscapeTopBarMode = LandscapeTopBarMode.ALWAYS_HOVER,
             hideEmptyConsoles = false,
             showHiddenGames = true,
+            showCloudPage = false,
+            showTrophiesPage = false,
+            hiddenAndroidPackages = setOf("com.oem.bloat1", "com.oem.bloat2"),
             companionOledDimSeconds = 60,
             analogDeadzone = 0.30f,
             smoothRepeatScroll = true,
@@ -165,6 +168,16 @@ class CoreUpgradesUnitTest {
             romMd5Hash = "abcdef1234567890abcdef1234567890",
             raGameId = 1445
         )
+        val pinnedAndroid = GameEntity(
+            id = "android::com.playdigious.deadcells.mobile",
+            consoleSlug = "android",
+            title = "Dead Cells",
+            cleanSearchTitle = "dead cells",
+            filePath = "com.playdigious.deadcells.mobile",
+            fileName = "com.playdigious.deadcells.mobile",
+            fileSizeBytes = 0L,
+            isAndroidApp = true
+        )
         val consoleOverride = ConsoleOverrideEntity(
             consoleSlug = "nds",
             preferredPresetId = "melonds",
@@ -181,7 +194,7 @@ class CoreUpgradesUnitTest {
         val json = FullBackupCodec.serialize(
             settings = settings,
             consoleOverrides = listOf(consoleOverride),
-            games = listOf(game),
+            games = listOf(game, pinnedAndroid),
             collections = listOf(collection),
             collectionRefs = listOf(ref),
             exportedAtMs = 9999L
@@ -195,6 +208,10 @@ class CoreUpgradesUnitTest {
         assertEquals(DisplayMode.DUAL_SCREEN.name, parsed.settings.displayMode)
         assertEquals(AppRefreshRate.HZ_120.name, parsed.settings.appRefreshRate)
         assertEquals(LandscapeTopBarMode.ALWAYS_HOVER.name, parsed.settings.landscapeTopBarMode)
+        assertFalse(parsed.settings.showCloudPage)
+        assertFalse(parsed.settings.showTrophiesPage)
+        assertEquals(listOf("com.oem.bloat1", "com.oem.bloat2"), parsed.settings.hiddenAndroidPackages)
+        assertEquals(listOf("com.playdigious.deadcells.mobile"), parsed.pinnedAndroidPackages)
         assertEquals(60, parsed.settings.companionOledDimSeconds)
         assertEquals(0.30f, parsed.settings.analogDeadzone, 0.001f)
         assertEquals("/storage/1234-5678/ROMs", parsed.settings.secondaryRomsPath)
@@ -206,11 +223,12 @@ class CoreUpgradesUnitTest {
             listOf(FullBackupCodec.gamePortableKey("gba", "Metroid Fusion (USA).gba")),
             parsed.collections.first().gameKeys
         )
-        assertEquals(1, parsed.games.size)
-        assertEquals("Metroid Fusion DX", parsed.games.first().customTitle)
-        assertTrue(parsed.games.first().isFavorite)
-        assertEquals(7_200_000L, parsed.games.first().totalPlayTimeMs)
-        assertEquals(SecondScreenLaunchPolicy.KEEP_COMPANION_OVERLAY.storageKey, parsed.games.first().secondScreenMode)
+        assertEquals(2, parsed.games.size)
+        val restoredRom = parsed.games.first { it.consoleSlug == "gba" }
+        assertEquals("Metroid Fusion DX", restoredRom.customTitle)
+        assertTrue(restoredRom.isFavorite)
+        assertEquals(7_200_000L, restoredRom.totalPlayTimeMs)
+        assertEquals(SecondScreenLaunchPolicy.KEEP_COMPANION_OVERLAY.storageKey, restoredRom.secondScreenMode)
     }
 
     @Test
@@ -354,18 +372,81 @@ class CoreUpgradesUnitTest {
     }
 
     @Test
-    fun fileNameSanitizers_blockTraversalAndMalformedSegments() {
-        val romm = RommClient()
-        assertEquals("Super Mario World (USA).sfc", romm.sanitizeRomFileName("Super Mario World (USA).sfc", 42))
-        assertEquals("payload.bin", romm.sanitizeRomFileName("../../etc/payload.bin", 42))
-        assertEquals("payload.bin", romm.sanitizeRomFileName("..\\..\\payload.bin", 42))
-        assertEquals("rom_42.bin", romm.sanitizeRomFileName("..", 42))
-        assertEquals("rom_42.bin", romm.sanitizeRomFileName("   ", 42))
+    fun fileNameSanitizers_andRommTransferEngine_normalizeUrlsPreCheckLowStorageAndPersistHistory() {
+        val tempDir = Files.createTempDirectory("koreds_romm_engine").toFile()
+        try {
+            assertEquals("http://192.168.1.50:8080", RommClient.normalizeServerUrl("192.168.1.50:8080/"))
+            assertEquals("http://romm.local:8080", RommClient.normalizeServerUrl("romm.local:8080"))
+            assertEquals("https://romm.example.com", RommClient.normalizeServerUrl("romm.example.com/"))
+            assertEquals("https://romm.example.com:8443", RommClient.normalizeServerUrl("https://romm.example.com:8443/"))
 
-        assertEquals("Chrono Trigger", KoreWorkspaceManager.romBaseName("Chrono Trigger.sfc"))
-        assertEquals("game", KoreWorkspaceManager.romBaseName(".."))
-        assertEquals("game", KoreWorkspaceManager.romBaseName("../.."))
-        assertEquals("secret", KoreWorkspaceManager.romBaseName("../../secret.zip"))
+            val historyFile = File(tempDir, "romm_download_history.json")
+            val romsRoot = File(tempDir, "ROMs")
+
+            // Simulate only 10 MB free space while requesting a 64 MB ROM -> Low Storage pre-check fails cleanly
+            val rommLowDisk = RommClient(
+                historyFile = historyFile,
+                availableBytesProvider = { 10L * 1024L * 1024L }
+            )
+            assertEquals("Super Mario World (USA).sfc", rommLowDisk.sanitizeRomFileName("Super Mario World (USA).sfc", 42))
+            assertEquals("payload.bin", rommLowDisk.sanitizeRomFileName("../../etc/payload.bin", 42))
+            assertEquals("payload.bin", rommLowDisk.sanitizeRomFileName("..\\..\\payload.bin", 42))
+            assertEquals("rom_42.bin", rommLowDisk.sanitizeRomFileName("..", 42))
+            assertEquals("rom_42.bin", rommLowDisk.sanitizeRomFileName("   ", 42))
+
+            rommLowDisk.enqueueDownload(
+                rawBaseUrl = "192.168.1.50:8080",
+                authToken = "Bearer test",
+                rom = com.example.data.remote.RommRomItem(
+                    id = 501,
+                    platformId = 1,
+                    name = "Xenogears",
+                    fileName = "Xenogears.chd",
+                    fileSizeBytes = 64L * 1024L * 1024L,
+                    platformSlug = "psx",
+                    mappedLocalSlug = "psx",
+                    coverUrl = null
+                ),
+                rootRomsPath = romsRoot.absolutePath,
+                onDownloadCompleted = { _, _ -> }
+            )
+
+            val deadline = System.currentTimeMillis() + 3_000L
+            while (
+                rommLowDisk.downloads.value.firstOrNull()?.status != com.example.data.remote.DownloadStatus.FAILED &&
+                System.currentTimeMillis() < deadline
+            ) {
+                Thread.sleep(15L)
+            }
+
+            val tasks = rommLowDisk.downloads.value
+            assertEquals(1, tasks.size)
+            assertEquals(com.example.data.remote.DownloadStatus.FAILED, tasks.first().status)
+            assertTrue(
+                "Expected low storage / disk space warning in '${tasks.first().errorMessage}'",
+                tasks.first().errorMessage.orEmpty().let { msg ->
+                    msg.contains("Low Storage", ignoreCase = true) ||
+                        msg.contains("space", ignoreCase = true) ||
+                        msg.contains("storage", ignoreCase = true)
+                }
+            )
+            assertTrue("History file should persist failed download across restarts", historyFile.isFile)
+
+            // Reloading a brand-new RommClient restores finished download history until cleared with X
+            val rommReloaded = RommClient(historyFile = historyFile)
+            assertEquals(1, rommReloaded.downloads.value.size)
+            assertEquals(501, rommReloaded.downloads.value.first().romId)
+
+            rommReloaded.clearFinishedDownloads()
+            assertTrue(rommReloaded.downloads.value.isEmpty())
+
+            assertEquals("Chrono Trigger", KoreWorkspaceManager.romBaseName("Chrono Trigger.sfc"))
+            assertEquals("game", KoreWorkspaceManager.romBaseName(".."))
+            assertEquals("game", KoreWorkspaceManager.romBaseName("../.."))
+            assertEquals("secret", KoreWorkspaceManager.romBaseName("../../secret.zip"))
+        } finally {
+            tempDir.deleteRecursively()
+        }
     }
 
     @Test
@@ -650,9 +731,11 @@ class CoreUpgradesUnitTest {
         assertEquals(SettingsNavOutcome.ADJUSTED_VALUE, nav.dispatch(GridNavEvent.MOVE_RIGHT))
         assertEquals(0.30f, deadzone, 0.001f)
 
-        // Move Down to bottom ActionGroup(3) row -> select sub-button 2 via Right, Right -> Confirm
+        // Move Down to bottom ActionGroup(3) row -> bottom overlap only reports true when content pane is focused
         assertEquals(SettingsNavOutcome.MOVED_FOCUS, nav.dispatch(GridNavEvent.MOVE_DOWN))
         assertEquals("esde_folders", nav.focusedRowId)
+        assertFalse(nav.isOnBottomRow)
+        nav.isContentFocused = true
         assertTrue(nav.isOnBottomRow)
         assertEquals(SettingsNavOutcome.MOVED_FOCUS, nav.dispatch(GridNavEvent.MOVE_RIGHT))
         assertEquals(SettingsNavOutcome.MOVED_FOCUS, nav.dispatch(GridNavEvent.MOVE_RIGHT))

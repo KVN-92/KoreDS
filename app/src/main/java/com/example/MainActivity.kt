@@ -18,6 +18,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.core.di.AppContainer
@@ -37,12 +39,12 @@ import com.example.feature.shell.ControllerMotionEngine
 import com.example.feature.shell.ControllerRouteDecision
 import com.example.feature.shell.GridNavEvent
 import com.example.feature.shell.NavDirection
+import com.example.feature.shell.PageShortcutAction
 import com.example.feature.shell.PrimaryDisplayHost
 import com.example.feature.shell.SecondaryDisplayHost
+import com.example.feature.shell.SettingsFocusZone
 import com.example.feature.shell.ShellViewModel
 import com.example.feature.thor.VirtualGamepadSink
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
 import com.example.system.ControllerKeyCatalog
 import com.example.system.ImmersiveModeController
 import com.example.system.RefreshRateController
@@ -92,7 +94,7 @@ class MainActivity : ComponentActivity() {
                 }
                 when {
                     isSettingsNavLocked() -> shellViewModel.emitSettingsNavEvent(gridEvent)
-                    isLocalLibraryGridLocked() -> shellViewModel.emitGridNavEvent(gridEvent)
+                    isPrimaryPageNavLocked() -> shellViewModel.emitGridNavEvent(gridEvent)
                     else -> synthesizeDpadKey(dir)
                 }
             },
@@ -114,7 +116,7 @@ class MainActivity : ComponentActivity() {
             onRightStickPage = { deltaPages ->
                 shellViewModel.onControllerOtherButtonInput(settingsViewModel.settings.value.landscapeTopBarMode)
                 shellViewModel.onUserActivityForCornerPrompts()
-                if (isLocalLibraryGridLocked()) {
+                if (isPrimaryPageNavLocked()) {
                     shellViewModel.emitGridNavEvent(
                         if (deltaPages < 0) GridNavEvent.PAGE_UP else GridNavEvent.PAGE_DOWN
                     )
@@ -147,12 +149,42 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun jumpToHomePage(): Boolean {
+        val s = settingsViewModel.settings.value
+        currentFocus?.clearFocus()
+        WindowCompat.getInsetsController(window, window.decorView)
+            .hide(WindowInsetsCompat.Type.ime())
+        shellViewModel.setSettingsTextEditing(false)
+        shellViewModel.setCompanionSearchEditing(false)
+        settingsViewModel.cancelFullBackupRestore()
+        settingsViewModel.closeUpdateDialog()
+        libraryViewModel.dismissMissingEmulatorPrompt()
+        var guard = 0
+        while (guard < 8 && shellViewModel.handleShellLevelBack()) {
+            guard++
+        }
+        HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
+        UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
+        shellViewModel.selectTab(
+            tab = KoreTab.HOME,
+            onLeavingSettings = { settingsViewModel.setControllerTestCapturing(false) }
+        )
+        return true
+    }
+
     private fun handleAynHomeReclaim() {
+        val shellSnap = shellViewModel.uiState.value
+        val wasSecondarySleepingOrReleased = shellSnap.isSecondaryManuallySleeping ||
+            shellSnap.isSecondaryReleasedForLaunch ||
+            libraryViewModel.missingEmulatorPrompt.value != null
         libraryViewModel.dismissMissingEmulatorPrompt()
         shellViewModel.reclaimSimulatedSecondaryDisplay()
         dualScreenController?.setManualSleep(false)
         dualScreenController?.reclaimSecondaryDisplay()
         onHostResumedRefresh()
+        if (!wasSecondarySleepingOrReleased) {
+            jumpToHomePage()
+        }
     }
 
     private fun hasActiveModal(): Boolean {
@@ -169,11 +201,27 @@ class MainActivity : ComponentActivity() {
         if (hasActiveModal()) return false
         if (shellViewModel.currentTab.value != KoreTab.LOCAL_LIBRARY) return false
         if (shellViewModel.isCompanionSearchEditing.value) return false
-        // When typing a root search query that shows both consoles + global games, let native focus walk cleanly
         val isRootSearching = libraryViewModel.selectedConsoleSlug.value == null &&
             libraryViewModel.activeShelf.value == LibraryShelf.AllConsoles &&
             libraryViewModel.searchQuery.value.isNotBlank()
         return !isRootSearching
+    }
+
+    private fun isPrimaryPageNavLocked(): Boolean {
+        if (currentFocus is EditText) return false
+        if (shellViewModel.isSettingsTextEditing.value) return false
+        if (shellViewModel.isCompanionSearchEditing.value) return false
+        if (hasActiveModal()) return false
+        val s = settingsViewModel.settings.value
+        return when (shellViewModel.currentTab.value) {
+            KoreTab.HOME -> true
+            KoreTab.LOCAL_LIBRARY -> isLocalLibraryGridLocked()
+            KoreTab.ANDROID_APPS -> true
+            KoreTab.CLOUD_LIBRARY -> !s.isRommConfigured
+            KoreTab.RETRO_ACHIEVEMENTS -> !s.isRaConfigured
+            KoreTab.DOWNLOADS -> true
+            KoreTab.SETTINGS -> false
+        }
     }
 
     private fun isGameGridActive(): Boolean {
@@ -214,11 +262,6 @@ class MainActivity : ComponentActivity() {
                 UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
                 shellViewModel.emitLetterJump(-1)
             }
-            isSettingsTabOpen() -> {
-                HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
-                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
-                shellViewModel.cycleSettingsCategory(-1)
-            }
         }
     }
 
@@ -234,11 +277,6 @@ class MainActivity : ComponentActivity() {
                 HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
                 UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
                 shellViewModel.emitLetterJump(1)
-            }
-            isSettingsTabOpen() -> {
-                HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
-                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
-                shellViewModel.cycleSettingsCategory(1)
             }
         }
     }
@@ -267,6 +305,7 @@ class MainActivity : ComponentActivity() {
         settingsViewModel.restoreGamingDndOnResume()
         shellViewModel.refreshQuickStatus()
         libraryViewModel.recordForegroundPlaytimeOnResume()
+        libraryViewModel.pruneUninstalledPinnedAndroidApps()
         libraryViewModel.rescanEmulators(silent = true, respectCooldown = true)
         libraryViewModel.checkForPendingLibraryChanges()
         settingsViewModel.refreshHardwareTelemetry()
@@ -297,36 +336,42 @@ class MainActivity : ComponentActivity() {
             UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
             return true
         }
+        // Strict No-Tab-Jump Rule: Back never switches top-level pages anywhere
         return when (shellViewModel.currentTab.value) {
+            KoreTab.HOME -> {
+                if (libraryViewModel.searchQuery.value.isNotBlank()) {
+                    UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
+                    libraryViewModel.setSearchQuery("")
+                }
+                true
+            }
             KoreTab.LOCAL_LIBRARY -> {
                 if (libraryViewModel.selectedConsoleSlug.value != null ||
                     libraryViewModel.activeShelf.value != LibraryShelf.AllConsoles
                 ) {
                     UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
                     libraryViewModel.closeConsoleFolder(raViewModel::clearLocalGamePreview)
+                } else if (libraryViewModel.searchQuery.value.isNotBlank()) {
+                    UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
+                    libraryViewModel.setSearchQuery("")
                 }
-                // Root Back Guard: never allow Back / B button to exit KoreDS from the root screen
                 true
             }
+            KoreTab.ANDROID_APPS -> true
             KoreTab.CLOUD_LIBRARY -> {
-                UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
                 if (cloudViewModel.selectedPlatform.value != null) {
+                    UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
                     cloudViewModel.closePlatform()
-                } else {
-                    shellViewModel.selectTab(
-                        tab = KoreTab.LOCAL_LIBRARY,
-                        onLeavingSettings = { settingsViewModel.setControllerTestCapturing(false) }
-                    )
                 }
                 true
             }
-            KoreTab.RETRO_ACHIEVEMENTS,
+            KoreTab.RETRO_ACHIEVEMENTS -> true
+            KoreTab.DOWNLOADS -> true
             KoreTab.SETTINGS -> {
-                UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
-                shellViewModel.selectTab(
-                    tab = KoreTab.LOCAL_LIBRARY,
-                    onLeavingSettings = { settingsViewModel.setControllerTestCapturing(false) }
-                )
+                if (shellViewModel.settingsFocusZone.value == SettingsFocusZone.CATEGORY_CONTENT) {
+                    UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
+                    shellViewModel.setSettingsFocusZone(SettingsFocusZone.CATEGORY_RAIL)
+                }
                 true
             }
         }
@@ -427,11 +472,9 @@ class MainActivity : ComponentActivity() {
                 dualScreenController?.setDualScreenPresentationAllowed(
                     settings.displayMode != DisplayMode.SINGLE_SCREEN
                 )
-                // Strictly touch-only on Companion unless swapped (Main Shell is there) or actively typing in touch Search
                 dualScreenController?.setSecondaryFocusable(swapHardwareScreens || isCompanionSearchEditing)
             }
 
-            // Refresh battery/thermal/storage telemetry & workspace status on startup & while Settings is open
             LaunchedEffect(
                 currentTab,
                 settings.workspaceRootPath,
@@ -441,7 +484,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 settingsViewModel.refreshHardwareTelemetry()
                 settingsViewModel.refreshWorkspaceStatus(settings)
-                if (currentTab == KoreTab.SETTINGS) {
+                if (currentTab == KoreTab.SETTINGS || currentTab == KoreTab.DOWNLOADS) {
                     settingsViewModel.refreshStorageMaintenance(settings)
                     while (true) {
                         delay(2500L)
@@ -468,11 +511,17 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        val returningFromExternalGame = libraryViewModel.hasActiveExternalGameSession()
         onHostResumedRefresh()
         val current = settingsViewModel.settings.value
         RefreshRateController.applyToWindow(window, current.appRefreshRate)
         ImmersiveModeController.applyToWindow(window, current.immersiveMode)
         dualScreenController?.reclaimSecondaryDisplay()
+        // Pressing physical Home while already inside KoreDS jumps to Home;
+        // returning from a launched external emulator preserves the exact console folder & game card!
+        if (!returningFromExternalGame && intent.hasCategory(Intent.CATEGORY_HOME)) {
+            jumpToHomePage()
+        }
     }
 
     override fun onResume() {
@@ -526,7 +575,6 @@ class MainActivity : ComponentActivity() {
         VirtualGamepadSink(
             onButtonEvent = { keyCode, isDown ->
                 val action = if (isDown) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP
-                // Emit raw positional Android HID gamepad signals so Nintendo vs Xbox setting flips live 1:1 with hardware.
                 handleKeyEventInternal(
                     keyCode = keyCode,
                     action = action,
@@ -594,7 +642,7 @@ class MainActivity : ComponentActivity() {
             deadzone = s.analogDeadzone,
             smoothRampEnabled = s.smoothRepeatScroll,
             isDualScreenCompanionVisible = isCompanionActivelyScrollable(),
-            isGameGridActive = isLocalLibraryGridLocked()
+            isGameGridActive = isPrimaryPageNavLocked()
         )
     }
 
@@ -635,13 +683,11 @@ class MainActivity : ComponentActivity() {
                 deadzone = s.analogDeadzone,
                 smoothRampEnabled = s.smoothRepeatScroll,
                 isDualScreenCompanionVisible = isDualVisible,
-                isGameGridActive = isLocalLibraryGridLocked()
+                isGameGridActive = isPrimaryPageNavLocked()
             )
             if (handled) {
                 shellViewModel.onUserActivityForCornerPrompts()
             }
-            // Always consume joystick motion events so Android's SyntheticJoystickHandler never
-            // injects duplicate KEYCODE_DPAD_* events alongside ControllerMotionEngine.
             return true
         }
         return super.dispatchGenericMotionEvent(ev)
@@ -678,10 +724,12 @@ class MainActivity : ComponentActivity() {
 
         val isPadCapturing = settingsViewModel.controllerTesterState.value.isCapturing
         val isNativeEditText = currentFocus is EditText
-        val isAnyTextEditing = isNativeEditText || shellViewModel.isSettingsTextEditing.value
+        val isAnyTextEditing = isNativeEditText ||
+            shellViewModel.isSettingsTextEditing.value ||
+            shellViewModel.isCompanionSearchEditing.value
 
         // Allow gamepad Back (Nintendo physical South / Xbox physical East / Android Back) to exit
-        // an active Settings or Search text field cleanly and restore controller row/grid focus.
+        // an active Settings, Login, or Search text field cleanly and restore controller cursor focus.
         val isGamepadMappedBack = resolvedKeyCode == KeyEvent.KEYCODE_BACK ||
             (resolvedKeyCode == KeyEvent.KEYCODE_BUTTON_A && effectiveButtonLayout == FaceButtonLayout.NINTENDO) ||
             (resolvedKeyCode == KeyEvent.KEYCODE_BUTTON_B && effectiveButtonLayout == FaceButtonLayout.XBOX)
@@ -700,8 +748,13 @@ class MainActivity : ComponentActivity() {
         val emuManagerOpen = isEmulatorManagerOpen()
         val gameGridOpen = isGameGridActive()
         val settingsTabOpen = isSettingsTabOpen()
-        val gridNavLocked = isLocalLibraryGridLocked()
+        val primaryNavLocked = isPrimaryPageNavLocked()
         val settingsNavLocked = isSettingsNavLocked()
+        val pageShortcutsEnabled = !hasActiveModal() && currentTab in setOf(
+            KoreTab.HOME,
+            KoreTab.ANDROID_APPS,
+            KoreTab.DOWNLOADS
+        )
 
         if (!isAnyTextEditing && !isPadCapturing &&
             (action == KeyEvent.ACTION_DOWN || action == KeyEvent.ACTION_UP)
@@ -725,6 +778,54 @@ class MainActivity : ComponentActivity() {
                     isRelevantGamepadKey
                 ) {
                     shellViewModel.onControllerOtherButtonInput(s.landscapeTopBarMode)
+                }
+            }
+        }
+
+        val dispatchSemanticSecondaryY: () -> Unit = {
+            when {
+                emuManagerOpen -> {
+                    HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
+                    UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
+                    shellViewModel.dispatchEmulatorManagerShortcut(
+                        EmulatorManagerShortcut.SECONDARY_ACTION_Y
+                    )
+                }
+                gameGridOpen -> {
+                    libraryViewModel.highlightedGame.value?.let { game ->
+                        HapticHelper.performFavoritePulse(this, s.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.FAVORITE, s.uiSoundsEnabled)
+                        libraryViewModel.toggleGameFavorite(game)
+                    }
+                }
+                pageShortcutsEnabled -> {
+                    HapticHelper.performFavoritePulse(this, s.focusHapticsEnabled)
+                    UiSoundEngine.play(UiSoundEffect.FAVORITE, s.uiSoundsEnabled)
+                    shellViewModel.emitPageShortcut(PageShortcutAction.SECONDARY_Y)
+                }
+            }
+        }
+
+        val dispatchSemanticTertiaryX: () -> Unit = {
+            when {
+                emuManagerOpen -> {
+                    HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
+                    UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
+                    shellViewModel.dispatchEmulatorManagerShortcut(
+                        EmulatorManagerShortcut.RESET_FOCUSED_TO_AUTO
+                    )
+                }
+                gameGridOpen -> {
+                    libraryViewModel.highlightedGame.value?.let { game ->
+                        HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
+                        shellViewModel.openQuickActionSheet(game.id)
+                    }
+                }
+                pageShortcutsEnabled -> {
+                    HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
+                    UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
+                    shellViewModel.emitPageShortcut(PageShortcutAction.TERTIARY_X)
                 }
             }
         }
@@ -757,7 +858,7 @@ class MainActivity : ComponentActivity() {
             isEmulatorManagerOpen = emuManagerOpen,
             isGameGridOpen = gameGridOpen,
             isSettingsTabOpen = settingsTabOpen,
-            isGridNavLocked = gridNavLocked || settingsNavLocked,
+            isGridNavLocked = primaryNavLocked || settingsNavLocked,
             onGridDpadDown = { dir ->
                 controllerMotionEngine.onDigitalDpadDown(dir, s.smoothRepeatScroll)
             },
@@ -780,66 +881,16 @@ class MainActivity : ComponentActivity() {
             },
             onButtonX = {
                 if (effectiveButtonLayout == FaceButtonLayout.NINTENDO) {
-                    // Physical West cap (printed "Y" on AYN Thor) -> Favorite / Secondary Y action
-                    if (emuManagerOpen) {
-                        HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
-                        UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
-                        shellViewModel.dispatchEmulatorManagerShortcut(
-                            EmulatorManagerShortcut.SECONDARY_ACTION_Y
-                        )
-                    } else if (gameGridOpen) {
-                        libraryViewModel.highlightedGame.value?.let { game ->
-                            HapticHelper.performFavoritePulse(this, s.focusHapticsEnabled)
-                            UiSoundEngine.play(UiSoundEffect.FAVORITE, s.uiSoundsEnabled)
-                            libraryViewModel.toggleGameFavorite(game)
-                        }
-                    }
+                    dispatchSemanticSecondaryY()
                 } else {
-                    if (emuManagerOpen) {
-                        HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
-                        UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
-                        shellViewModel.dispatchEmulatorManagerShortcut(
-                            EmulatorManagerShortcut.RESET_FOCUSED_TO_AUTO
-                        )
-                    } else if (gameGridOpen) {
-                        libraryViewModel.highlightedGame.value?.let { game ->
-                            HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
-                            UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
-                            shellViewModel.openQuickActionSheet(game.id)
-                        }
-                    }
+                    dispatchSemanticTertiaryX()
                 }
             },
             onButtonY = {
                 if (effectiveButtonLayout == FaceButtonLayout.NINTENDO) {
-                    // Physical North cap (printed "X" on AYN Thor) -> Quick Action Sheet / Reset Auto
-                    if (emuManagerOpen) {
-                        HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
-                        UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
-                        shellViewModel.dispatchEmulatorManagerShortcut(
-                            EmulatorManagerShortcut.RESET_FOCUSED_TO_AUTO
-                        )
-                    } else if (gameGridOpen) {
-                        libraryViewModel.highlightedGame.value?.let { game ->
-                            HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
-                            UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
-                            shellViewModel.openQuickActionSheet(game.id)
-                        }
-                    }
+                    dispatchSemanticTertiaryX()
                 } else {
-                    if (emuManagerOpen) {
-                        HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
-                        UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
-                        shellViewModel.dispatchEmulatorManagerShortcut(
-                            EmulatorManagerShortcut.SECONDARY_ACTION_Y
-                        )
-                    } else if (gameGridOpen) {
-                        libraryViewModel.highlightedGame.value?.let { game ->
-                            HapticHelper.performFavoritePulse(this, s.focusHapticsEnabled)
-                            UiSoundEngine.play(UiSoundEffect.FAVORITE, s.uiSoundsEnabled)
-                            libraryViewModel.toggleGameFavorite(game)
-                        }
-                    }
+                    dispatchSemanticSecondaryY()
                 }
             },
             onButtonStart = {
@@ -857,7 +908,9 @@ class MainActivity : ComponentActivity() {
                 HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
                 UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
                 shellViewModel.requestSearchFocus()
-            }
+            },
+            isPageActionShortcutsEnabled = pageShortcutsEnabled,
+            onHomeKey = ::jumpToHomePage
         )
 
         val dispatchSynthetic: (KeyEvent) -> Boolean = { synthetic ->

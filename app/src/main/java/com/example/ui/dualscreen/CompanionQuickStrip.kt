@@ -69,7 +69,6 @@ fun CompanionQuickStrip(
     modifier: Modifier = Modifier,
     hapticsEnabled: Boolean = true,
     showVoiceButton: Boolean = false,
-    onOpenAllApps: () -> Unit,
     onVoiceSearchClick: () -> Unit,
     onBrightnessChanged: (Int) -> Unit,
     onRequestBrightnessPermission: () -> Unit,
@@ -233,33 +232,12 @@ fun CompanionQuickStrip(
             }
         }
 
-        // Dedicated All Apps + optional Voice + Bluetooth Utility Bar (strictly touch-only)
+        // Optional Voice + Bluetooth Utility Bar (strictly touch-only)
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            FilledTonalButton(
-                onClick = {
-                    HapticHelper.performFocusTick(context, hapticsEnabled)
-                    onOpenAllApps()
-                },
-                shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .focusProperties { canFocus = false }
-                    .testTag("companion_all_apps_button")
-            ) {
-                Icon(Icons.Default.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.all_apps_button),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
             if (showVoiceButton) {
                 val isListening = voiceSearchState is VoiceSearchState.Listening
                 OutlinedButton(

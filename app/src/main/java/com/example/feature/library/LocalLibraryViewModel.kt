@@ -130,8 +130,9 @@ object LocalLibraryDomain {
 
     fun computeStats(games: List<GameEntity>): LocalLibraryStats {
         val visible = games.filterNot { it.isHidden }
-        val populated = visible.map { it.consoleSlug }.distinct().size
-        val totalBytes = visible.sumOf { it.fileSizeBytes.coerceAtLeast(0L) }
+        val visibleRetro = visible.filterNot { it.isAndroidApp }
+        val populated = visibleRetro.map { it.consoleSlug }.distinct().size
+        val totalBytes = visibleRetro.sumOf { it.fileSizeBytes.coerceAtLeast(0L) }
         val totalPlay = games.sumOf { it.totalPlayTimeMs.coerceAtLeast(0L) }
         val recent = visible
             .filter { it.lastPlayedAt != null }
@@ -157,7 +158,7 @@ object LocalLibraryDomain {
     ): List<ConsoleFolderItem> {
         val visibleGames = if (showHidden) games else games.filterNot { it.isHidden }
         val counts = visibleGames.groupingBy { it.consoleSlug }.eachCount()
-        val populatedItems = ConsoleCatalog.systems.mapNotNull { sys ->
+        val populatedItems = ConsoleCatalog.supportedRomSystems.mapNotNull { sys ->
             val count = counts[sys.slug] ?: 0
             if (count <= 0) {
                 null
@@ -579,16 +580,18 @@ class LocalLibraryViewModel(
             _emulatorInventory.value = snapshot
             if (snapshot.allInstalledApps.isNotEmpty()) {
                 _installedApps.value = snapshot.allInstalledApps
+                pruneUninstalledPinnedAndroidApps(snapshot.allInstalledApps)
             } else if (_installedApps.value.isEmpty()) {
-                _installedApps.value = scanner.queryLaunchableInstalledApps()
+                val apps = scanner.queryLaunchableInstalledApps()
+                _installedApps.value = apps
+                pruneUninstalledPinnedAndroidApps(apps)
             }
             _isScanningEmulators.value = false
             if (!silent) {
                 val emuCount = snapshot.installedStandalone.size + snapshot.installedRetroArch.size
                 val coreCount = snapshot.detectedCores.size
-                statusBus.post(
-                    "Auto-Scan complete: $emuCount emulator app(s) & $coreCount RetroArch core(s) detected. Manual overrides preserved."
-                )
+                val msg = "$emuCount emulator(s) & $coreCount RetroArch core(s) detected ✓"
+                statusBus.postInline("emulators", msg)
             }
         }
     }
@@ -646,11 +649,34 @@ class LocalLibraryViewModel(
     }
 
     fun ensureInstalledAppsLoaded() {
-        if (_installedApps.value.isNotEmpty()) return
         viewModelScope.launch {
-            _installedApps.value = scanner.queryLaunchableInstalledApps()
+            val apps = scanner.queryLaunchableInstalledApps()
+            if (apps.isNotEmpty() || _installedApps.value.isEmpty()) {
+                _installedApps.value = apps
+            }
+            pruneUninstalledPinnedAndroidApps(apps)
         }
     }
+
+    fun pruneUninstalledPinnedAndroidApps() {
+        ensureInstalledAppsLoaded()
+    }
+
+    private suspend fun pruneUninstalledPinnedAndroidApps(installed: List<InstalledAppInfo>) {
+        if (installed.isEmpty()) return
+        val installedPackages = installed.mapTo(HashSet()) { it.packageName }
+        val staleIds = dao.getAllAndroidGamesOnce()
+            .filter { it.filePath !in installedPackages }
+            .map { it.id }
+        if (staleIds.isNotEmpty()) {
+            dao.deleteGamesByIdsSafely(staleIds)
+            if (_highlightedGame.value?.id in staleIds) {
+                _highlightedGame.value = null
+            }
+        }
+    }
+
+    fun hasActiveExternalGameSession(): Boolean = activeGameSession != null
 
     fun recordForegroundPlaytimeOnResume() {
         val session = activeGameSession ?: return
@@ -769,10 +795,15 @@ class LocalLibraryViewModel(
             if (_highlightedGame.value?.id == game.id) {
                 _highlightedGame.value = if (hidden) null else game.copy(isHidden = false)
             }
-            statusBus.post(
-                if (hidden) "Hidden ${game.displayTitle} (enable Show Hidden in Settings to view)"
-                else "Restored ${game.displayTitle} to library"
-            )
+        }
+    }
+
+    fun removeFromContinuePlaying(game: GameEntity) {
+        viewModelScope.launch {
+            dao.clearLastPlayed(game.id)
+            if (_highlightedGame.value?.id == game.id) {
+                _highlightedGame.value = game.copy(lastPlayedAt = null)
+            }
         }
     }
 
@@ -955,18 +986,22 @@ class LocalLibraryViewModel(
             ).onSuccess { report ->
                 onWorkspaceChanged()
                 val summary = if (report.foldersCreated > 0) {
-                    "KoreDS Root ready at ${report.rootPath} (${report.foldersCreated} ES-DE folders created)."
+                    "KoreDS Root ready (${report.foldersCreated} ES-DE folders created) ✓"
                 } else {
-                    "KoreDS Root verified at ${report.rootPath} (all ES-DE folders already exist)."
+                    "KoreDS Root verified (all ES-DE folders ready) ✓"
                 }
-                statusBus.post(summary)
+                statusBus.postInline("storage", summary)
                 scanLibrary(
                     silent = true,
                     explicitPath = saved.effectiveRomsPath,
                     explicitMediaPath = saved.effectiveMediaPath
                 )
             }.onFailure { err ->
-                statusBus.post("Could not create KoreDS root: ${err.localizedMessage}. Grant storage access first.")
+                statusBus.postInline(
+                    "storage",
+                    "Could not create KoreDS root: ${err.localizedMessage}. Grant storage access first.",
+                    isError = true
+                )
             }
         }
     }
@@ -981,12 +1016,9 @@ class LocalLibraryViewModel(
             KoreWorkspaceManager.createEsdeRomFolders(targetRoms)
                 .onSuccess { created ->
                     onWorkspaceChanged()
-                    statusBus.post(
-                        if (created > 0) {
-                            "Created $created missing ES-DE ROM folders in $targetRoms"
-                        } else {
-                            "All ES-DE ROM folders are already ready in $targetRoms"
-                        }
+                    statusBus.postInline(
+                        "storage",
+                        if (created > 0) "Created $created ES-DE ROM folders ✓" else "All ES-DE ROM folders ready ✓"
                     )
                     scanLibrary(
                         silent = true,
@@ -995,7 +1027,11 @@ class LocalLibraryViewModel(
                     )
                 }
                 .onFailure { err ->
-                    statusBus.post("Could not create ROM folders: ${err.localizedMessage}. Grant storage access first.")
+                    statusBus.postInline(
+                        "storage",
+                        "Could not create ROM folders: ${err.localizedMessage}. Grant storage access first.",
+                        isError = true
+                    )
                 }
         }
     }
@@ -1010,16 +1046,17 @@ class LocalLibraryViewModel(
             KoreWorkspaceManager.createEsdeMediaFolders(targetMedia)
                 .onSuccess { created ->
                     onWorkspaceChanged()
-                    statusBus.post(
-                        if (created > 0) {
-                            "Created $created ES-DE media folders in $targetMedia"
-                        } else {
-                            "All ES-DE media folders are already ready in $targetMedia"
-                        }
+                    statusBus.postInline(
+                        "storage",
+                        if (created > 0) "Created $created ES-DE media folders ✓" else "All ES-DE media folders ready ✓"
                     )
                 }
                 .onFailure { err ->
-                    statusBus.post("Could not create media folders: ${err.localizedMessage}. Grant storage access first.")
+                    statusBus.postInline(
+                        "storage",
+                        "Could not create media folders: ${err.localizedMessage}. Grant storage access first.",
+                        isError = true
+                    )
                 }
         }
     }
@@ -1064,23 +1101,23 @@ class LocalLibraryViewModel(
             if (newFingerprint.isNotBlank()) {
                 preferences.setLastRomFingerprint(newFingerprint)
             }
-            _installedApps.value = scanner.queryLaunchableInstalledApps()
+            val apps = scanner.queryLaunchableInstalledApps()
+            _installedApps.value = apps
+            pruneUninstalledPinnedAndroidApps(apps)
             _isScanning.value = false
             if (!silent) {
-                val scannedRootCount = (romRoots.size - report.skippedUnmountedRoots.size).coerceAtLeast(1)
-                val rootSuffix = if (scannedRootCount > 1) " across $scannedRootCount ROM roots" else ""
-                val unmountedNote = if (report.skippedUnmountedRoots.isNotEmpty()) {
-                    " (preserved metadata for unmounted SD)"
+                if (!report.rootExists) {
+                    statusBus.postInline(
+                        "storage",
+                        "Directory not found yet — tap 'Create All Folders' to initialize.",
+                        isError = true
+                    )
                 } else {
-                    ""
+                    statusBus.postInline(
+                        "storage",
+                        "Indexed ${report.totalGamesIndexed + pluginGames.size} games across ${report.consolesMatched} console(s) ✓"
+                    )
                 }
-                statusBus.post(
-                    if (!report.rootExists) {
-                        "Directory $primaryPath not found yet. Tap 'Create KoreDS Root' to initialize ES-DE folders."
-                    } else {
-                        "Indexed ${report.totalGamesIndexed + pluginGames.size} games across ${report.consolesMatched} consoles$rootSuffix$unmountedNote."
-                    }
-                )
             }
         }
     }
@@ -1301,11 +1338,12 @@ class LocalLibraryViewModel(
                     it.hasManualEmulatorOverride || !it.secondScreenMode.isNullOrBlank()
                 }
                 val customGames = games.count { !it.isAndroidApp && it.hasManualEmulatorOverride }
-                statusBus.post(
-                    "Exported $customConsoles console & $customGames game rule(s) to ${file.absolutePath}"
+                statusBus.postInline(
+                    "backup",
+                    "Exported $customConsoles console & $customGames game rule(s) to ${file.name} ✓"
                 )
             }.onFailure { err ->
-                statusBus.post("Could not export emulators.json: ${err.localizedMessage}")
+                statusBus.postInline("backup", "Could not export emulators.json: ${err.localizedMessage}", isError = true)
             }
         }
     }
@@ -1346,12 +1384,13 @@ class LocalLibraryViewModel(
                         )
                         appliedGames++
                     }
-                    statusBus.post(
-                        "Imported $appliedConsoles console & $appliedGames game rule(s) from emulators.json"
+                    statusBus.postInline(
+                        "backup",
+                        "Imported $appliedConsoles console & $appliedGames game rule(s) ✓"
                     )
                 }
                 .onFailure { err ->
-                    statusBus.post("Could not import emulators.json: ${err.localizedMessage}")
+                    statusBus.postInline("backup", "Could not import emulators.json: ${err.localizedMessage}", isError = true)
                 }
         }
     }
@@ -1482,17 +1521,18 @@ class LocalLibraryViewModel(
         activeScrapeJob = backgroundJobsScope.launch {
             val mediaRoot = preferences.settingsFlow.first().effectiveMediaPath
             val pool = if (consoleSlugFilter != null) {
-                allGames.value.filter { it.consoleSlug == consoleSlugFilter && !it.isHidden }
+                allGames.value.filter { it.consoleSlug == consoleSlugFilter && !it.isHidden && !it.isAndroidApp }
             } else {
-                allGames.value.filterNot { it.isHidden }
+                allGames.value.filter { !it.isHidden && !it.isAndroidApp }
             }
             scraper.scrapeGames(pool, onlyMissing = onlyMissing, mediaRootPath = mediaRoot)
             val finalState = scraper.progress.value
-            statusBus.post(
+            statusBus.postInline(
+                "scraper",
                 if (finalState.wasCancelled) {
-                    "Artwork scrape cancelled (${finalState.hits} cover(s) saved)."
+                    "Artwork scrape cancelled (${finalState.hits} cover(s) saved)"
                 } else {
-                    "Libretro scrape finished (${finalState.hits} covers saved to ES-DE media)."
+                    "Scrape finished (${finalState.hits} cover(s) saved) ✓"
                 }
             )
         }
@@ -1501,7 +1541,7 @@ class LocalLibraryViewModel(
     fun cancelActiveScrape() {
         activeScrapeJob?.cancel()
         activeScrapeJob = null
-        statusBus.post("Cancelling artwork scrape…")
+        statusBus.postInline("scraper", "Cancelled artwork scrape")
     }
 
     /**

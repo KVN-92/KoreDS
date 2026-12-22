@@ -321,16 +321,20 @@ class ExampleUnitTest {
         val registry = com.example.core.plugins.KoreTabRegistry()
         val ordered = registry.orderedTabs()
         assertEquals(
-            listOf("Library", "Cloud", "Trophies", "Settings"),
+            listOf("Home", "Library", "Android", "Cloud", "Trophies", "Downloads", "Settings"),
             ordered.map { it.shortLabel }
         )
+        assertEquals(
+            listOf("Home", "Library", "Android", "Downloads", "Settings"),
+            registry.visibleTabs(showCloudPage = false, showTrophiesPage = false).map { it.shortLabel }
+        )
 
-        val leftEdge = registry.cycleTabWithBoundary(com.example.core.plugins.KoreTab.LOCAL_LIBRARY, -1)
-        assertEquals(com.example.core.plugins.KoreTab.LOCAL_LIBRARY, leftEdge.targetTab)
+        val leftEdge = registry.cycleTabWithBoundary(com.example.core.plugins.KoreTab.HOME, -1)
+        assertEquals(com.example.core.plugins.KoreTab.HOME, leftEdge.targetTab)
         assertTrue(leftEdge.hitBoundary)
 
-        val stepRight = registry.cycleTabWithBoundary(com.example.core.plugins.KoreTab.LOCAL_LIBRARY, 1)
-        assertEquals(com.example.core.plugins.KoreTab.CLOUD_LIBRARY, stepRight.targetTab)
+        val stepRight = registry.cycleTabWithBoundary(com.example.core.plugins.KoreTab.HOME, 1)
+        assertEquals(com.example.core.plugins.KoreTab.LOCAL_LIBRARY, stepRight.targetTab)
         assertFalse(stepRight.hitBoundary)
 
         val rightEdge = registry.cycleTabWithBoundary(com.example.core.plugins.KoreTab.SETTINGS, 1)

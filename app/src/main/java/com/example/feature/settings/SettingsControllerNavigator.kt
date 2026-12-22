@@ -85,6 +85,9 @@ class SettingsControllerNavigatorState {
     var focusedSubIndex by mutableIntStateOf(0)
         private set
 
+    var isContentFocused by mutableStateOf(false)
+    var onRowInteracted: (() -> Unit)? = null
+
     private var activeRows: List<SettingsRowSpec> = emptyList()
     private var activeRowIds by mutableStateOf<List<String>>(emptyList())
     private val registeredActions = HashMap<String, () -> Unit>()
@@ -98,7 +101,7 @@ class SettingsControllerNavigatorState {
         )?.takeIf { activeRowIds.isNotEmpty() }
 
     val isOnBottomRow: Boolean
-        get() = activeRowIds.isNotEmpty() && focusedRowIndex >= activeRowIds.lastIndex
+        get() = isContentFocused && activeRowIds.isNotEmpty() && focusedRowIndex >= activeRowIds.lastIndex
 
     fun updateRows(rows: List<SettingsRowSpec>) {
         val previousId = focusedRowId
@@ -133,6 +136,7 @@ class SettingsControllerNavigatorState {
             focusedRowIndex = idx
             focusedSubIndex = 0
         }
+        onRowInteracted?.invoke()
     }
 
     fun registerAction(rowId: String, subIndex: Int = 0, action: () -> Unit) {
@@ -308,8 +312,8 @@ fun SettingsRowContainer(
     content: @Composable (isFocused: Boolean, focusedSubIndex: Int, focusRequester: FocusRequester) -> Unit
 ) {
     val navigator = LocalSettingsNavigator.current
-    val isFocused = navigator?.focusedRowId == rowId
-    val subIndex = if (isFocused) navigator.focusedSubIndex else -1
+    val isFocused = navigator?.isContentFocused == true && navigator.focusedRowId == rowId
+    val subIndex = if (isFocused) navigator?.focusedSubIndex ?: -1 else -1
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
     val textFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current

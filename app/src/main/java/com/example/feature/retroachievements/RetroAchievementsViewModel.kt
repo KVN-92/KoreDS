@@ -101,16 +101,32 @@ class RetroAchievementsViewModel(
     init {
         viewModelScope.launch {
             val s = preferences.settingsFlow.first()
-            if (s.isRaConfigured) {
+            if (s.showTrophiesPage && s.isRaConfigured) {
                 refreshProfile(settingsSnapshot = s)
+            }
+        }
+        viewModelScope.launch {
+            preferences.settingsFlow.collect { s ->
+                if (!s.showTrophiesPage) {
+                    clearLocalGamePreview()
+                    tabDetailJob?.cancel()
+                    _isLoadingTabDetail.value = false
+                }
             }
         }
     }
 
     fun saveAndSync(username: String, apiKey: String) {
+        val cleanUser = username.trim()
+        val cleanKey = apiKey.trim()
+        if (cleanUser.isBlank() || cleanKey.isBlank()) {
+            _error.value = "Enter both your RetroAchievements username and Web API Key."
+            return
+        }
         viewModelScope.launch {
-            preferences.saveRaCredentials(username, apiKey)
-            refreshProfile(explicitUser = username, explicitKey = apiKey)
+            _error.value = null
+            preferences.saveRaCredentials(cleanUser, cleanKey)
+            refreshProfile(explicitUser = cleanUser, explicitKey = cleanKey, forceEvenIfHidden = true)
         }
     }
 
@@ -118,10 +134,12 @@ class RetroAchievementsViewModel(
         settingsSnapshot: UserSettings? = null,
         explicitUser: String? = null,
         explicitKey: String? = null,
-        highlightedLocalGame: GameEntity? = null
+        highlightedLocalGame: GameEntity? = null,
+        forceEvenIfHidden: Boolean = false
     ) {
         viewModelScope.launch {
             val s = settingsSnapshot ?: preferences.settingsFlow.first()
+            if (!forceEvenIfHidden && !s.showTrophiesPage) return@launch
             val user = (explicitUser ?: s.raUsername).trim()
             val key = (explicitKey ?: s.raApiKey).trim()
             if (user.isBlank() || key.isBlank()) return@launch
@@ -132,7 +150,6 @@ class RetroAchievementsViewModel(
                 .onSuccess { profile ->
                     _profile.value = profile
                     _isLoading.value = false
-                    statusBus.post("Synced RetroAchievements profile for ${profile.username}")
                     highlightedLocalGame?.let {
                         onLocalGameHighlighted(it, s.copy(raUsername = user, raApiKey = key))
                     }
@@ -145,7 +162,6 @@ class RetroAchievementsViewModel(
                     _isLoading.value = false
                     val msg = err.localizedMessage ?: "RetroAchievements sync failed"
                     _error.value = msg
-                    statusBus.post(msg)
                 }
         }
     }
@@ -153,7 +169,7 @@ class RetroAchievementsViewModel(
     fun onPlayedGameHighlighted(item: RaPlayedGameProgress?, currentSettings: UserSettings) {
         _highlightedPlayedGame.value = item
         tabDetailJob?.cancel()
-        if (item == null || !currentSettings.isRaConfigured) {
+        if (item == null || !currentSettings.isRaConfigured || !currentSettings.showTrophiesPage) {
             _highlightedTabDetail.value = null
             _isLoadingTabDetail.value = false
             return
@@ -178,11 +194,16 @@ class RetroAchievementsViewModel(
     /**
      * Debounces RetroAchievements lookups by 220ms so holding D-pad / analog stick across
      * large poster grids stays butter-smooth at 120Hz without firing network calls per poster.
+     * Completely paused while Trophies page visibility is turned off in Settings.
      */
     fun onLocalGameHighlighted(game: GameEntity?, currentSettings: UserSettings) {
         lastLocalGameId = game?.id
         localPreviewJob?.cancel()
-        if (game == null || !currentSettings.isRaConfigured || game.isAndroidApp) {
+        if (game == null ||
+            !currentSettings.showTrophiesPage ||
+            !currentSettings.isRaConfigured ||
+            game.isAndroidApp
+        ) {
             _highlightedLocalGameDetail.value = null
             _isLoadingLocalGameDetail.value = false
             return
@@ -248,6 +269,17 @@ class RetroAchievementsViewModel(
         localPreviewJob?.cancel()
         _highlightedLocalGameDetail.value = null
         _isLoadingLocalGameDetail.value = false
+    }
+
+    fun signOut() {
+        viewModelScope.launch {
+            preferences.signOutRa()
+            clearSession()
+        }
+    }
+
+    fun clearError() {
+        _error.value = null
     }
 
     fun clearSession() {

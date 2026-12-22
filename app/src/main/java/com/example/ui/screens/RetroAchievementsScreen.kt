@@ -1,8 +1,10 @@
 package com.example.ui.screens
 
-import androidx.activity.compose.BackHandler
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,28 +22,26 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,90 +51,122 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.remote.RaPlayedGameProgress
 import com.example.data.remote.RaRecentUnlock
 import com.example.data.remote.RaUserProfile
+import com.example.feature.shell.GridNavEvent
 import com.example.ui.adaptive.KoreAdaptiveLayout
+import com.example.ui.components.IllustratedServiceLoginCard
+import com.example.ui.components.ServiceLoginFieldSpec
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.HardcoreGoldContainer
 import com.example.ui.theme.SoftcoreSky
 import com.example.util.HapticHelper
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 
 @Composable
 fun RetroAchievementsScreen(
     isConfigured: Boolean,
+    raUsername: String = "",
     profile: RaUserProfile?,
     isLoading: Boolean,
     errorMessage: String?,
     modifier: Modifier = Modifier,
+    uiSoundsEnabled: Boolean = true,
+    isTextEditing: Boolean = false,
     isDualCompanionVisible: Boolean = false,
     highlightedGameId: Int? = null,
     hapticsEnabled: Boolean = true,
     adaptiveLayout: KoreAdaptiveLayout,
+    gridNavEvents: SharedFlow<GridNavEvent> = remember { MutableSharedFlow() },
+    quickActionBarRequestTick: Int = 0,
+    onSetTextEditing: (Boolean) -> Unit = {},
+    onLogin: (username: String, webApiKey: String) -> Unit = { _, _ -> },
+    onSignOut: () -> Unit = {},
     onPlayedGameFocused: (RaPlayedGameProgress) -> Unit = {},
-    onRefresh: () -> Unit,
-    onNavigateToSettings: () -> Unit,
-    onNavigateHome: () -> Unit
+    onRefresh: () -> Unit
 ) {
-    BackHandler { onNavigateHome() }
+    val context = LocalContext.current
+
+    // START -> Sync profile when signed in
+    LaunchedEffect(quickActionBarRequestTick) {
+        if (quickActionBarRequestTick > 0 && isConfigured) {
+            onRefresh()
+        }
+    }
 
     if (!isConfigured) {
+        var draftUser by rememberSaveable(raUsername) { mutableStateOf(raUsername) }
+        var draftApiKey by rememberSaveable { mutableStateOf("") }
+
+        val loginFields = remember(draftUser, draftApiKey) {
+            listOf(
+                ServiceLoginFieldSpec(
+                    id = "ra_username",
+                    label = "RetroAchievements Username",
+                    placeholder = "Your RA username",
+                    value = draftUser,
+                    onValueChange = { draftUser = it },
+                    testTag = "ra_login_username_input"
+                ),
+                ServiceLoginFieldSpec(
+                    id = "ra_web_api_key",
+                    label = "Web API Key",
+                    placeholder = "Paste Web API Key from RA Control Panel",
+                    value = draftApiKey,
+                    onValueChange = { draftApiKey = it },
+                    testTag = "ra_login_apikey_input",
+                    isSecret = true,
+                    keyboardType = KeyboardType.Password
+                )
+            )
+        }
+
         Column(
             modifier = modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(adaptiveLayout.screenHorizontalPadding),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(horizontal = adaptiveLayout.screenHorizontalPadding)
         ) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 680.dp)
-                    .padding(top = 8.dp),
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-            ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.EmojiEvents,
-                        contentDescription = null,
-                        tint = HardcoreGold,
-                        modifier = Modifier.size(42.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.ra_not_connected_title),
-                        style = MaterialTheme.typography.headlineMedium
-                    )
-                    Text(
-                        text = stringResource(R.string.ra_not_connected_body),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Button(
-                        onClick = onNavigateToSettings,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("ra_configure_button")
-                    ) {
-                        Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.ra_configure_account),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+            Spacer(modifier = Modifier.height(if (adaptiveLayout.isCompactHeight) 6.dp else 10.dp))
+            IllustratedServiceLoginCard(
+                illustrationRes = R.drawable.img_trophy_neon_1797913648386,
+                illustrationContentDescription = "RetroAchievements Gold Trophy Neon Illustration",
+                badgeLabel = "RETROACHIEVEMENTS TROPHIES",
+                title = stringResource(R.string.ra_not_connected_title),
+                subtitle = "Sign in with your RetroAchievements username and Web API Key to track Hardcore mastery, recent unlocks, and 2nd-screen checklists.",
+                accentColor = HardcoreGold,
+                fields = loginFields,
+                helperLinkLabel = "Open RetroAchievements Settings Page",
+                helperLinkTestTag = "ra_open_web_settings_button",
+                onHelperLinkClick = {
+                    runCatching {
+                        val intent = Intent(
+                            Intent.ACTION_VIEW,
+                            "https://retroachievements.org/controlpanel.php".toUri()
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(intent)
                     }
-                }
-            }
+                },
+                submitLabel = "Sign In & Sync Trophies",
+                submitIcon = Icons.Default.EmojiEvents,
+                submitTestTag = "ra_connect_button",
+                isLoading = isLoading,
+                errorMessage = errorMessage,
+                isTextEditing = isTextEditing,
+                hapticsEnabled = hapticsEnabled,
+                uiSoundsEnabled = uiSoundsEnabled,
+                gridNavEvents = gridNavEvents,
+                onSetTextEditing = onSetTextEditing,
+                onSubmit = { onLogin(draftUser, draftApiKey) }
+            )
         }
         return
     }
@@ -161,15 +193,30 @@ fun RetroAchievementsScreen(
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                FilledTonalButton(
-                    onClick = onRefresh,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("ra_refresh_button")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Sync", maxLines = 1)
+                    FilledTonalButton(
+                        onClick = onRefresh,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("ra_refresh_button")
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Sync", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onSignOut,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("ra_sign_out_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Sign Out", maxLines = 1)
+                    }
                 }
             }
         }
@@ -206,7 +253,6 @@ fun RetroAchievementsScreen(
         }
 
         profile?.let { user ->
-            // Profile Hero lives on Companion in Dual Mode; automatically restored in Single-Screen mode
             if (!isDualCompanionVisible) {
                 item {
                     RaProfileHeroCard(user)
@@ -571,7 +617,6 @@ private fun PlayedGameCompletionCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 } else {
-                    // Hardcore Gold Bar (Single-Screen mode)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -591,7 +636,6 @@ private fun PlayedGameCompletionCard(
                         )
                     }
 
-                    // Softcore Sky Bar (Single-Screen mode)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)

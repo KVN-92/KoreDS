@@ -104,7 +104,9 @@ object ControllerInputRouter {
         onButtonX: () -> Unit = {},
         onButtonY: () -> Unit = {},
         onButtonStart: () -> Unit = {},
-        onButtonSelect: () -> Unit = {}
+        onButtonSelect: () -> Unit = {},
+        isPageActionShortcutsEnabled: Boolean = false,
+        onHomeKey: (() -> Boolean)? = null
     ): ControllerRouteDecision {
         // 1. Explicit "Start Pad Test" capture mode on Settings Companion
         if (currentTab == KoreTab.SETTINGS &&
@@ -119,6 +121,16 @@ object ControllerInputRouter {
             return ControllerRouteDecision.Consumed
         }
 
+        if (keyCode == KeyEvent.KEYCODE_HOME && onHomeKey != null) {
+            if (action == KeyEvent.ACTION_DOWN && repeatCount == 0) {
+                if (onHomeKey()) {
+                    return ControllerRouteDecision.Consumed
+                }
+            } else if (action == KeyEvent.ACTION_UP) {
+                return ControllerRouteDecision.Consumed
+            }
+        }
+
         val isMappedBackKey = keyCode == KeyEvent.KEYCODE_BACK ||
             (keyCode == KeyEvent.KEYCODE_BUTTON_B && buttonLayout == FaceButtonLayout.XBOX) ||
             (keyCode == KeyEvent.KEYCODE_BUTTON_A && buttonLayout == FaceButtonLayout.NINTENDO)
@@ -128,12 +140,13 @@ object ControllerInputRouter {
             (keyCode == KeyEvent.KEYCODE_BUTTON_A && buttonLayout == FaceButtonLayout.XBOX) ||
             (keyCode == KeyEvent.KEYCODE_BUTTON_B && buttonLayout == FaceButtonLayout.NINTENDO)
 
-        val isTriggerContextActive = isEmulatorManagerOpen || isGameGridOpen || isSettingsTabOpen
+        // L2 / R2 triggers are active only in Game Grids and Emulator Manager (disabled in Settings)
+        val isTriggerContextActive = isEmulatorManagerOpen || isGameGridOpen
 
         // 2. Always consume UP events for mapped back/confirm keys, trigger latches, and locked DPAD keys
         if (!isTextEditing && action == KeyEvent.ACTION_UP) {
             if (keyCode == KeyEvent.KEYCODE_BUTTON_L2 || keyCode == KeyEvent.KEYCODE_BUTTON_R2) {
-                if (onTriggerKey != null) {
+                if (isTriggerContextActive && onTriggerKey != null) {
                     onTriggerKey(keyCode == KeyEvent.KEYCODE_BUTTON_L2, false)
                     return ControllerRouteDecision.Consumed
                 } else if (isTriggerContextActive) {
@@ -170,7 +183,7 @@ object ControllerInputRouter {
             return ControllerRouteDecision.Consumed
         }
 
-        // 4. Index-locked Console / Game Grid / Settings Row DPAD & Confirm interception
+        // 4. Index-locked Console / Game Grid / Settings Row / Page Cursor DPAD & Confirm interception
         if (!isTextEditing && isGridNavLocked && action == KeyEvent.ACTION_DOWN) {
             val dpadDir = keyCodeToNavDirection(keyCode)
             if (dpadDir != null) {
@@ -222,13 +235,13 @@ object ControllerInputRouter {
                     }
                 }
                 KeyEvent.KEYCODE_BUTTON_X -> {
-                    if (isEmulatorManagerOpen || isGameGridOpen) {
+                    if (isEmulatorManagerOpen || isGameGridOpen || isPageActionShortcutsEnabled) {
                         onButtonX()
                         return ControllerRouteDecision.Consumed
                     }
                 }
                 KeyEvent.KEYCODE_BUTTON_Y -> {
-                    if (isEmulatorManagerOpen || isGameGridOpen) {
+                    if (isEmulatorManagerOpen || isGameGridOpen || isPageActionShortcutsEnabled) {
                         onButtonY()
                         return ControllerRouteDecision.Consumed
                     }

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.example.feature.settings.SettingsRowFocusedKey
 import com.example.ui.components.CornerPromptTargetAlphaKey
@@ -45,14 +46,15 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("virtual_thor_controller_deck").assertIsDisplayed()
         composeRule.onNodeWithTag("kore_unified_slim_top_bar").assertIsDisplayed()
         composeRule.onNodeWithTag("kore_landscape_top_page_bar").assertIsDisplayed()
-        composeRule.onNodeWithTag("library_shelves_strip").assertIsDisplayed()
         composeRule.onNodeWithTag("kore_bottom_navigation_bar").assertDoesNotExist()
         composeRule.onNodeWithTag("side_companion_pane").assertDoesNotExist()
         composeRule.onNodeWithTag("header_display_mode_badge").assertDoesNotExist()
         composeRule.onNodeWithTag("controller_prompt_bar").assertDoesNotExist()
+        composeRule.onNodeWithTag("companion_all_apps_button").assertDoesNotExist()
 
-        // Both stacked screens + virtual AYN Thor deck controls are active simultaneously
-        composeRule.onNodeWithTag("console_folders_grid").assertIsDisplayed()
+        // Startup lands on the dedicated Home dashboard while Companion + Virtual Thor deck are active
+        composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_hero_card").assertIsDisplayed()
         composeRule.onNodeWithTag("bottom_companion_deck").assertIsDisplayed()
         composeRule.onNodeWithTag("companion_sleep_screen_button").assertIsDisplayed()
         composeRule.onNodeWithTag("thor_left_stick").assertIsDisplayed()
@@ -66,7 +68,10 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("thor_btn_r1").assertIsDisplayed()
         composeRule.onNodeWithTag("thor_btn_ayn").assertIsDisplayed()
 
-        // Companion offloads search/scan cleanly off the Top Screen just like physical Thor hardware
+        // Switching to Library shows pure-retro Console Folders with search offloaded to 2nd screen
+        composeRule.onNodeWithTag("tab_local_library").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("console_folders_grid").assertIsDisplayed()
         composeRule.onNodeWithTag("local_search_input").assertDoesNotExist()
         composeRule.onNodeWithTag("companion_search_trigger").assertIsDisplayed()
 
@@ -80,7 +85,7 @@ class ExampleRobolectricTest {
         assertTrue("Top 16:9 frame should sit above Middle 31:27 frame", topBounds.top < middleBounds.top)
         assertTrue("Middle 31:27 frame should sit above Virtual Thor Deck", middleBounds.top < deckTop)
 
-        // Companion Sleep blacks out the 31:27 screen, and pressing glowing center AYN button wakes/reclaims it like Home
+        // Companion Sleep blacks out the 31:27 screen, and pressing glowing center AYN button wakes/reclaims it
         composeRule.onNodeWithTag("companion_sleep_screen_button").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
             composeRule.onAllNodes(hasTestTag("thor_secondary_sleeping"))
@@ -94,6 +99,11 @@ class ExampleRobolectricTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("bottom_companion_deck").assertIsDisplayed()
+
+        // Pressing AYN while Companion is awake jumps directly back to Home (Page 1)
+        composeRule.onNodeWithTag("thor_btn_ayn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
     }
 
     @Test
@@ -101,42 +111,80 @@ class ExampleRobolectricTest {
     fun squareMultiWindow_staysInStandardModeInsteadOfCrammingThorRig() {
         composeRule.onNodeWithTag("portrait_thor_simulator_host").assertDoesNotExist()
         composeRule.onNodeWithTag("virtual_thor_controller_deck").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("tab_local_library").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("console_folders_grid").assertIsDisplayed()
         composeRule.onNodeWithTag("local_search_input").assertIsDisplayed()
     }
 
     @Test
     @Config(sdk = [36], qualifiers = "w800dp-h380dp-land")
-    fun landscapeHandheld_usesFullWidthFloatingTopBarAndHidesSingleModeBadge() {
+    fun landscapeHandheld_displays7PageTopBarWithoutLegacyShelvesOrAllAppsDrawerButton() {
         composeRule.onNodeWithTag("kore_unified_slim_top_bar").assertIsDisplayed()
         composeRule.onNodeWithTag("kore_landscape_top_page_bar").assertIsDisplayed()
-        composeRule.onNodeWithTag("library_shelves_strip").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_shelves_strip").assertDoesNotExist()
+        composeRule.onNodeWithTag("header_all_apps_button").assertDoesNotExist()
         composeRule.onNodeWithTag("kore_bottom_navigation_bar").assertDoesNotExist()
         composeRule.onNodeWithTag("side_companion_pane").assertDoesNotExist()
         composeRule.onNodeWithTag("portrait_thor_simulator_host").assertDoesNotExist()
         composeRule.onNodeWithTag("header_display_mode_badge").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("tab_local_library").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("console_folders_grid").assertIsDisplayed()
         composeRule.onNodeWithTag("local_search_input").assertIsDisplayed()
         composeRule.onNodeWithTag("local_voice_search_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("header_all_apps_button").assertIsDisplayed()
     }
 
     @Test
     @Config(sdk = [36], qualifiers = "w1024dp-h768dp-land")
-    fun tabletAndUnfoldedFoldable_expandsFullWidthWithoutSidePane() {
-        composeRule.onNodeWithTag("kore_unified_slim_top_bar").assertIsDisplayed()
-        composeRule.onNodeWithTag("kore_landscape_top_page_bar").assertIsDisplayed()
-        composeRule.onNodeWithTag("kore_bottom_navigation_bar").assertDoesNotExist()
-        composeRule.onNodeWithTag("side_companion_pane").assertDoesNotExist()
-        composeRule.onNodeWithTag("portrait_thor_simulator_host").assertDoesNotExist()
-        composeRule.onNodeWithTag("header_display_mode_badge").assertDoesNotExist()
-        composeRule.onNodeWithTag("console_folders_grid").assertIsDisplayed()
+    fun sevenPages_navigateCleanlyWithIllustratedLoginsDownloadsAndroidPageAndPhysicalHomeRule() {
+        // 1. Default startup is Home
+        composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
 
-        // Single-screen tools stay restored on Primary since wide Side Pane is removed
-        composeRule.onNodeWithTag("local_search_input").assertIsDisplayed()
-        composeRule.onNodeWithTag("header_all_apps_button").assertIsDisplayed().performClick()
+        // 2. Android page renders dedicated All Apps Grid & filter chips
+        composeRule.onNodeWithTag("tab_android").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("all_apps_drawer_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("android_apps_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("android_apps_search_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("android_filter_all").assertIsDisplayed()
+
+        // 3. Cloud page renders illustrated in-page RomM login with Paste & Show Key controls
+        composeRule.onNodeWithTag("tab_cloud_library").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("illustrated_service_login_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("cloud_login_url_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("cloud_login_password_input_paste_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("cloud_login_password_input_toggle_visibility_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("service_page_hide_hint_text").assertIsDisplayed()
+
+        // 4. Trophies page renders illustrated in-page RetroAchievements login with Paste & Show Key controls
+        composeRule.onNodeWithTag("tab_retro_achievements").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("illustrated_service_login_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("ra_login_username_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("ra_login_apikey_input_paste_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("ra_login_apikey_input_toggle_visibility_button").assertIsDisplayed()
+
+        // 5. Downloads page renders RomM queue card, Libretro Artwork Scraper card, and KoreDS App Updates card
+        composeRule.onNodeWithTag("tab_downloads").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("downloads_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("downloads_scraper_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("downloads_updates_card").performScrollTo().assertIsDisplayed()
+
+        // 6. Back NEVER switches top-level pages anywhere
+        dispatchKeyPress(KeyEvent.KEYCODE_BACK)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("downloads_screen").assertIsDisplayed()
+
+        // 7. Physical KEYCODE_HOME jumps straight back to Home (Page 1)
+        dispatchKeyPress(KeyEvent.KEYCODE_HOME)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
     }
 
     @Test
@@ -148,7 +196,7 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("kore_bottom_navigation_bar").assertDoesNotExist()
         composeRule.onNodeWithTag("kore_unified_slim_top_bar").assertIsDisplayed()
         composeRule.onNodeWithTag("kore_landscape_top_page_bar").assertIsDisplayed()
-        composeRule.onNodeWithTag("console_folders_grid").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
     }
 
     @Test
@@ -157,7 +205,6 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("controller_prompt_bar").assertDoesNotExist()
 
-        // Trigger fresh controller activity and control clock manually
         composeRule.mainClock.autoAdvance = false
         try {
             dispatchKeyPress(KeyEvent.KEYCODE_DPAD_LEFT)
@@ -165,7 +212,7 @@ class ExampleRobolectricTest {
             composeRule.onNodeWithTag("corner_prompt_bottom_left").assertDoesNotExist()
             composeRule.onNodeWithTag("corner_prompt_bottom_right").assertDoesNotExist()
 
-            // At 500ms total elapsed (< 600ms idle threshold), corner prompts must still stay hidden
+            // At 450ms total elapsed (< 600ms idle threshold), corner prompts must still stay hidden
             composeRule.mainClock.advanceTimeBy(350L)
             composeRule.onNodeWithTag("corner_prompt_bottom_left").assertDoesNotExist()
             composeRule.onNodeWithTag("corner_prompt_bottom_right").assertDoesNotExist()
@@ -192,12 +239,19 @@ class ExampleRobolectricTest {
         val rightBounds = rightNode.fetchSemanticsNode().boundsInRoot
         assertTrue("Bottom-left pill should sit left of bottom-right pill", leftBounds.right < rightBounds.left)
 
-        // Navigate to Settings -> Emulators (single-row tab, so focused Row 0 is also the bottom row)
+        // Navigate to Settings -> Emulators (tapping expanded rail enters CATEGORY_CONTENT on single-row card)
         // to verify bottom-row cursor overlap attenuates corner prompt target alpha to 0.25f (25%)
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_tab_emulators").performClick()
         composeRule.waitForIdle()
+
+        composeRule.mainClock.autoAdvance = false
+        try {
+            composeRule.mainClock.advanceTimeBy(700L)
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
 
         composeRule.waitUntil(timeoutMillis = 3000) {
             val nodes = composeRule.onAllNodes(hasTestTag("corner_prompt_bottom_left")).fetchSemanticsNodes()
@@ -212,25 +266,34 @@ class ExampleRobolectricTest {
 
     @Test
     @Config(sdk = [36], qualifiers = "w960dp-h540dp-land")
-    fun settingsTab_supportsRowByRowDpadNavigationOptionCyclingAndDefaultImmersionMode() {
+    fun settingsTab_collapsible30PercentWhiteIceRailShrinksEntersPaneReExpandsOnIconTapAndHidesOptionalPages() {
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.waitForIdle()
 
-        // Immersion Mode is ON by default, and obsolete Hide Empty Consoles toggle is gone
+        // 1. Starts in expanded 30% CATEGORY_RAIL with General live-previewed (no right-pane row focus ring yet)
+        val expandedRailWidth = composeRule.onNodeWithTag("settings_category_rail")
+            .fetchSemanticsNode().boundsInRoot.width
+        assertTrue("Expanded 30% rail should be wide (got $expandedRailWidth px)", expandedRailWidth > 140f)
         composeRule.onNodeWithTag("settings_immersive_mode_switch").assertIsDisplayed().assertIsOn()
-        composeRule.onNodeWithTag("settings_hide_empty_switch").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_row_immersive_mode")
+            .assert(SemanticsMatcher.expectValue(SettingsRowFocusedKey, false))
+        composeRule.onNodeWithTag("settings_tab_updates_about").assertIsDisplayed()
+
+        // 2. Press D-pad Right -> shrinks rail to 56.dp icons (CATEGORY_CONTENT) and focuses Row 0
+        dispatchKeyPress(KeyEvent.KEYCODE_DPAD_RIGHT)
+        composeRule.waitForIdle()
+        val shrunkRailWidth = composeRule.onNodeWithTag("settings_category_rail")
+            .fetchSemanticsNode().boundsInRoot.width
+        assertTrue("Shrunk icons-only rail must be narrower than expanded 30% rail", shrunkRailWidth < expandedRailWidth)
         composeRule.onNodeWithTag("settings_row_immersive_mode")
             .assert(SemanticsMatcher.expectValue(SettingsRowFocusedKey, true))
 
-        // Press D-pad Down -> moves focus from Immersion Mode (Row 0) to Display Mode (Row 1)
+        // 3. Step Down to Display Mode (Row 1) and cycle Right -> Single-Screen, Left -> Auto
         dispatchKeyPress(KeyEvent.KEYCODE_DPAD_DOWN)
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_row_immersive_mode")
-            .assert(SemanticsMatcher.expectValue(SettingsRowFocusedKey, false))
         composeRule.onNodeWithTag("settings_row_display_mode")
             .assert(SemanticsMatcher.expectValue(SettingsRowFocusedKey, true))
 
-        // Press D-pad Right -> cycles Display Mode from AUTO to SINGLE_SCREEN (persisted via DataStore IO)
         dispatchKeyPress(KeyEvent.KEYCODE_DPAD_RIGHT)
         composeRule.waitUntil(timeoutMillis = 3000) {
             runCatching {
@@ -238,9 +301,7 @@ class ExampleRobolectricTest {
                 true
             }.getOrDefault(false)
         }
-        composeRule.onNodeWithTag("display_mode_single").assertIsSelected()
 
-        // Press D-pad Left -> cycles Display Mode back from SINGLE_SCREEN to AUTO
         dispatchKeyPress(KeyEvent.KEYCODE_DPAD_LEFT)
         composeRule.waitUntil(timeoutMillis = 3000) {
             runCatching {
@@ -248,14 +309,33 @@ class ExampleRobolectricTest {
                 true
             }.getOrDefault(false)
         }
-        composeRule.onNodeWithTag("display_mode_auto").assertIsSelected()
 
-        // Press R2 -> switches Settings category from General to Controller
+        // 4. R2 is disabled in Settings (does NOT jump categories while inside General content)
         dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_R2)
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_immersive_mode_switch").assertIsDisplayed()
+
+        // 5. Tapping any icon on the shrunk 56.dp rail re-expands the 30% rail and selects that category
+        composeRule.onNodeWithTag("settings_tab_controller").performClick()
+        composeRule.waitForIdle()
+        val reExpandedWidth = composeRule.onNodeWithTag("settings_category_rail")
+            .fetchSemanticsNode().boundsInRoot.width
+        assertTrue("Tapping shrunk rail icon must re-expand 30% rail", reExpandedWidth > shrunkRailWidth)
         composeRule.onNodeWithTag("settings_swap_ab_signals_switch").assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_row_button_layout")
-            .assert(SemanticsMatcher.expectValue(SettingsRowFocusedKey, true))
+
+        // 6. Back on expanded rail is a strict no-op (never jumps out of Settings)
+        dispatchKeyPress(KeyEvent.KEYCODE_BACK)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_category_rail").assertIsDisplayed()
+
+        // 7. Toggling Show Cloud Page OFF hides tab_cloud_library while tab_downloads stays visible
+        composeRule.onNodeWithTag("settings_tab_general").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_show_cloud_switch").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodes(hasTestTag("tab_cloud_library")).fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag("tab_downloads").assertExists()
     }
 
     @Test

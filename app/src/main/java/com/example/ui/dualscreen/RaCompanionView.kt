@@ -18,16 +18,24 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,17 +43,25 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -68,20 +84,26 @@ private enum class RaTrophyFilter {
 
 /**
  * Zero-redundancy RetroAchievements Companion View.
- * - Sole home of the Profile Hero, custom OLED Mastery Ring, Hardcore vs. Softcore ratio,
+ * - When unauthenticated: provides a Dual-Screen Quick Touch Login Helper for effortless thumb typing.
+ * - When connected: sole home of the Profile Hero, custom OLED Mastery Ring, Hardcore vs. Softcore ratio,
  *   full Gold/Sky progress bars for the highlighted RA game, quick touch filter chips,
  *   and scrollable Trophy Checklist.
  */
 @Composable
 fun RaCompanionView(
     isConfigured: Boolean,
+    initialUsername: String = "",
+    isAuthenticating: Boolean = false,
+    authErrorMessage: String? = null,
     profile: RaUserProfile?,
     highlightedGame: RaPlayedGameProgress?,
     gameDetail: RaGameProgressDetail?,
     isLoadingDetail: Boolean,
     hapticsEnabled: Boolean,
+    onLogin: (username: String, apiKey: String) -> Unit = { _, _ -> },
+    onStartTouchEditing: () -> Unit = {},
+    onFinishTouchEditing: () -> Unit = {},
     onRefreshProfile: () -> Unit,
-    onNavigateToSettings: () -> Unit,
     modifier: Modifier = Modifier,
     companionScrollDelta: SharedFlow<Float> = remember { MutableSharedFlow() }
 ) {
@@ -95,7 +117,134 @@ fun RaCompanionView(
         }
     }
 
-    if (!isConfigured || profile == null) {
+    if (!isConfigured) {
+        val clipboardManager = LocalClipboardManager.current
+        val keyboardController = LocalSoftwareKeyboardController.current
+        val focusManager = LocalFocusManager.current
+        var username by rememberSaveable(initialUsername) { mutableStateOf(initialUsername) }
+        var apiKey by rememberSaveable { mutableStateOf("") }
+        var showKey by remember { mutableStateOf(false) }
+
+        val dismissTouchIme: () -> Unit = {
+            keyboardController?.hide()
+            focusManager.clearFocus(force = true)
+            onFinishTouchEditing()
+        }
+
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(8.dp)
+                .testTag("companion_ra_touch_login"),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.EmojiEvents,
+                    contentDescription = null,
+                    tint = HardcoreGold,
+                    modifier = Modifier.size(22.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Quick Touch RetroAchievements Sign-In",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = "Enter your username and Web API Key here or use controller cursor on the main screen.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = username,
+                onValueChange = { username = it },
+                label = { Text("RA Username") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { dismissTouchIme() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
+                    .testTag("companion_ra_user_input")
+            )
+
+            OutlinedTextField(
+                value = apiKey,
+                onValueChange = { apiKey = it },
+                label = { Text("RA Web API Key") },
+                singleLine = true,
+                visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { dismissTouchIme() }),
+                trailingIcon = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = {
+                                clipboardManager.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                                    apiKey = it
+                                }
+                            },
+                            modifier = Modifier.focusProperties { canFocus = false }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ContentPaste,
+                                contentDescription = "Paste Web API Key",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { showKey = !showKey },
+                            modifier = Modifier.focusProperties { canFocus = false }
+                        ) {
+                            Icon(
+                                imageVector = if (showKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = if (showKey) "Hide Web API Key" else "Show Web API Key",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
+                    .testTag("companion_ra_key_input")
+            )
+
+            if (!authErrorMessage.isNullOrBlank()) {
+                Text(
+                    text = authErrorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            CompanionThumbPillButton(
+                text = if (isAuthenticating) "Signing In…" else "Sign In & Sync",
+                icon = Icons.Default.EmojiEvents,
+                hapticsEnabled = hapticsEnabled,
+                onClick = {
+                    if (!isAuthenticating) {
+                        dismissTouchIme()
+                        onLogin(username, apiKey)
+                    }
+                },
+                containerColor = HardcoreGold,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("companion_ra_connect_button")
+            )
+        }
+        return
+    }
+
+    if (profile == null) {
         Box(
             modifier = modifier
                 .fillMaxSize()
@@ -118,24 +267,16 @@ fun RaCompanionView(
                     style = MaterialTheme.typography.titleMedium
                 )
                 Text(
-                    text = if (!isConfigured) {
-                        "Connect RetroAchievements in Settings to view your Mastery Ring, Hardcore ratio, and live trophy checklist here."
-                    } else {
-                        "Tap Sync to load your RetroAchievements profile and trophy checklist."
-                    },
+                    text = "Tap Sync to load your RetroAchievements profile and trophy checklist.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 CompanionThumbPillButton(
-                    text = if (!isConfigured) {
-                        stringResource(R.string.ra_configure_account)
-                    } else {
-                        "Sync Profile"
-                    },
-                    icon = if (!isConfigured) Icons.Default.Settings else Icons.Default.Refresh,
+                    text = "Sync Profile",
+                    icon = Icons.Default.Refresh,
                     hapticsEnabled = hapticsEnabled,
-                    onClick = if (!isConfigured) onNavigateToSettings else onRefreshProfile,
+                    onClick = onRefreshProfile,
                     containerColor = HardcoreGold,
                     modifier = Modifier.testTag("companion_ra_primary_action")
                 )

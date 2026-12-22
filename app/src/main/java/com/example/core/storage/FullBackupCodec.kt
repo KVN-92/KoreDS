@@ -37,6 +37,9 @@ data class PortableNonSecretSettings(
     val landscapeTopBarMode: String = LandscapeTopBarMode.AUTO.name,
     val immersiveMode: Boolean = true,
     val swapPhysicalAbSignals: Boolean = false,
+    val showCloudPage: Boolean = true,
+    val showTrophiesPage: Boolean = true,
+    val hiddenAndroidPackages: List<String> = emptyList(),
     val workspaceRootPath: String? = null,
     val useCustomRomsPath: Boolean? = null,
     val customRomsPath: String? = null,
@@ -81,7 +84,8 @@ data class PortableFullBackup(
     val settings: PortableNonSecretSettings = PortableNonSecretSettings(),
     val consoleOverrides: List<PortableConsoleEmulatorRule> = emptyList(),
     val collections: List<PortableCollectionBackup> = emptyList(),
-    val games: List<PortableGameBackupRecord> = emptyList()
+    val games: List<PortableGameBackupRecord> = emptyList(),
+    val pinnedAndroidPackages: List<String> = emptyList()
 )
 
 /**
@@ -132,6 +136,13 @@ object FullBackupCodec {
             landscapeTopBarMode = settings.landscapeTopBarMode.name,
             immersiveMode = settings.immersiveMode,
             swapPhysicalAbSignals = settings.swapPhysicalAbSignals,
+            showCloudPage = settings.showCloudPage,
+            showTrophiesPage = settings.showTrophiesPage,
+            hiddenAndroidPackages = settings.hiddenAndroidPackages
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .sorted(),
             workspaceRootPath = settings.workspaceRootPath,
             useCustomRomsPath = settings.useCustomRomsPath,
             customRomsPath = settings.rootRomsPath,
@@ -171,7 +182,8 @@ object FullBackupCodec {
 
         val portableGames = games
             .filter { g ->
-                g.isFavorite ||
+                g.isAndroidApp ||
+                    g.isFavorite ||
                     g.isHidden ||
                     !g.customTitle.isNullOrBlank() ||
                     g.totalPlayTimeMs > 0L ||
@@ -202,6 +214,13 @@ object FullBackupCodec {
                 )
             }
 
+        val pinnedPackages = games
+            .filter { it.isAndroidApp }
+            .map { it.filePath.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+
         return adapter.toJson(
             PortableFullBackup(
                 schemaVersion = 1,
@@ -209,7 +228,8 @@ object FullBackupCodec {
                 settings = portableSettings,
                 consoleOverrides = portableConsoles,
                 collections = portableCollections,
-                games = portableGames
+                games = portableGames,
+                pinnedAndroidPackages = pinnedPackages
             )
         )
     }
@@ -221,7 +241,11 @@ object FullBackupCodec {
         return decoded.copy(
             consoleOverrides = decoded.consoleOverrides.filter { it.consoleSlug.isNotBlank() },
             collections = decoded.collections.filter { it.id.isNotBlank() && it.name.isNotBlank() },
-            games = decoded.games.filter { it.consoleSlug.isNotBlank() && it.fileName.isNotBlank() }
+            games = decoded.games.filter { it.consoleSlug.isNotBlank() && it.fileName.isNotBlank() },
+            pinnedAndroidPackages = decoded.pinnedAndroidPackages
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
         )
     }
 

@@ -2,12 +2,18 @@ package com.example.core.plugins
 
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.outlined.Android
 import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.runtime.Immutable
@@ -16,13 +22,16 @@ import com.example.R
 import com.example.data.local.GameEntity
 
 /**
- * Built-in primary navigation destinations. New tabs (such as PC/Console Streaming or Favorites)
- * can be registered in [KoreTabRegistry] without modifying shell layout boilerplate.
+ * Built-in primary navigation destinations in exact LB / RB order:
+ * Home -> Library -> Android -> Cloud (optional) -> Trophies (optional) -> Downloads -> Settings.
  */
 enum class KoreTab {
+    HOME,
     LOCAL_LIBRARY,
+    ANDROID_APPS,
     CLOUD_LIBRARY,
     RETRO_ACHIEVEMENTS,
+    DOWNLOADS,
     SETTINGS
 }
 
@@ -49,8 +58,7 @@ data class TabCycleResult(
 )
 
 /**
- * Registry of top-level navigation tabs driving BottomBar, NavigationRail, L1/R1 tab cycling,
- * and wide Side-Pane eligibility.
+ * Registry of top-level navigation tabs driving the unified slim LB/RB bar and visibility filtering.
  */
 class KoreTabRegistry(
     initialTabs: List<KoreTabDescriptor> = defaultTabs()
@@ -58,6 +66,17 @@ class KoreTabRegistry(
     private val tabs = initialTabs.toMutableList()
 
     fun orderedTabs(): List<KoreTabDescriptor> = tabs.toList()
+
+    fun visibleTabs(
+        showCloudPage: Boolean = true,
+        showTrophiesPage: Boolean = true
+    ): List<KoreTabDescriptor> = tabs.filter { desc ->
+        when (desc.tab) {
+            KoreTab.CLOUD_LIBRARY -> showCloudPage
+            KoreTab.RETRO_ACHIEVEMENTS -> showTrophiesPage
+            else -> true
+        }
+    }
 
     fun register(descriptor: KoreTabDescriptor) {
         val existingIdx = tabs.indexOfFirst { it.id == descriptor.id }
@@ -72,24 +91,48 @@ class KoreTabRegistry(
         tabs.firstOrNull { it.tab == tab } ?: tabs.first()
 
     /**
-     * Steps to the adjacent tab without wrapping around.
-     * Reports [TabCycleResult.hitBoundary] when pressing LB on the first tab or RB on the last tab.
+     * Steps to the adjacent visible tab without wrapping around.
+     * Reports [TabCycleResult.hitBoundary] when pressing LB on the first visible tab or RB on the last.
      */
-    fun cycleTabWithBoundary(current: KoreTab, delta: Int): TabCycleResult {
-        if (tabs.isEmpty()) return TabCycleResult(current, hitBoundary = true)
-        val currentIdx = tabs.indexOfFirst { it.tab == current }.coerceAtLeast(0)
-        val clampedIdx = (currentIdx + delta).coerceIn(0, tabs.lastIndex)
+    fun cycleTabWithBoundary(
+        current: KoreTab,
+        delta: Int,
+        showCloudPage: Boolean = true,
+        showTrophiesPage: Boolean = true
+    ): TabCycleResult {
+        val activeTabs = visibleTabs(showCloudPage = showCloudPage, showTrophiesPage = showTrophiesPage)
+        if (activeTabs.isEmpty()) return TabCycleResult(current, hitBoundary = true)
+        val currentIdx = activeTabs.indexOfFirst { it.tab == current }.coerceAtLeast(0)
+        val clampedIdx = (currentIdx + delta).coerceIn(0, activeTabs.lastIndex)
         return TabCycleResult(
-            targetTab = tabs[clampedIdx].tab,
+            targetTab = activeTabs[clampedIdx].tab,
             hitBoundary = clampedIdx == currentIdx && delta != 0
         )
     }
 
-    fun cycleTab(current: KoreTab, delta: Int): KoreTab =
-        cycleTabWithBoundary(current, delta).targetTab
+    fun cycleTab(
+        current: KoreTab,
+        delta: Int,
+        showCloudPage: Boolean = true,
+        showTrophiesPage: Boolean = true
+    ): KoreTab = cycleTabWithBoundary(
+        current = current,
+        delta = delta,
+        showCloudPage = showCloudPage,
+        showTrophiesPage = showTrophiesPage
+    ).targetTab
 
     companion object {
         fun defaultTabs(): List<KoreTabDescriptor> = listOf(
+            KoreTabDescriptor(
+                id = "home",
+                tab = KoreTab.HOME,
+                labelRes = R.string.tab_home,
+                railLabel = "Home",
+                selectedIcon = Icons.Filled.Home,
+                unselectedIcon = Icons.Outlined.Home,
+                testTag = "tab_home"
+            ),
             KoreTabDescriptor(
                 id = "local_library",
                 tab = KoreTab.LOCAL_LIBRARY,
@@ -98,6 +141,15 @@ class KoreTabRegistry(
                 selectedIcon = Icons.Filled.SportsEsports,
                 unselectedIcon = Icons.Outlined.SportsEsports,
                 testTag = "tab_local_library"
+            ),
+            KoreTabDescriptor(
+                id = "android_apps",
+                tab = KoreTab.ANDROID_APPS,
+                labelRes = R.string.tab_android,
+                railLabel = "Android",
+                selectedIcon = Icons.Filled.Android,
+                unselectedIcon = Icons.Outlined.Android,
+                testTag = "tab_android"
             ),
             KoreTabDescriptor(
                 id = "cloud_library",
@@ -116,6 +168,15 @@ class KoreTabRegistry(
                 selectedIcon = Icons.Filled.EmojiEvents,
                 unselectedIcon = Icons.Outlined.EmojiEvents,
                 testTag = "tab_retro_achievements"
+            ),
+            KoreTabDescriptor(
+                id = "downloads",
+                tab = KoreTab.DOWNLOADS,
+                labelRes = R.string.tab_downloads,
+                railLabel = "Downloads",
+                selectedIcon = Icons.Filled.Download,
+                unselectedIcon = Icons.Outlined.Download,
+                testTag = "tab_downloads"
             ),
             KoreTabDescriptor(
                 id = "settings",
@@ -177,10 +238,14 @@ class GameSourceRegistry(
  * Context key identifying which strictly touch-only Companion Deck surface should render.
  */
 enum class CompanionDeckMode {
+    HOME,
     LOCAL_CONSOLE,
     LOCAL_GAME,
+    ANDROID_APPS,
+    ANDROID_APP_INSPECTOR,
     CLOUD,
     RETRO_ACHIEVEMENTS,
+    DOWNLOADS,
     SETTINGS,
     EMULATOR_MANAGER
 }
@@ -194,19 +259,25 @@ object CompanionDeckResolver {
         hasOpenLocalFolder: Boolean,
         hasHighlightedLocalGame: Boolean,
         forceLocalGameOverlay: Boolean,
-        isEmulatorManagerOpen: Boolean = false
+        isEmulatorManagerOpen: Boolean = false,
+        hasHighlightedAndroidApp: Boolean = false
     ): CompanionDeckMode {
         if (forceLocalGameOverlay) {
-            return if (hasHighlightedLocalGame) {
-                CompanionDeckMode.LOCAL_GAME
-            } else {
-                CompanionDeckMode.LOCAL_CONSOLE
+            return when {
+                hasHighlightedAndroidApp -> CompanionDeckMode.ANDROID_APP_INSPECTOR
+                hasHighlightedLocalGame -> CompanionDeckMode.LOCAL_GAME
+                else -> CompanionDeckMode.LOCAL_CONSOLE
             }
         }
         if (activeTab == KoreTab.SETTINGS && isEmulatorManagerOpen) {
             return CompanionDeckMode.EMULATOR_MANAGER
         }
         return when (activeTab) {
+            KoreTab.HOME -> when {
+                hasHighlightedAndroidApp -> CompanionDeckMode.ANDROID_APP_INSPECTOR
+                hasHighlightedLocalGame -> CompanionDeckMode.LOCAL_GAME
+                else -> CompanionDeckMode.HOME
+            }
             KoreTab.LOCAL_LIBRARY -> {
                 if (hasOpenLocalFolder && hasHighlightedLocalGame) {
                     CompanionDeckMode.LOCAL_GAME
@@ -214,8 +285,16 @@ object CompanionDeckResolver {
                     CompanionDeckMode.LOCAL_CONSOLE
                 }
             }
+            KoreTab.ANDROID_APPS -> {
+                if (hasHighlightedAndroidApp) {
+                    CompanionDeckMode.ANDROID_APP_INSPECTOR
+                } else {
+                    CompanionDeckMode.ANDROID_APPS
+                }
+            }
             KoreTab.CLOUD_LIBRARY -> CompanionDeckMode.CLOUD
             KoreTab.RETRO_ACHIEVEMENTS -> CompanionDeckMode.RETRO_ACHIEVEMENTS
+            KoreTab.DOWNLOADS -> CompanionDeckMode.DOWNLOADS
             KoreTab.SETTINGS -> CompanionDeckMode.SETTINGS
         }
     }

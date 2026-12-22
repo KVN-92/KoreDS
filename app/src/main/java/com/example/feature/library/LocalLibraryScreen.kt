@@ -82,6 +82,7 @@ fun LocalLibraryScreen(
     onLaunchGame: (GameEntity) -> Unit,
     onToggleFavorite: (GameEntity) -> Unit = {},
     onToggleHidden: (GameEntity) -> Unit = {},
+    onRemoveFromContinuePlaying: (GameEntity) -> Unit = {},
     onOpenQuickActions: (GameEntity) -> Unit = {},
     onDismissQuickActions: () -> Unit = {},
     onOpenMetadataEditor: (GameEntity) -> Unit = {},
@@ -223,7 +224,7 @@ fun LocalLibraryScreen(
         if (!isShowingGameGrid) {
             ConsoleFolderGrid(
                 consoleFolders = uiState.consoleFolders,
-                totalIndexedGames = uiState.libraryStats.totalGames,
+                totalIndexedGames = uiState.consoleFolders.sumOf { it.gameCount },
                 globalSearchGames = uiState.globalSearchGames,
                 pendingChangePrompt = uiState.pendingChangePrompt,
                 scrapeProgress = uiState.scrapeProgress,
@@ -334,6 +335,11 @@ fun LocalLibraryScreen(
             },
             onScrapeArt = { onScrapeSingleGame(quickActionGame) },
             onToggleHidden = { onToggleHidden(quickActionGame) },
+            onRemoveFromContinuePlaying = if (quickActionGame.lastPlayedAt != null) {
+                { onRemoveFromContinuePlaying(quickActionGame) }
+            } else {
+                null
+            },
             onDismiss = onDismissQuickActions
         )
     }

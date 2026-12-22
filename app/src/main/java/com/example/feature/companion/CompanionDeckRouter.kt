@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Bluetooth
@@ -66,6 +65,7 @@ import com.example.core.plugins.CompanionDeckMode
 import com.example.core.plugins.CompanionDeckResolver
 import com.example.core.plugins.KoreTab
 import com.example.data.remote.DownloadStatus
+import com.example.data.scanner.InstalledAppInfo
 import com.example.feature.cloud.CloudLibraryViewModel
 import com.example.feature.emulator.EmulatorManagerCompanionView
 import com.example.feature.library.GameSortOrder
@@ -77,8 +77,11 @@ import com.example.feature.settings.SettingsViewModel
 import com.example.feature.shell.ShellViewModel
 import com.example.system.VoiceSearchController
 import com.example.system.VoiceSearchState
+import com.example.ui.dualscreen.AndroidAppInspectorCompanionView
 import com.example.ui.dualscreen.CloudCompanionView
 import com.example.ui.dualscreen.CompanionQuickStrip
+import com.example.ui.dualscreen.DownloadsCompanionView
+import com.example.ui.dualscreen.HomeCompanionView
 import com.example.ui.dualscreen.RaCompanionView
 import com.example.ui.dualscreen.SettingsCompanionView
 import com.example.ui.dualscreen.TouchOnlyCompanionSurface
@@ -140,6 +143,7 @@ fun CompanionDeckHost(
             isOledDimmed = true
         }
     }
+
     val highlightedFolder = libraryState.consoleFolders.firstOrNull {
         it.system.slug == libraryState.highlightedConsoleSlug
     }
@@ -218,15 +222,24 @@ fun CompanionDeckHost(
         }
     }
 
+    val activeAndroidPkg = when (shellState.currentTab) {
+        KoreTab.ANDROID_APPS -> shellState.highlightedAndroidPackage
+        KoreTab.HOME -> shellState.highlightedAndroidPackage
+            ?: libraryState.highlightedGame?.takeIf { it.isAndroidApp }?.filePath
+        else -> null
+    }
+
     val activeMode = CompanionDeckResolver.resolve(
         activeTab = shellState.currentTab,
         hasOpenLocalFolder = libraryState.selectedConsoleSlug != null,
         hasHighlightedLocalGame = libraryState.highlightedGame != null,
+        hasHighlightedAndroidApp = !activeAndroidPkg.isNullOrBlank(),
         forceLocalGameOverlay = forceLocalGameOverlay,
         isEmulatorManagerOpen = shellState.showEmulatorManager
     )
 
     val showPinnedQuickStrip = forceLocalGameOverlay ||
+        activeMode == CompanionDeckMode.HOME ||
         activeMode == CompanionDeckMode.LOCAL_CONSOLE ||
         activeMode == CompanionDeckMode.LOCAL_GAME
 
@@ -259,14 +272,10 @@ fun CompanionDeckHost(
                         downloads = cloudState.downloads,
                         deviceQuickStatus = shellState.deviceQuickStatus,
                         batteryPercent = settingsState.hardwareTelemetry.batteryPercent,
-                        showAllAppsIcon = !showPinnedQuickStrip,
                         showSleepSecondScreenButton = effectiveHardwareSecondary,
                         isSecondaryManuallySleeping = shellState.isSecondaryManuallySleeping,
                         hapticsEnabled = settings.focusHapticsEnabled,
-                        onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
-                        onOpenAllApps = {
-                            shellViewModel.openAllAppsSheet(libraryViewModel::ensureInstalledAppsLoaded)
-                        }
+                        onToggleSecondaryManualSleep = onToggleSecondaryManualSleep
                     )
 
                     CompanionLiveTransferStrip(
@@ -290,6 +299,24 @@ fun CompanionDeckHost(
                             .weight(1f)
                     ) { mode ->
                         when (mode) {
+                            CompanionDeckMode.HOME -> {
+                                val pinnedAndroidCount = libraryState.allGames.count {
+                                    it.isAndroidApp && !it.isHidden
+                                }
+                                HomeCompanionView(
+                                    libraryStats = libraryState.libraryStats,
+                                    pinnedAndroidCount = pinnedAndroidCount,
+                                    isScanning = libraryState.isScanning,
+                                    onSurpriseMe = {
+                                        libraryViewModel.pickRandomGame()?.let { pick ->
+                                            shellViewModel.openSurpriseMeDialog(pick.id)
+                                        }
+                                    },
+                                    onOpenCollections = shellViewModel::openCollectionsManager,
+                                    onScanLibrary = { libraryViewModel.scanLibrary(silent = false) }
+                                )
+                            }
+
                             CompanionDeckMode.LOCAL_CONSOLE -> {
                                 LocalConsoleCompanionView(
                                     highlightedConsole = highlightedFolder,
@@ -332,169 +359,250 @@ fun CompanionDeckHost(
                                 )
                             }
 
-                        CompanionDeckMode.LOCAL_GAME -> {
-                            val game = libraryState.highlightedGame
-                            if (game != null) {
-                                LocalGameCompanionView(
-                                    game = game,
-                                    selectedConsoleSlug = libraryState.selectedConsoleSlug,
-                                    raDetail = raState.highlightedLocalGameDetail,
-                                    isLoadingRa = raState.isLoadingLocalGameDetail,
-                                    isRaConfigured = settings.isRaConfigured,
-                                    sortOrder = libraryState.sortOrder,
-                                    searchQuery = libraryState.searchQuery,
-                                    isSearchEditing = shellState.isCompanionSearchEditing,
-                                    voiceSearchState = shellState.voiceSearchState,
-                                    isNarrowContainer = isNarrowContainer,
-                                    isOverlayOnly = forceLocalGameOverlay,
-                                    hapticsEnabled = settings.focusHapticsEnabled,
-                                    onSearchQueryChanged = libraryViewModel::setSearchQuery,
-                                    onStartSearchEditing = { shellViewModel.setCompanionSearchEditing(true) },
-                                    onFinishSearchEditing = { shellViewModel.setCompanionSearchEditing(false) },
-                                    onVoiceSearchClick = triggerVoiceSearch,
-                                    onCycleSortOrder = {
-                                        val entries = GameSortOrder.entries
-                                        val next = entries[(entries.indexOf(libraryState.sortOrder) + 1) % entries.size]
-                                        libraryViewModel.setSortOrder(next)
-                                    },
-                                    onRequestCustomConsoleCover = shellViewModel::requestCustomCoverPicker,
-                                    onOpenConsoleEmulatorDialog = shellViewModel::openConsoleEmulatorDialog,
-                                    onOpenAndroidPickerDialog = shellViewModel::openAndroidPickerDialog,
-                                    onLaunchGame = {
-                                        libraryViewModel.launchGame(
-                                            game = game,
-                                            currentSettings = settings,
-                                            onQuickStatusChanged = shellViewModel::refreshQuickStatus,
-                                            onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
-                                        )
-                                    },
-                                    onScrapeGame = { libraryViewModel.scrapeSingleGame(game) },
-                                    onPickEmulator = { libraryViewModel.openEmulatorPickerForGame(game) },
-                                    companionScrollDelta = shellViewModel.companionScrollDelta,
-                                    onToggleFavorite = { libraryViewModel.toggleGameFavorite(game) },
-                                    onEditGame = { shellViewModel.openGameMetadataEditor(game.id) }
-                                )
-                            }
-                        }
-
-                        CompanionDeckMode.CLOUD -> {
-                            CloudCompanionView(
-                                isRommConfigured = settings.isRommConfigured,
-                                selectedPlatform = cloudState.selectedPlatform,
-                                highlightedPlatform = cloudState.highlightedPlatform,
-                                highlightedRom = cloudState.highlightedRom,
-                                isLoadingRomDetail = cloudState.isLoadingRomDetail,
-                                localGames = libraryState.allGames,
-                                downloads = cloudState.downloads,
-                                hapticsEnabled = settings.focusHapticsEnabled,
-                                onOpenPlatform = { platform ->
-                                    cloudViewModel.openPlatform(platform, settings)
-                                },
-                                onDownloadRom = { rom ->
-                                    cloudViewModel.downloadRom(
-                                        rom = rom,
-                                        currentSettings = settings,
-                                        onDownloaded = libraryViewModel::indexDownloadedRom
-                                    )
-                                },
-                                onNavigateToSettings = { selectTabCoordinated(KoreTab.SETTINGS) }
-                            )
-                        }
-
-                        CompanionDeckMode.RETRO_ACHIEVEMENTS -> {
-                            RaCompanionView(
-                                isConfigured = settings.isRaConfigured,
-                                profile = raState.profile,
-                                highlightedGame = raState.highlightedPlayedGame,
-                                gameDetail = raState.highlightedTabDetail,
-                                isLoadingDetail = raState.isLoadingTabDetail,
-                                hapticsEnabled = settings.focusHapticsEnabled,
-                                onRefreshProfile = {
-                                    raViewModel.refreshProfile(
-                                        settingsSnapshot = settings,
-                                        highlightedLocalGame = libraryState.highlightedGame
-                                    )
-                                },
-                                onNavigateToSettings = { selectTabCoordinated(KoreTab.SETTINGS) },
-                                companionScrollDelta = shellViewModel.companionScrollDelta
-                            )
-                        }
-
-                        CompanionDeckMode.SETTINGS -> {
-                            SettingsCompanionView(
-                                telemetry = settingsState.hardwareTelemetry,
-                                libraryStats = libraryState.libraryStats,
-                                targetRefreshRate = settings.appRefreshRate,
-                                hardwareSecondaryConnected = effectiveHardwareSecondary,
-                                swapScreensActive = settings.swapPrimaryAndSecondaryScreens,
-                                buttonLayout = settings.buttonLayout,
-                                controllerTesterState = settingsState.controllerTesterState,
-                                hapticsEnabled = settings.focusHapticsEnabled,
-                                onTogglePadTestCapture = settingsViewModel::setControllerTestCapturing
-                            )
-                        }
-
-                        CompanionDeckMode.EMULATOR_MANAGER -> {
-                            EmulatorManagerCompanionView(
-                                focusedConsoleSlug = shellState.focusedEmulatorManagerSlug,
-                                allGames = libraryState.allGames,
-                                consoleOverrides = libraryState.consoleOverrides,
-                                inventory = libraryState.emulatorInventory,
-                                isScanningEmulators = libraryState.isScanningEmulators,
-                                hapticsEnabled = settings.focusHapticsEnabled,
-                                onRescanNow = { libraryViewModel.rescanEmulators(silent = false) },
-                                onCycleSecondScreenPolicy = libraryViewModel::cycleConsoleSecondScreenPolicy,
-                                onResetFocusedToAuto = libraryViewModel::resetConsoleEmulatorToAuto
-                            )
-                        }
-                    }
-                }
-
-                if (showPinnedQuickStrip) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    CompanionQuickStrip(
-                        permissionState = settingsState.permissionState,
-                        deviceQuickStatus = shellState.deviceQuickStatus,
-                        mediaState = companionMedia,
-                        recentNotifications = companionNotifications,
-                        showMediaAndTicker = settings.showCompanionTicker,
-                        voiceSearchState = shellState.voiceSearchState,
-                        hapticsEnabled = settings.focusHapticsEnabled,
-                        showVoiceButton = forceLocalGameOverlay,
-                        onOpenAllApps = {
-                            shellViewModel.openAllAppsSheet(libraryViewModel::ensureInstalledAppsLoaded)
-                        },
-                        onVoiceSearchClick = triggerVoiceSearch,
-                        onBrightnessChanged = shellViewModel::setSystemBrightness,
-                        onRequestBrightnessPermission = {
-                            runCatching {
-                                context.startActivity(
-                                    shellViewModel.permissionsManager.createWriteSettingsIntent()
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                )
-                            }
-                        },
-                        onBluetoothAction = {
-                            if (!settingsState.permissionState.hasBluetoothConnect &&
-                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                                bluetoothPermissionLauncher != null
-                            ) {
-                                bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
-                            } else {
-                                runCatching {
-                                    context.startActivity(
-                                        shellViewModel.permissionsManager.createBluetoothSettingsIntent()
-                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            CompanionDeckMode.LOCAL_GAME -> {
+                                val game = libraryState.highlightedGame
+                                if (game != null) {
+                                    LocalGameCompanionView(
+                                        game = game,
+                                        selectedConsoleSlug = libraryState.selectedConsoleSlug,
+                                        raDetail = raState.highlightedLocalGameDetail,
+                                        isLoadingRa = raState.isLoadingLocalGameDetail,
+                                        isRaConfigured = settings.showTrophiesPage && settings.isRaConfigured,
+                                        sortOrder = libraryState.sortOrder,
+                                        searchQuery = libraryState.searchQuery,
+                                        isSearchEditing = shellState.isCompanionSearchEditing,
+                                        voiceSearchState = shellState.voiceSearchState,
+                                        isNarrowContainer = isNarrowContainer,
+                                        isOverlayOnly = forceLocalGameOverlay,
+                                        hapticsEnabled = settings.focusHapticsEnabled,
+                                        onSearchQueryChanged = libraryViewModel::setSearchQuery,
+                                        onStartSearchEditing = { shellViewModel.setCompanionSearchEditing(true) },
+                                        onFinishSearchEditing = { shellViewModel.setCompanionSearchEditing(false) },
+                                        onVoiceSearchClick = triggerVoiceSearch,
+                                        onCycleSortOrder = {
+                                            val entries = GameSortOrder.entries
+                                            val next = entries[(entries.indexOf(libraryState.sortOrder) + 1) % entries.size]
+                                            libraryViewModel.setSortOrder(next)
+                                        },
+                                        onRequestCustomConsoleCover = shellViewModel::requestCustomCoverPicker,
+                                        onOpenConsoleEmulatorDialog = shellViewModel::openConsoleEmulatorDialog,
+                                        onOpenAndroidPickerDialog = shellViewModel::openAndroidPickerDialog,
+                                        onLaunchGame = {
+                                            libraryViewModel.launchGame(
+                                                game = game,
+                                                currentSettings = settings,
+                                                onQuickStatusChanged = shellViewModel::refreshQuickStatus,
+                                                onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
+                                            )
+                                        },
+                                        onScrapeGame = { libraryViewModel.scrapeSingleGame(game) },
+                                        onPickEmulator = { libraryViewModel.openEmulatorPickerForGame(game) },
+                                        companionScrollDelta = shellViewModel.companionScrollDelta,
+                                        onToggleFavorite = { libraryViewModel.toggleGameFavorite(game) },
+                                        onEditGame = { shellViewModel.openGameMetadataEditor(game.id) }
                                     )
                                 }
                             }
-                        },
-                        onMediaPrev = shellViewModel::skipMediaPrevious,
-                        onMediaPlayPause = shellViewModel::toggleMediaPlayPause,
-                        onMediaNext = shellViewModel::skipMediaNext,
-                        onDismissNotification = shellViewModel::dismissCompanionNotification
-                    )
-                }
+
+                            CompanionDeckMode.ANDROID_APPS,
+                            CompanionDeckMode.ANDROID_APP_INSPECTOR -> {
+                                val matchedApp = libraryState.installedApps.firstOrNull {
+                                    it.packageName == activeAndroidPkg
+                                }
+                                val matchedPinnedGame = libraryState.allGames.firstOrNull {
+                                    it.isAndroidApp && it.filePath == activeAndroidPkg
+                                }
+                                val pkg = activeAndroidPkg.orEmpty()
+                                val isHidden = pkg.isNotBlank() && pkg in settings.hiddenAndroidPackages
+
+                                AndroidAppInspectorCompanionView(
+                                    app = matchedApp,
+                                    pinnedGame = matchedPinnedGame,
+                                    isHidden = isHidden,
+                                    onLaunch = {
+                                        when {
+                                            matchedPinnedGame != null -> {
+                                                libraryViewModel.launchGame(
+                                                    game = matchedPinnedGame,
+                                                    currentSettings = settings,
+                                                    onQuickStatusChanged = shellViewModel::refreshQuickStatus,
+                                                    onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
+                                                )
+                                            }
+                                            matchedApp != null -> {
+                                                shellViewModel.launchInstalledAppFromDrawer(
+                                                    app = matchedApp,
+                                                    persistentSecondaryOverlay = settings.persistentSecondaryOverlay,
+                                                    onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onTogglePin = {
+                                        when {
+                                            matchedApp != null -> {
+                                                libraryViewModel.toggleInstalledAndroidGame(
+                                                    matchedApp,
+                                                    matchedPinnedGame == null
+                                                )
+                                            }
+                                            matchedPinnedGame != null -> {
+                                                libraryViewModel.toggleInstalledAndroidGame(
+                                                    InstalledAppInfo(
+                                                        packageName = matchedPinnedGame.filePath,
+                                                        label = matchedPinnedGame.displayTitle
+                                                    ),
+                                                    false
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onToggleHidden = {
+                                        if (pkg.isNotBlank()) {
+                                            settingsViewModel.setAndroidPackageHidden(pkg, !isHidden)
+                                        }
+                                    }
+                                )
+                            }
+
+                            CompanionDeckMode.CLOUD -> {
+                                CloudCompanionView(
+                                    isRommConfigured = settings.isRommConfigured,
+                                    initialBaseUrl = settings.rommBaseUrl,
+                                    initialAuthMode = settings.rommAuthMode,
+                                    initialUsername = settings.rommUsername,
+                                    isAuthenticating = cloudState.isLoading,
+                                    authErrorMessage = cloudState.errorMessage,
+                                    selectedPlatform = cloudState.selectedPlatform,
+                                    highlightedPlatform = cloudState.highlightedPlatform,
+                                    highlightedRom = cloudState.highlightedRom,
+                                    isLoadingRomDetail = cloudState.isLoadingRomDetail,
+                                    localGames = libraryState.allGames,
+                                    downloads = cloudState.downloads,
+                                    hapticsEnabled = settings.focusHapticsEnabled,
+                                    onLogin = cloudViewModel::login,
+                                    onStartTouchEditing = { shellViewModel.setCompanionSearchEditing(true) },
+                                    onFinishTouchEditing = { shellViewModel.setCompanionSearchEditing(false) },
+                                    onOpenPlatform = { platform ->
+                                        cloudViewModel.openPlatform(platform, settings)
+                                    },
+                                    onDownloadRom = { rom ->
+                                        cloudViewModel.downloadRom(
+                                            rom = rom,
+                                            currentSettings = settings,
+                                            onDownloaded = libraryViewModel::indexDownloadedRom
+                                        )
+                                    }
+                                )
+                            }
+
+                            CompanionDeckMode.RETRO_ACHIEVEMENTS -> {
+                                RaCompanionView(
+                                    isConfigured = settings.isRaConfigured,
+                                    initialUsername = settings.raUsername,
+                                    isAuthenticating = raState.isLoading,
+                                    authErrorMessage = raState.errorMessage,
+                                    profile = raState.profile,
+                                    highlightedGame = raState.highlightedPlayedGame,
+                                    gameDetail = raState.highlightedTabDetail,
+                                    isLoadingDetail = raState.isLoadingTabDetail,
+                                    hapticsEnabled = settings.focusHapticsEnabled,
+                                    onLogin = raViewModel::saveAndSync,
+                                    onStartTouchEditing = { shellViewModel.setCompanionSearchEditing(true) },
+                                    onFinishTouchEditing = { shellViewModel.setCompanionSearchEditing(false) },
+                                    onRefreshProfile = {
+                                        raViewModel.refreshProfile(
+                                            settingsSnapshot = settings,
+                                            highlightedLocalGame = libraryState.highlightedGame
+                                        )
+                                    },
+                                    companionScrollDelta = shellViewModel.companionScrollDelta
+                                )
+                            }
+
+                            CompanionDeckMode.DOWNLOADS -> {
+                                DownloadsCompanionView(
+                                    downloads = cloudState.downloads,
+                                    scrapeProgress = libraryState.scrapeProgress,
+                                    freeStorageBytes = settingsState.hardwareTelemetry.storageFreeBytes,
+                                    onClearFinishedDownloads = cloudViewModel::clearFinishedDownloads,
+                                    onScrapeMissing = { libraryViewModel.scrapeAllGames(onlyMissing = true) },
+                                    onCheckUpdates = { settingsViewModel.checkForGitHubUpdates(manual = true) }
+                                )
+                            }
+
+                            CompanionDeckMode.SETTINGS -> {
+                                SettingsCompanionView(
+                                    telemetry = settingsState.hardwareTelemetry,
+                                    libraryStats = libraryState.libraryStats,
+                                    targetRefreshRate = settings.appRefreshRate,
+                                    hardwareSecondaryConnected = effectiveHardwareSecondary,
+                                    swapScreensActive = settings.swapPrimaryAndSecondaryScreens,
+                                    buttonLayout = settings.buttonLayout,
+                                    controllerTesterState = settingsState.controllerTesterState,
+                                    hapticsEnabled = settings.focusHapticsEnabled,
+                                    onTogglePadTestCapture = settingsViewModel::setControllerTestCapturing
+                                )
+                            }
+
+                            CompanionDeckMode.EMULATOR_MANAGER -> {
+                                EmulatorManagerCompanionView(
+                                    focusedConsoleSlug = shellState.focusedEmulatorManagerSlug,
+                                    allGames = libraryState.allGames,
+                                    consoleOverrides = libraryState.consoleOverrides,
+                                    inventory = libraryState.emulatorInventory,
+                                    isScanningEmulators = libraryState.isScanningEmulators,
+                                    hapticsEnabled = settings.focusHapticsEnabled,
+                                    onRescanNow = { libraryViewModel.rescanEmulators(silent = false) },
+                                    onCycleSecondScreenPolicy = libraryViewModel::cycleConsoleSecondScreenPolicy,
+                                    onResetFocusedToAuto = libraryViewModel::resetConsoleEmulatorToAuto
+                                )
+                            }
+                        }
+                    }
+
+                    if (showPinnedQuickStrip) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        CompanionQuickStrip(
+                            permissionState = settingsState.permissionState,
+                            deviceQuickStatus = shellState.deviceQuickStatus,
+                            mediaState = companionMedia,
+                            recentNotifications = companionNotifications,
+                            showMediaAndTicker = settings.showCompanionTicker,
+                            voiceSearchState = shellState.voiceSearchState,
+                            hapticsEnabled = settings.focusHapticsEnabled,
+                            showVoiceButton = forceLocalGameOverlay,
+                            onVoiceSearchClick = triggerVoiceSearch,
+                            onBrightnessChanged = shellViewModel::setSystemBrightness,
+                            onRequestBrightnessPermission = {
+                                runCatching {
+                                    context.startActivity(
+                                        shellViewModel.permissionsManager.createWriteSettingsIntent()
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            },
+                            onBluetoothAction = {
+                                if (!settingsState.permissionState.hasBluetoothConnect &&
+                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                                    bluetoothPermissionLauncher != null
+                                ) {
+                                    bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                                } else {
+                                    runCatching {
+                                        context.startActivity(
+                                            shellViewModel.permissionsManager.createBluetoothSettingsIntent()
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                }
+                            },
+                            onMediaPrev = shellViewModel::skipMediaPrevious,
+                            onMediaPlayPause = shellViewModel::toggleMediaPlayPause,
+                            onMediaNext = shellViewModel::skipMediaNext,
+                            onDismissNotification = shellViewModel::dismissCompanionNotification
+                        )
+                    }
                 }
             }
 
@@ -537,12 +645,10 @@ private fun CompanionDeckHeaderStrip(
     downloads: List<com.example.data.remote.RommDownloadTask>,
     deviceQuickStatus: com.example.system.DeviceQuickStatus,
     batteryPercent: Int,
-    showAllAppsIcon: Boolean,
     showSleepSecondScreenButton: Boolean,
     isSecondaryManuallySleeping: Boolean,
     hapticsEnabled: Boolean,
-    onToggleSecondaryManualSleep: () -> Unit,
-    onOpenAllApps: () -> Unit
+    onToggleSecondaryManualSleep: () -> Unit
 ) {
     val context = LocalContext.current
     Row(
@@ -551,10 +657,14 @@ private fun CompanionDeckHeaderStrip(
         verticalAlignment = Alignment.CenterVertically
     ) {
         val headerTitle = when (activeMode) {
+            CompanionDeckMode.HOME -> stringResource(R.string.companion_tab_home)
             CompanionDeckMode.LOCAL_CONSOLE -> stringResource(R.string.companion_tab_local_console)
             CompanionDeckMode.LOCAL_GAME -> stringResource(R.string.companion_tab_local_game)
+            CompanionDeckMode.ANDROID_APPS -> stringResource(R.string.companion_tab_android)
+            CompanionDeckMode.ANDROID_APP_INSPECTOR -> stringResource(R.string.companion_tab_android_inspector)
             CompanionDeckMode.CLOUD -> stringResource(R.string.companion_tab_cloud)
             CompanionDeckMode.RETRO_ACHIEVEMENTS -> stringResource(R.string.companion_tab_ra)
+            CompanionDeckMode.DOWNLOADS -> stringResource(R.string.companion_tab_downloads)
             CompanionDeckMode.SETTINGS -> stringResource(R.string.companion_tab_settings)
             CompanionDeckMode.EMULATOR_MANAGER -> stringResource(R.string.companion_tab_emulator_manager)
         }
@@ -584,7 +694,10 @@ private fun CompanionDeckHeaderStrip(
                     style = MaterialTheme.typography.labelSmall,
                     color = SoftcoreSky
                 )
-            } else if (activeDownloads > 0 && activeMode != CompanionDeckMode.CLOUD) {
+            } else if (activeDownloads > 0 &&
+                activeMode != CompanionDeckMode.CLOUD &&
+                activeMode != CompanionDeckMode.DOWNLOADS
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp)
@@ -665,25 +778,6 @@ private fun CompanionDeckHeaderStrip(
                     )
                 }
             }
-
-            if (showAllAppsIcon) {
-                IconButton(
-                    onClick = {
-                        HapticHelper.performFocusTick(context, hapticsEnabled)
-                        onOpenAllApps()
-                    },
-                    modifier = Modifier
-                        .focusProperties { canFocus = false }
-                        .testTag("companion_all_apps_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Apps,
-                        contentDescription = stringResource(R.string.all_apps_button),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
         }
     }
 }
@@ -695,7 +789,10 @@ private fun CompanionLiveTransferStrip(
     downloads: List<com.example.data.remote.RommDownloadTask>,
     onCancelScrape: () -> Unit
 ) {
-    if (scrapeProgress.isScraping && scrapeProgress.total > 0) {
+    if (scrapeProgress.isScraping &&
+        scrapeProgress.total > 0 &&
+        activeMode != CompanionDeckMode.DOWNLOADS
+    ) {
         Spacer(modifier = Modifier.height(4.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -733,7 +830,10 @@ private fun CompanionLiveTransferStrip(
     }
 
     val currentDownload = downloads.firstOrNull { it.status == DownloadStatus.DOWNLOADING }
-    if (currentDownload != null && activeMode != CompanionDeckMode.CLOUD) {
+    if (currentDownload != null &&
+        activeMode != CompanionDeckMode.CLOUD &&
+        activeMode != CompanionDeckMode.DOWNLOADS
+    ) {
         Spacer(modifier = Modifier.height(4.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),

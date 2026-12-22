@@ -22,22 +22,19 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -46,12 +43,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,18 +62,24 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.GameEntity
+import com.example.data.local.RommAuthMode
 import com.example.data.remote.DownloadStatus
 import com.example.data.remote.RommDownloadTask
 import com.example.data.remote.RommPlatform
 import com.example.data.remote.RommRomItem
+import com.example.feature.shell.GridNavEvent
 import com.example.model.ConsoleCatalog
 import com.example.ui.adaptive.KoreAdaptiveLayout
+import com.example.ui.components.IllustratedServiceLoginCard
+import com.example.ui.components.ServiceLoginFieldSpec
+import com.example.ui.components.ServiceLoginModeOption
 import com.example.ui.components.formatBytes
 import com.example.ui.components.iconForConsole
 import com.example.ui.theme.AmoledBlack
@@ -83,12 +89,16 @@ import com.example.ui.theme.ObsidianDeck
 import com.example.ui.theme.consoleAccentColor
 import com.example.util.HapticHelper
 import com.example.util.TitleNormalizer
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import java.util.Locale
 
 @Composable
 fun CloudLibraryScreen(
     isRommConfigured: Boolean,
     rommServerUrl: String,
+    rommUsername: String = "",
+    rommAuthMode: RommAuthMode = RommAuthMode.OAUTH,
     platforms: List<RommPlatform>,
     selectedPlatform: RommPlatform?,
     cloudRoms: List<RommRomItem>,
@@ -98,24 +108,55 @@ fun CloudLibraryScreen(
     errorMessage: String?,
     hapticsEnabled: Boolean,
     modifier: Modifier = Modifier,
+    uiSoundsEnabled: Boolean = true,
+    isTextEditing: Boolean = false,
     isDualCompanionVisible: Boolean = false,
     highlightedPlatformId: Int? = null,
     highlightedRomId: Int? = null,
     adaptiveLayout: KoreAdaptiveLayout,
+    gridNavEvents: SharedFlow<GridNavEvent> = remember { MutableSharedFlow() },
+    quickActionBarRequestTick: Int = 0,
+    onSetTextEditing: (Boolean) -> Unit = {},
+    onLogin: (
+        baseUrl: String,
+        authMode: RommAuthMode,
+        username: String,
+        password: String,
+        manualApiToken: String
+    ) -> Unit = { _, _, _, _, _ -> },
+    onSignOut: () -> Unit = {},
     onPlatformFocused: (RommPlatform) -> Unit = {},
     onRomFocused: (RommRomItem) -> Unit = {},
     onRefreshPlatforms: () -> Unit,
     onOpenPlatform: (RommPlatform) -> Unit,
     onClosePlatform: () -> Unit,
-    onDownloadRom: (RommRomItem) -> Unit,
-    onNavigateToSettings: () -> Unit,
-    onNavigateHome: () -> Unit
+    onDownloadRom: (RommRomItem) -> Unit
 ) {
-    BackHandler {
-        if (selectedPlatform != null) {
+    var isEditingServer by rememberSaveable { mutableStateOf(false) }
+
+    // Back only exits an open RomM platform or server-edit sheet; never switches top-level tabs
+    BackHandler(enabled = selectedPlatform != null || (isRommConfigured && isEditingServer)) {
+        if (isRommConfigured && isEditingServer) {
+            isEditingServer = false
+        } else if (selectedPlatform != null) {
             onClosePlatform()
-        } else {
-            onNavigateHome()
+        }
+    }
+
+    LaunchedEffect(isRommConfigured) {
+        if (isRommConfigured) {
+            isEditingServer = false
+        }
+    }
+
+    // START -> Sync / Refresh when signed in
+    LaunchedEffect(quickActionBarRequestTick) {
+        if (quickActionBarRequestTick > 0 && isRommConfigured && !isEditingServer) {
+            if (selectedPlatform != null) {
+                onOpenPlatform(selectedPlatform)
+            } else {
+                onRefreshPlatforms()
+            }
         }
     }
 
@@ -133,63 +174,129 @@ fun CloudLibraryScreen(
     ) {
         Spacer(modifier = Modifier.height(if (adaptiveLayout.isCompactHeight) 6.dp else 10.dp))
 
-        if (!isRommConfigured) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+        if (!isRommConfigured || isEditingServer) {
+            var draftUrl by rememberSaveable(rommServerUrl) { mutableStateOf(rommServerUrl) }
+            var draftMethodName by rememberSaveable(rommAuthMode.name) {
+                mutableStateOf(rommAuthMode.name)
+            }
+            var draftUsername by rememberSaveable(rommUsername) { mutableStateOf(rommUsername) }
+            var draftPassword by rememberSaveable { mutableStateOf("") }
+            var draftToken by rememberSaveable { mutableStateOf("") }
+
+            val activeMethod = runCatching { RommAuthMode.valueOf(draftMethodName) }
+                .getOrDefault(RommAuthMode.OAUTH)
+
+            val loginFields = remember(
+                activeMethod,
+                draftUrl,
+                draftUsername,
+                draftPassword,
+                draftToken
             ) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 680.dp)
-                        .padding(top = 8.dp),
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Cloud,
-                            contentDescription = null,
-                            tint = CloudEmerald,
-                            modifier = Modifier.size(36.dp)
+                buildList {
+                    add(
+                        ServiceLoginFieldSpec(
+                            id = "romm_server_url",
+                            label = "RomM Server URL",
+                            placeholder = "192.168.1.50:8080 or romm.example.com",
+                            value = draftUrl,
+                            onValueChange = { draftUrl = it },
+                            testTag = "cloud_login_url_input",
+                            keyboardType = KeyboardType.Uri
                         )
-                        Text(
-                            text = stringResource(R.string.cloud_not_connected_title),
-                            style = MaterialTheme.typography.headlineMedium
-                        )
-                        Text(
-                            text = stringResource(R.string.cloud_not_connected_body),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Button(
-                            onClick = onNavigateToSettings,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("cloud_configure_romm_button")
-                        ) {
-                            Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.cloud_open_settings),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                    )
+                    if (activeMethod == RommAuthMode.OAUTH) {
+                        add(
+                            ServiceLoginFieldSpec(
+                                id = "romm_username",
+                                label = "Username",
+                                placeholder = "RomM username",
+                                value = draftUsername,
+                                onValueChange = { draftUsername = it },
+                                testTag = "cloud_login_username_input"
                             )
-                        }
+                        )
+                        add(
+                            ServiceLoginFieldSpec(
+                                id = "romm_password",
+                                label = "Password",
+                                placeholder = "RomM password",
+                                value = draftPassword,
+                                onValueChange = { draftPassword = it },
+                                testTag = "cloud_login_password_input",
+                                isSecret = true,
+                                keyboardType = KeyboardType.Password
+                            )
+                        )
+                    } else {
+                        add(
+                            ServiceLoginFieldSpec(
+                                id = "romm_api_token",
+                                label = "Bearer / Client API Token",
+                                placeholder = "Paste RomM API token",
+                                value = draftToken,
+                                onValueChange = { draftToken = it },
+                                testTag = "cloud_login_token_input",
+                                isSecret = true,
+                                keyboardType = KeyboardType.Password
+                            )
+                        )
                     }
                 }
             }
+
+            IllustratedServiceLoginCard(
+                illustrationRes = R.drawable.img_cloud_neon_1797913648590,
+                illustrationContentDescription = "RomM Cloud Server Neon Illustration",
+                badgeLabel = "SELF-HOSTED ROMM CLOUD",
+                title = stringResource(R.string.cloud_not_connected_title),
+                subtitle = "Connect your RomM server to browse platforms and download games directly into your ES-DE console folders.",
+                accentColor = CloudEmerald,
+                modeOptions = listOf(
+                    ServiceLoginModeOption(
+                        id = RommAuthMode.OAUTH.name,
+                        label = "Username & Password",
+                        testTag = "cloud_mode_oauth_chip"
+                    ),
+                    ServiceLoginModeOption(
+                        id = RommAuthMode.API_TOKEN.name,
+                        label = "API Token",
+                        testTag = "cloud_mode_token_chip"
+                    )
+                ),
+                selectedModeId = activeMethod.name,
+                onSelectMode = { draftMethodName = it },
+                fields = loginFields,
+                submitLabel = "Connect to RomM",
+                submitIcon = Icons.Default.Cloud,
+                submitTestTag = "cloud_connect_button",
+                cancelEditLabel = if (isRommConfigured && isEditingServer) "Back to Cloud Library" else null,
+                onCancelEdit = if (isRommConfigured && isEditingServer) {
+                    { isEditingServer = false }
+                } else {
+                    null
+                },
+                isLoading = isLoading,
+                errorMessage = errorMessage,
+                isTextEditing = isTextEditing,
+                hapticsEnabled = hapticsEnabled,
+                uiSoundsEnabled = uiSoundsEnabled,
+                gridNavEvents = gridNavEvents,
+                onSetTextEditing = onSetTextEditing,
+                onSubmit = {
+                    onLogin(
+                        draftUrl,
+                        activeMethod,
+                        draftUsername,
+                        draftPassword,
+                        draftToken
+                    )
+                }
+            )
             return
         }
 
-        // Header Bar
+        // Signed-In Header Bar
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -232,26 +339,52 @@ fun CloudLibraryScreen(
             }
 
             Spacer(modifier = Modifier.width(8.dp))
-            FilledTonalButton(
-                onClick = {
-                    if (selectedPlatform != null) onOpenPlatform(selectedPlatform)
-                    else onRefreshPlatforms()
-                },
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("cloud_sync_button")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.cloud_refresh),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                FilledTonalButton(
+                    onClick = {
+                        if (selectedPlatform != null) onOpenPlatform(selectedPlatform)
+                        else onRefreshPlatforms()
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("cloud_sync_button")
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.cloud_refresh),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = { isEditingServer = true },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("cloud_edit_server_button")
+                ) {
+                    Icon(Icons.Default.Dns, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Server", maxLines = 1)
+                }
+
+                OutlinedButton(
+                    onClick = onSignOut,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("cloud_sign_out_button")
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Sign Out", maxLines = 1)
+                }
             }
         }
 
-        // Active Download Queue Banner (restored in Single-Screen mode; solely on Companion in Dual Mode)
         if (!isDualCompanionVisible && downloads.isNotEmpty()) {
             Spacer(modifier = Modifier.height(10.dp))
             DownloadQueuePanel(downloads = downloads.takeLast(3))
@@ -281,7 +414,6 @@ fun CloudLibraryScreen(
                 CircularProgressIndicator()
             }
         } else if (selectedPlatform == null) {
-            // RomM Platforms Grid (mirroring Local Library Console Grid)
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = adaptiveLayout.consoleMinCellWidth),
                 verticalArrangement = Arrangement.spacedBy(adaptiveLayout.gridSpacing),
@@ -306,7 +438,6 @@ fun CloudLibraryScreen(
                 }
             }
         } else {
-            // RomM Games Grid with Downloaded Status Badges
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = adaptiveLayout.gameMinCellWidth),
                 verticalArrangement = Arrangement.spacedBy(adaptiveLayout.gridSpacing),

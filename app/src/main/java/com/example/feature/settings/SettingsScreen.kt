@@ -1,27 +1,40 @@
 package com.example.feature.settings
 
-import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Gamepad
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.SystemUpdateAlt
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,24 +47,34 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import com.example.core.storage.KoreWorkspaceManager
 import com.example.data.local.DisplayMode
 import com.example.data.local.FaceButtonLayout
 import com.example.data.local.GridDensity
 import com.example.data.local.LandscapeTopBarMode
-import com.example.data.local.RommAuthMode
 import com.example.data.remote.ScrapeProgress
 import com.example.data.remote.UpdateCheckState
 import com.example.feature.shell.GridNavEvent
 import com.example.feature.shell.SettingsCategory
+import com.example.feature.shell.SettingsFocusZone
 import com.example.system.AppRefreshRate
 import com.example.system.RefreshRateController
 import com.example.system.SystemPermissionsManager
@@ -66,6 +89,9 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 
+private val WhiteIceFocusColor = Color(0xFFF4FAFF)
+private val WhiteIceInkColor = Color(0xFF070A0F)
+
 private enum class FolderPickTarget {
     WORKSPACE_ROOT,
     CUSTOM_ROMS,
@@ -74,19 +100,22 @@ private enum class FolderPickTarget {
 }
 
 /**
- * 5-tab L2/R2-switchable Settings screen (General, Controller, Emulators, Storage & Backup, Accounts)
- * with full row-by-row D-pad & analog-stick navigation, Left/Right option cycling, and Confirm activation.
+ * Two-pane master-detail Settings screen featuring a collapsible 30% White-Ice left category rail
+ * (General, Controller, Emulators, Storage & Backup, Updates & About) and an independently scrollable
+ * 70% right content pane with zero pop-up toast banners.
  */
 @Composable
 fun SettingsScreen(
     uiState: SettingsUiState,
     modifier: Modifier = Modifier,
     activeCategory: SettingsCategory = SettingsCategory.GENERAL,
+    focusZone: SettingsFocusZone = SettingsFocusZone.CATEGORY_RAIL,
     isDualScreenModeActive: Boolean,
     permissionsManager: SystemPermissionsManager,
     scrapeProgress: ScrapeProgress,
     adaptiveLayout: KoreAdaptiveLayout,
     onSelectCategory: (SettingsCategory) -> Unit = {},
+    onFocusZoneChanged: (SettingsFocusZone) -> Unit = {},
     onSetImmersiveMode: (Boolean) -> Unit = {},
     onSetDisplayMode: (DisplayMode) -> Unit,
     onSetSwapPrimaryAndSecondaryScreens: (Boolean) -> Unit,
@@ -97,6 +126,8 @@ fun SettingsScreen(
     @Suppress("UNUSED_PARAMETER")
     onSetHideEmptyConsoles: (Boolean) -> Unit = {},
     onSetShowHiddenGames: (Boolean) -> Unit = {},
+    onSetShowCloudPage: (Boolean) -> Unit = {},
+    onSetShowTrophiesPage: (Boolean) -> Unit = {},
     onSetCompanionOledDimSeconds: (Int) -> Unit = {},
     onSetButtonLayout: (FaceButtonLayout) -> Unit,
     onSetSwapPhysicalAbSignals: (Boolean) -> Unit = {},
@@ -136,15 +167,12 @@ fun SettingsScreen(
     onImportEmulatorConfig: () -> Unit = {},
     onClearImageCache: () -> Unit = {},
     onClearUpdateApks: () -> Unit = {},
-    onConnectRomm: (String, RommAuthMode, String, String, String) -> Unit,
-    onSaveRaAccount: (String, String) -> Unit,
     onSaveGitHubAndCheckUpdates: (String, String, Boolean, Boolean) -> Unit,
     onSetIncludePreReleases: (Boolean) -> Unit,
     onSetAutoCheckUpdates: (Boolean) -> Unit,
     onOpenUpdateDialog: () -> Unit,
     onClearCredentials: () -> Unit,
     onRefreshStoragePermission: () -> Unit,
-    onNavigateHome: () -> Unit,
     installedEmulatorCount: Int = 0,
     detectedRetroArchCoreCount: Int = 0,
     manualOverrideCount: Int = 0,
@@ -156,13 +184,21 @@ fun SettingsScreen(
     onSetSettingsTextEditing: (Boolean) -> Unit = {},
     onCornerOverlapChanged: (Boolean, Boolean) -> Unit = { _, _ -> }
 ) {
-    BackHandler { onNavigateHome() }
+    // Back inside right pane returns focus to the 30% category rail; Back on the rail is a strict no-op (never jumps pages).
+    BackHandler(enabled = focusZone == SettingsFocusZone.CATEGORY_CONTENT && !isSettingsTextEditing) {
+        onFocusZoneChanged(SettingsFocusZone.CATEGORY_RAIL)
+    }
 
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val settings = uiState.settings
     val navigator = remember { SettingsControllerNavigatorState() }
     val verticalScrollState = rememberScrollState()
+
+    val currentActiveCategory by rememberUpdatedState(activeCategory)
+    val currentFocusZone by rememberUpdatedState(focusZone)
+    val currentOnSelectCategory by rememberUpdatedState(onSelectCategory)
+    val currentOnFocusZoneChanged by rememberUpdatedState(onFocusZoneChanged)
 
     var workspaceRootInput by remember(settings.workspaceRootPath) {
         mutableStateOf(settings.workspaceRootPath)
@@ -187,15 +223,6 @@ fun SettingsScreen(
     }
     var pendingPickTarget by remember { mutableStateOf(FolderPickTarget.WORKSPACE_ROOT) }
 
-    var rommUrlInput by remember(settings.rommBaseUrl) { mutableStateOf(settings.rommBaseUrl) }
-    var rommAuthMode by remember(settings.rommAuthMode) { mutableStateOf(settings.rommAuthMode) }
-    var rommUsernameInput by remember(settings.rommUsername) { mutableStateOf(settings.rommUsername) }
-    var rommPasswordInput by remember { mutableStateOf("") }
-    var rommApiTokenInput by remember(settings.rommApiToken) {
-        mutableStateOf(settings.rommApiToken.removePrefix("Bearer ").trim())
-    }
-    var raUsernameInput by remember(settings.raUsername) { mutableStateOf(settings.raUsername) }
-    var raApiKeyInput by remember(settings.raApiKey) { mutableStateOf(settings.raApiKey) }
     var githubRepoInput by remember(settings.githubRepo) { mutableStateOf(settings.githubRepo) }
     var githubTokenInput by remember(settings.githubToken) { mutableStateOf(settings.githubToken) }
 
@@ -288,7 +315,7 @@ fun SettingsScreen(
         }
     }
 
-    // Build deterministic ordered SettingsRowSpecs matching every visible row in the active tab
+    // Build deterministic ordered SettingsRowSpecs matching every visible row in the active category
     val categoryRows = buildList {
         when (activeCategory) {
             SettingsCategory.GENERAL -> {
@@ -346,6 +373,8 @@ fun SettingsScreen(
                     )
                 )
                 add(SettingsRowSpec("show_hidden_games", SettingsRowBehavior.Toggle({ settings.showHiddenGames }, onSetShowHiddenGames)))
+                add(SettingsRowSpec("show_cloud_page", SettingsRowBehavior.Toggle({ settings.showCloudPage }, onSetShowCloudPage)))
+                add(SettingsRowSpec("show_trophies_page", SettingsRowBehavior.Toggle({ settings.showTrophiesPage }, onSetShowTrophiesPage)))
 
                 // Permissions Hub rows
                 add(SettingsRowSpec("perm_default_home", SettingsRowBehavior.ActionGroup(subActionCount = 2)))
@@ -374,7 +403,7 @@ fun SettingsScreen(
                                         runCatching {
                                             context.startActivity(
                                                 permissionsManager.createOverlayPermissionIntent()
-                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                                             )
                                         }
                                     }
@@ -394,7 +423,7 @@ fun SettingsScreen(
                                     runCatching {
                                         context.startActivity(
                                             permissionsManager.createDndAccessIntent()
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                                         )
                                     }
                                 }
@@ -413,7 +442,7 @@ fun SettingsScreen(
                                     runCatching {
                                         context.startActivity(
                                             permissionsManager.createNotificationListenerIntent()
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                                         )
                                     }
                                 }
@@ -524,30 +553,7 @@ fun SettingsScreen(
                 )
             }
 
-            SettingsCategory.ACCOUNTS -> {
-                add(SettingsRowSpec("romm_url_input", SettingsRowBehavior.TextField))
-                val authModes = listOf(RommAuthMode.OAUTH, RommAuthMode.API_TOKEN)
-                add(
-                    SettingsRowSpec(
-                        "romm_auth_mode",
-                        SettingsRowBehavior.Cycle(
-                            optionCount = authModes.size,
-                            currentIndex = { authModes.indexOf(rommAuthMode).coerceAtLeast(0) },
-                            onSelectIndex = { rommAuthMode = authModes[it] }
-                        )
-                    )
-                )
-                if (rommAuthMode == RommAuthMode.OAUTH) {
-                    add(SettingsRowSpec("romm_username_input", SettingsRowBehavior.TextField))
-                    add(SettingsRowSpec("romm_password_input", SettingsRowBehavior.TextField))
-                } else {
-                    add(SettingsRowSpec("romm_token_input", SettingsRowBehavior.TextField))
-                }
-                add(SettingsRowSpec("romm_connect", SettingsRowBehavior.ActionGroup()))
-                add(SettingsRowSpec("ra_username_input", SettingsRowBehavior.TextField))
-                add(SettingsRowSpec("ra_api_key_input", SettingsRowBehavior.TextField))
-                add(SettingsRowSpec("ra_actions", SettingsRowBehavior.ActionGroup(subActionCount = 2)))
-                add(SettingsRowSpec("clear_credentials", SettingsRowBehavior.ActionGroup()))
+            SettingsCategory.UPDATES_ABOUT -> {
                 add(SettingsRowSpec("github_repo_input", SettingsRowBehavior.TextField))
                 add(SettingsRowSpec("github_token_input", SettingsRowBehavior.TextField))
                 add(SettingsRowSpec("github_prereleases", SettingsRowBehavior.Toggle({ settings.includePreReleases }, onSetIncludePreReleases)))
@@ -560,11 +566,18 @@ fun SettingsScreen(
                         )
                     )
                 )
+                add(SettingsRowSpec("clear_credentials", SettingsRowBehavior.ActionGroup()))
             }
         }
     }
 
     SideEffect {
+        navigator.isContentFocused = (focusZone == SettingsFocusZone.CATEGORY_CONTENT)
+        navigator.onRowInteracted = {
+            if (currentFocusZone != SettingsFocusZone.CATEGORY_CONTENT) {
+                currentOnFocusZoneChanged(SettingsFocusZone.CATEGORY_CONTENT)
+            }
+        }
         navigator.updateRows(categoryRows)
     }
 
@@ -583,19 +596,64 @@ fun SettingsScreen(
 
     LaunchedEffect(settingsNavEvents, settings.focusHapticsEnabled, settings.uiSoundsEnabled) {
         settingsNavEvents.collect { event ->
-            when (navigator.dispatch(event)) {
-                SettingsNavOutcome.MOVED_FOCUS,
-                SettingsNavOutcome.ADJUSTED_VALUE -> {
-                    HapticHelper.performFocusTick(context, settings.focusHapticsEnabled)
-                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, settings.uiSoundsEnabled)
+            if (currentFocusZone == SettingsFocusZone.CATEGORY_RAIL) {
+                val categories = SettingsCategory.entries
+                val curIdx = categories.indexOf(currentActiveCategory).coerceAtLeast(0)
+                when (event) {
+                    GridNavEvent.MOVE_UP,
+                    GridNavEvent.PAGE_UP -> {
+                        if (curIdx > 0) {
+                            currentOnSelectCategory(categories[curIdx - 1])
+                            HapticHelper.performFocusTick(context, settings.focusHapticsEnabled)
+                            UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, settings.uiSoundsEnabled)
+                        } else {
+                            HapticHelper.performBoundaryThud(context, settings.focusHapticsEnabled)
+                            UiSoundEngine.play(UiSoundEffect.BOUNDARY, settings.uiSoundsEnabled)
+                        }
+                    }
+
+                    GridNavEvent.MOVE_DOWN,
+                    GridNavEvent.PAGE_DOWN -> {
+                        if (curIdx < categories.lastIndex) {
+                            currentOnSelectCategory(categories[curIdx + 1])
+                            HapticHelper.performFocusTick(context, settings.focusHapticsEnabled)
+                            UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, settings.uiSoundsEnabled)
+                        } else {
+                            HapticHelper.performBoundaryThud(context, settings.focusHapticsEnabled)
+                            UiSoundEngine.play(UiSoundEffect.BOUNDARY, settings.uiSoundsEnabled)
+                        }
+                    }
+
+                    GridNavEvent.CONFIRM,
+                    GridNavEvent.MOVE_RIGHT -> {
+                        navigator.resetForCategoryChange()
+                        currentOnFocusZoneChanged(SettingsFocusZone.CATEGORY_CONTENT)
+                        HapticHelper.performConfirmClick(context, settings.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.CONFIRM, settings.uiSoundsEnabled)
+                    }
+
+                    GridNavEvent.MOVE_LEFT -> {
+                        HapticHelper.performBoundaryThud(context, settings.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.BOUNDARY, settings.uiSoundsEnabled)
+                    }
                 }
-                SettingsNavOutcome.ACTIVATED -> {
-                    HapticHelper.performConfirmClick(context, settings.focusHapticsEnabled)
-                    UiSoundEngine.play(UiSoundEffect.CONFIRM, settings.uiSoundsEnabled)
-                }
-                SettingsNavOutcome.BOUNDARY -> {
-                    HapticHelper.performBoundaryThud(context, settings.focusHapticsEnabled)
-                    UiSoundEngine.play(UiSoundEffect.BOUNDARY, settings.uiSoundsEnabled)
+            } else {
+                when (navigator.dispatch(event)) {
+                    SettingsNavOutcome.MOVED_FOCUS,
+                    SettingsNavOutcome.ADJUSTED_VALUE -> {
+                        HapticHelper.performFocusTick(context, settings.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, settings.uiSoundsEnabled)
+                    }
+
+                    SettingsNavOutcome.ACTIVATED -> {
+                        HapticHelper.performConfirmClick(context, settings.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.CONFIRM, settings.uiSoundsEnabled)
+                    }
+
+                    SettingsNavOutcome.BOUNDARY -> {
+                        HapticHelper.performBoundaryThud(context, settings.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.BOUNDARY, settings.uiSoundsEnabled)
+                    }
                 }
             }
         }
@@ -627,6 +685,8 @@ fun SettingsScreen(
             onSetAppRefreshRate = onSetAppRefreshRate,
             onSetGridDensity = onSetGridDensity,
             onSetShowHiddenGames = onSetShowHiddenGames,
+            onSetShowCloudPage = onSetShowCloudPage,
+            onSetShowTrophiesPage = onSetShowTrophiesPage,
             onSetCompanionOledDimSeconds = onSetCompanionOledDimSeconds
         )
     }
@@ -716,6 +776,7 @@ fun SettingsScreen(
                     secondaryRomsInput
                 )
             },
+            inlineFeedback = uiState.inlineFeedback["storage"],
             onSetTextEditing = onSetSettingsTextEditing
         )
     }
@@ -725,7 +786,8 @@ fun SettingsScreen(
             scrapeProgress = scrapeProgress,
             onScrapeMissing = onScrapeMissing,
             onRescrapeAll = onRescrapeAll,
-            onCancelScrape = onCancelScrape
+            onCancelScrape = onCancelScrape,
+            inlineFeedback = uiState.inlineFeedback["scraper"]
         )
     }
 
@@ -735,7 +797,8 @@ fun SettingsScreen(
             onExportFullBackup = onExportFullBackup,
             onPrepareFullBackupRestore = onPrepareFullBackupRestore,
             onExportEmulatorConfig = onExportEmulatorConfig,
-            onImportEmulatorConfig = onImportEmulatorConfig
+            onImportEmulatorConfig = onImportEmulatorConfig,
+            inlineFeedback = uiState.inlineFeedback["backup"]
         )
     }
 
@@ -743,7 +806,8 @@ fun SettingsScreen(
         StorageMaintenanceCard(
             snapshot = uiState.storageMaintenance,
             onClearImageCache = onClearImageCache,
-            onClearUpdateApks = onClearUpdateApks
+            onClearUpdateApks = onClearUpdateApks,
+            inlineFeedback = uiState.inlineFeedback["maintenance"]
         )
     }
 
@@ -754,57 +818,8 @@ fun SettingsScreen(
             manualOverrideCount = manualOverrideCount,
             isScanningEmulators = isScanningEmulators,
             onOpenEmulatorManager = onOpenEmulatorManager,
-            onAutoScanNow = onRescanEmulatorsNow
-        )
-    }
-
-    val rommCard: @Composable () -> Unit = {
-        RommAccountSettingsCard(
-            urlInput = rommUrlInput,
-            authMode = rommAuthMode,
-            usernameInput = rommUsernameInput,
-            passwordInput = rommPasswordInput,
-            apiTokenInput = rommApiTokenInput,
-            onUrlChange = { rommUrlInput = it },
-            onAuthModeChange = { rommAuthMode = it },
-            onUsernameChange = { rommUsernameInput = it },
-            onPasswordChange = { rommPasswordInput = it },
-            onApiTokenChange = { rommApiTokenInput = it },
-            onConnect = {
-                onConnectRomm(
-                    rommUrlInput,
-                    rommAuthMode,
-                    rommUsernameInput,
-                    rommPasswordInput,
-                    rommApiTokenInput
-                )
-            },
-            onSetTextEditing = onSetSettingsTextEditing
-        )
-    }
-
-    val raCard: @Composable () -> Unit = {
-        RetroAchievementsSettingsCard(
-            usernameInput = raUsernameInput,
-            apiKeyInput = raApiKeyInput,
-            onUsernameChange = { raUsernameInput = it },
-            onApiKeyChange = { raApiKeyInput = it },
-            onSaveAccount = { onSaveRaAccount(raUsernameInput, raApiKeyInput) },
-            onOpenRaSettingsUrl = {
-                val browserIntent = Intent(
-                    Intent.ACTION_VIEW,
-                    "https://retroachievements.org/settings".toUri()
-                )
-                runCatching { context.startActivity(browserIntent) }
-            },
-            onClearAllCredentials = {
-                rommPasswordInput = ""
-                rommApiTokenInput = ""
-                raApiKeyInput = ""
-                githubTokenInput = ""
-                onClearCredentials()
-            },
-            onSetTextEditing = onSetSettingsTextEditing
+            onAutoScanNow = onRescanEmulatorsNow,
+            inlineFeedback = uiState.inlineFeedback["emulators"]
         )
     }
 
@@ -827,121 +842,137 @@ fun SettingsScreen(
                 )
             },
             onOpenUpdateDialog = onOpenUpdateDialog,
+            inlineFeedback = uiState.inlineFeedback["updates"],
             onSetTextEditing = onSetSettingsTextEditing
         )
     }
 
+    val aboutCard: @Composable () -> Unit = {
+        AboutKoreDsSettingsCard(
+            settings = settings,
+            isDualScreenModeActive = isDualScreenModeActive,
+            onClearAllCredentials = {
+                githubTokenInput = ""
+                onClearCredentials()
+            },
+            inlineFeedback = uiState.inlineFeedback["about"]
+        )
+    }
+
     CompositionLocalProvider(LocalSettingsNavigator provides navigator) {
-        Column(
+        BoxWithConstraints(
             modifier = modifier
                 .fillMaxSize()
                 .padding(horizontal = adaptiveLayout.screenHorizontalPadding)
         ) {
-            // Sticky L2/R2-switchable 5-Category Bar
+            val isRailExpanded = focusZone == SettingsFocusZone.CATEGORY_RAIL
+            val expandedRailWidth = (maxWidth * 0.30f).coerceIn(160.dp, 300.dp)
+            val targetRailWidth = if (isRailExpanded) expandedRailWidth else 56.dp
+            val railWidth by animateDpAsState(
+                targetValue = targetRailWidth,
+                animationSpec = tween(durationMillis = 180),
+                label = "settings_white_ice_rail_width"
+            )
+
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp, bottom = 6.dp)
-                    .horizontalScroll(rememberScrollState())
-                    .testTag("settings_category_bar"),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                SettingsCollapsibleWhiteIceRail(
+                    activeCategory = activeCategory,
+                    isExpanded = isRailExpanded,
+                    railWidth = railWidth,
+                    onCategoryTap = { tappedCategory ->
+                        HapticHelper.performFocusTick(context, settings.focusHapticsEnabled)
+                        if (isRailExpanded) {
+                            onSelectCategory(tappedCategory)
+                            onFocusZoneChanged(SettingsFocusZone.CATEGORY_CONTENT)
+                        } else {
+                            // Re-expand the 30% rail whenever any icon is tapped while shrunk
+                            onSelectCategory(tappedCategory)
+                            onFocusZoneChanged(SettingsFocusZone.CATEGORY_RAIL)
+                        }
+                    }
+                )
+
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 ) {
-                    Text(
-                        text = "L2/R2",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                    )
-                }
-                SettingsCategory.entries.forEach { category ->
-                    FilterChip(
-                        selected = activeCategory == category,
-                        onClick = { onSelectCategory(category) },
-                        label = { Text(category.label) },
+                    val useTwoColumnsInPane = maxWidth >= 720.dp
+
+                    Column(
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("settings_tab_${category.name.lowercase()}")
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(verticalScrollState)
-                    .padding(top = 6.dp, bottom = 28.dp)
-                    .testTag("settings_list"),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                when (activeCategory) {
-                    SettingsCategory.GENERAL -> {
-                        if (adaptiveLayout.useTwoColumnSettings) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                Box(modifier = Modifier.weight(1f)) { displayAndControlsCard() }
-                                Box(modifier = Modifier.weight(1f)) { permissionsHubCard() }
+                            .fillMaxSize()
+                            .verticalScroll(verticalScrollState)
+                            .padding(top = 8.dp, bottom = 28.dp)
+                            .testTag("settings_list"),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        when (activeCategory) {
+                            SettingsCategory.GENERAL -> {
+                                if (useTwoColumnsInPane) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                    ) {
+                                        Box(modifier = Modifier.weight(1f)) { displayAndControlsCard() }
+                                        Box(modifier = Modifier.weight(1f)) { permissionsHubCard() }
+                                    }
+                                } else {
+                                    Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { displayAndControlsCard() }
+                                    Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { permissionsHubCard() }
+                                }
                             }
-                        } else {
-                            Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { displayAndControlsCard() }
-                            Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { permissionsHubCard() }
-                        }
-                    }
 
-                    SettingsCategory.CONTROLLER -> {
-                        Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { controllerAudioCard() }
-                    }
-
-                    SettingsCategory.EMULATORS -> {
-                        Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { emulatorManagerCard() }
-                    }
-
-                    SettingsCategory.STORAGE_BACKUP -> {
-                        if (adaptiveLayout.useTwoColumnSettings) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                Box(modifier = Modifier.weight(1f)) { storageCard() }
-                                Box(modifier = Modifier.weight(1f)) { scraperCard() }
+                            SettingsCategory.CONTROLLER -> {
+                                Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { controllerAudioCard() }
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                Box(modifier = Modifier.weight(1f)) { backupHubCard() }
-                                Box(modifier = Modifier.weight(1f)) { maintenanceCard() }
-                            }
-                        } else {
-                            Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { storageCard() }
-                            Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { scraperCard() }
-                            Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { backupHubCard() }
-                            Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { maintenanceCard() }
-                        }
-                    }
 
-                    SettingsCategory.ACCOUNTS -> {
-                        if (adaptiveLayout.useTwoColumnSettings) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                Box(modifier = Modifier.weight(1f)) { rommCard() }
-                                Box(modifier = Modifier.weight(1f)) { raCard() }
+                            SettingsCategory.EMULATORS -> {
+                                Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { emulatorManagerCard() }
                             }
-                            Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { updatesCard() }
-                        } else {
-                            Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { rommCard() }
-                            Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { raCard() }
-                            Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { updatesCard() }
+
+                            SettingsCategory.STORAGE_BACKUP -> {
+                                if (useTwoColumnsInPane) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                    ) {
+                                        Box(modifier = Modifier.weight(1f)) { storageCard() }
+                                        Box(modifier = Modifier.weight(1f)) { scraperCard() }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                    ) {
+                                        Box(modifier = Modifier.weight(1f)) { backupHubCard() }
+                                        Box(modifier = Modifier.weight(1f)) { maintenanceCard() }
+                                    }
+                                } else {
+                                    Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { storageCard() }
+                                    Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { scraperCard() }
+                                    Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { backupHubCard() }
+                                    Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { maintenanceCard() }
+                                }
+                            }
+
+                            SettingsCategory.UPDATES_ABOUT -> {
+                                if (useTwoColumnsInPane) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                    ) {
+                                        Box(modifier = Modifier.weight(1f)) { updatesCard() }
+                                        Box(modifier = Modifier.weight(1f)) { aboutCard() }
+                                    }
+                                } else {
+                                    Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { updatesCard() }
+                                    Box(modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)) { aboutCard() }
+                                }
+                            }
                         }
                     }
                 }
@@ -960,7 +991,8 @@ fun SettingsScreen(
                     "Found koreds_backup.json containing:\n" +
                         "• ${pendingBackup.consoleOverrides.size} console emulator rule(s)\n" +
                         "• ${pendingBackup.games.size} game metadata / playtime / favorite record(s)\n" +
-                        "• ${pendingBackup.collections.size} custom collection(s)\n\n" +
+                        "• ${pendingBackup.collections.size} custom collection(s)\n" +
+                        "• ${pendingBackup.pinnedAndroidPackages.size} pinned Android app(s)\n\n" +
                         "Your API keys and login tokens will stay untouched."
                 )
             },
@@ -984,6 +1016,152 @@ fun SettingsScreen(
             }
         )
     }
+}
+
+@Composable
+private fun SettingsCollapsibleWhiteIceRail(
+    activeCategory: SettingsCategory,
+    isExpanded: Boolean,
+    railWidth: Dp,
+    onCategoryTap: (SettingsCategory) -> Unit
+) {
+    val centerFadeBrush = remember {
+        Brush.horizontalGradient(
+            0.00f to Color.Transparent,
+            0.18f to WhiteIceFocusColor.copy(alpha = 0.45f),
+            0.50f to WhiteIceFocusColor,
+            0.82f to WhiteIceFocusColor.copy(alpha = 0.45f),
+            1.00f to Color.Transparent
+        )
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier
+            .width(railWidth)
+            .fillMaxHeight()
+            .padding(vertical = 8.dp)
+            .testTag("settings_category_rail")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 10.dp, horizontal = if (isExpanded) 8.dp else 4.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalAlignment = if (isExpanded) Alignment.Start else Alignment.CenterHorizontally
+        ) {
+            if (isExpanded) {
+                Text(
+                    text = "SETTINGS",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+
+            SettingsCategory.entries.forEach { category ->
+                val isSelected = category == activeCategory
+                val icon = categoryIcon(category)
+
+                if (isExpanded) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .then(
+                                if (isSelected) {
+                                    Modifier.background(centerFadeBrush)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .semantics { selected = isSelected }
+                            .clickable(role = Role.Tab) { onCategoryTap(category) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("settings_tab_${category.name.lowercase()}"),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = category.label,
+                                tint = if (isSelected) {
+                                    WhiteIceInkColor
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = category.label,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                ),
+                                color = if (isSelected) {
+                                    WhiteIceInkColor
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                } else {
+                    // Shrunk 56.dp icons-only rail: active icon keeps a 100% solid White-Ice rounded fill;
+                    // tapping ANY icon re-expands the 30% rail and selects that category.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .semantics { selected = isSelected }
+                            .clickable(role = Role.Tab) { onCategoryTap(category) }
+                            .testTag("settings_tab_${category.name.lowercase()}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (isSelected) WhiteIceFocusColor else Color.Transparent
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = category.label,
+                                tint = if (isSelected) {
+                                    WhiteIceInkColor
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+        }
+    }
+}
+
+private fun categoryIcon(category: SettingsCategory): ImageVector = when (category) {
+    SettingsCategory.GENERAL -> Icons.Default.Tune
+    SettingsCategory.CONTROLLER -> Icons.Default.Gamepad
+    SettingsCategory.EMULATORS -> Icons.Default.Memory
+    SettingsCategory.STORAGE_BACKUP -> Icons.Default.FolderOpen
+    SettingsCategory.UPDATES_ABOUT -> Icons.Default.SystemUpdateAlt
 }
 
 @Composable

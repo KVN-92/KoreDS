@@ -6,9 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.core.di.AppContainer
 import com.example.core.plugins.KoreTab
 import com.example.core.plugins.KoreTabDescriptor
+import com.example.data.launcher.LaunchOutcome
 import com.example.data.local.DisplayMode
 import com.example.data.local.LandscapeTopBarMode
-import com.example.data.launcher.LaunchOutcome
 import com.example.data.remote.DownloadStatus
 import com.example.data.scanner.InstalledAppInfo
 import com.example.feature.emulator.EmulatorManagerFilter
@@ -32,19 +32,37 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
- * 5 L2/R2-switchable Settings categories keeping D-pad navigation short and ergonomic.
- * GENERAL is the default first tab containing Display & Dual-Screen plus the Permissions Hub.
+ * 5 collapsible left-rail Settings categories keeping D-pad navigation short and ergonomic.
+ * GENERAL is the default first category containing Display, Page Visibility, and Permissions.
  */
 enum class SettingsCategory(val label: String) {
     GENERAL("General"),
     CONTROLLER("Controller"),
     EMULATORS("Emulators"),
     STORAGE_BACKUP("Storage & Backup"),
-    ACCOUNTS("Accounts")
+    UPDATES_ABOUT("Updates & About")
+}
+
+/**
+ * Two-zone focus state for the collapsible 30% White-Ice Settings master-detail layout.
+ */
+enum class SettingsFocusZone {
+    CATEGORY_RAIL,
+    CATEGORY_CONTENT
+}
+
+/**
+ * Page-scoped controller face-button actions (Y = secondary star/pin, X = tertiary quick action/hide/clear).
+ */
+enum class PageShortcutAction {
+    SECONDARY_Y,
+    TERTIARY_X
 }
 
 @Immutable
@@ -209,9 +227,11 @@ object LandscapeTopBarStateMachine {
 
 @Immutable
 data class ShellUiState(
-    val currentTab: KoreTab = KoreTab.LOCAL_LIBRARY,
+    val currentTab: KoreTab = KoreTab.HOME,
     val tabs: List<KoreTabDescriptor> = emptyList(),
     val activeSettingsCategory: SettingsCategory = SettingsCategory.GENERAL,
+    val settingsFocusZone: SettingsFocusZone = SettingsFocusZone.CATEGORY_RAIL,
+    val highlightedAndroidPackage: String? = null,
     val physicalHardwareSecondaryConnected: Boolean = false,
     val portraitThorRigActive: Boolean = false,
     val hardwareSecondaryConnected: Boolean = false,
@@ -234,9 +254,9 @@ data class ShellUiState(
 )
 
 /**
- * Owns top-level navigation, 5-tab Settings category cycling, dual-screen hardware link & sleep state,
- * Emulator Manager navigation, locked grid / Companion controller event buses, primary modal dialogs,
- * quick device controls, and background foreground-service notifications.
+ * Owns top-level 7-page navigation, two-zone Settings rail/content focus, dual-screen hardware link
+ * & sleep state, Emulator Manager navigation, locked grid / Companion controller event buses,
+ * primary modal dialogs, quick device controls, and background foreground-service notifications.
  */
 class ShellViewModel(
     private val container: AppContainer
@@ -251,11 +271,26 @@ class ShellViewModel(
     @Volatile
     private var syncServiceRunning: Boolean = false
 
-    private val _currentTab = MutableStateFlow(KoreTab.LOCAL_LIBRARY)
+    private val _currentTab = MutableStateFlow(KoreTab.HOME)
     val currentTab: StateFlow<KoreTab> = _currentTab.asStateFlow()
 
     private val _activeSettingsCategory = MutableStateFlow(SettingsCategory.GENERAL)
     val activeSettingsCategory: StateFlow<SettingsCategory> = _activeSettingsCategory.asStateFlow()
+
+    private val _settingsFocusZone = MutableStateFlow(SettingsFocusZone.CATEGORY_RAIL)
+    val settingsFocusZone: StateFlow<SettingsFocusZone> = _settingsFocusZone.asStateFlow()
+
+    private val _highlightedAndroidPackage = MutableStateFlow<String?>(null)
+    val highlightedAndroidPackage: StateFlow<String?> = _highlightedAndroidPackage.asStateFlow()
+
+    private val pageVisibilityFlags: StateFlow<Pair<Boolean, Boolean>> = container.preferences.settingsFlow
+        .map { it.showCloudPage to it.showTrophiesPage }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = true to true
+        )
 
     private val _hardwareSecondaryConnected = MutableStateFlow(false)
     val hardwareSecondaryConnected: StateFlow<Boolean> = _hardwareSecondaryConnected.asStateFlow()
@@ -314,6 +349,9 @@ class ShellViewModel(
     private val _settingsNavEvents = MutableSharedFlow<GridNavEvent>(extraBufferCapacity = 24)
     val settingsNavEvents: SharedFlow<GridNavEvent> = _settingsNavEvents.asSharedFlow()
 
+    private val _pageShortcutEvents = MutableSharedFlow<PageShortcutAction>(extraBufferCapacity = 12)
+    val pageShortcutEvents: SharedFlow<PageShortcutAction> = _pageShortcutEvents.asSharedFlow()
+
     private val _isSettingsTextEditing = MutableStateFlow(false)
     val isSettingsTextEditing: StateFlow<Boolean> = _isSettingsTextEditing.asStateFlow()
 
@@ -347,7 +385,9 @@ class ShellViewModel(
         context = appContext,
         onStateChanged = { state -> _voiceSearchState.value = state },
         onResult = { spoken ->
-            _currentTab.value = KoreTab.LOCAL_LIBRARY
+            if (_currentTab.value != KoreTab.HOME && _currentTab.value != KoreTab.LOCAL_LIBRARY) {
+                _currentTab.value = KoreTab.HOME
+            }
             _voiceTranscript.value = spoken
         }
     )
@@ -370,26 +410,41 @@ class ShellViewModel(
         _portraitThorRigActive,
         _isSecondaryManuallySleeping,
         _isSecondaryReleasedForLaunch,
-        _isCompanionSearchEditing
-    ) { thorRig, sleep, released, edit ->
+        _isCompanionSearchEditing,
+        _highlightedAndroidPackage
+    ) { thorRig, sleep, released, edit, androidPkg ->
         SecondaryFlagsSlice(
             portraitThorRigActive = thorRig,
             secondarySleeping = sleep,
             releasedForLaunch = released,
-            searchEditing = edit
+            searchEditing = edit,
+            highlightedAndroidPackage = androidPkg
         )
+    }
+
+    private val settingsNavSlice = combine(
+        _activeSettingsCategory,
+        _settingsFocusZone,
+        pageVisibilityFlags
+    ) { cat, zone, visFlags ->
+        Triple(cat, zone, visFlags)
     }
 
     private val coreSlice = combine(
         _currentTab,
-        _activeSettingsCategory,
+        settingsNavSlice,
         _hardwareSecondaryConnected,
         _isSecondaryOverlayActive,
         secondaryFlagsSlice
-    ) { tab, settingsCat, hw, overlay, flags ->
+    ) { tab, settingsSlice, hw, overlay, flags ->
+        val (settingsCat, focusZone, visFlags) = settingsSlice
         ShellCoreSlice(
             tab = tab,
             settingsCategory = settingsCat,
+            settingsFocusZone = focusZone,
+            showCloudPage = visFlags.first,
+            showTrophiesPage = visFlags.second,
+            highlightedAndroidPackage = flags.highlightedAndroidPackage,
             physicalHardwareConnected = hw,
             portraitThorRigActive = flags.portraitThorRigActive,
             overlayActive = overlay,
@@ -413,8 +468,13 @@ class ShellViewModel(
         val (topBar, cornersVisible, overlap) = chromeHud
         ShellUiState(
             currentTab = core.tab,
-            tabs = tabRegistry.orderedTabs(),
+            tabs = tabRegistry.visibleTabs(
+                showCloudPage = core.showCloudPage,
+                showTrophiesPage = core.showTrophiesPage
+            ),
             activeSettingsCategory = core.settingsCategory,
+            settingsFocusZone = core.settingsFocusZone,
+            highlightedAndroidPackage = core.highlightedAndroidPackage,
             physicalHardwareSecondaryConnected = core.physicalHardwareConnected,
             portraitThorRigActive = core.portraitThorRigActive,
             hardwareSecondaryConnected = core.physicalHardwareConnected || core.portraitThorRigActive,
@@ -439,14 +499,27 @@ class ShellViewModel(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
         initialValue = ShellUiState(
-            tabs = tabRegistry.orderedTabs(),
+            tabs = tabRegistry.visibleTabs(),
             deviceQuickStatus = _deviceQuickStatus.value
         )
     )
 
     init {
         observeBackgroundSyncJobs()
+        observeHiddenOptionalTabs()
         onUserActivityForCornerPrompts()
+    }
+
+    private fun observeHiddenOptionalTabs() {
+        viewModelScope.launch {
+            pageVisibilityFlags.collect { (showCloud, showTrophies) ->
+                if (_currentTab.value == KoreTab.CLOUD_LIBRARY && !showCloud) {
+                    _currentTab.value = KoreTab.HOME
+                } else if (_currentTab.value == KoreTab.RETRO_ACHIEVEMENTS && !showTrophies) {
+                    _currentTab.value = KoreTab.HOME
+                }
+            }
+        }
     }
 
     private fun observeBackgroundSyncJobs() {
@@ -517,9 +590,19 @@ class ShellViewModel(
             _showEmulatorManager.value = false
             _isSettingsTextEditing.value = false
             onLeavingSettings()
+        } else if (!_showEmulatorManager.value) {
+            _settingsFocusZone.value = SettingsFocusZone.CATEGORY_RAIL
         }
-        if (tab != KoreTab.LOCAL_LIBRARY && _isCompanionSearchEditing.value) {
+        if (tab != KoreTab.LOCAL_LIBRARY &&
+            tab != KoreTab.HOME &&
+            tab != KoreTab.CLOUD_LIBRARY &&
+            tab != KoreTab.RETRO_ACHIEVEMENTS &&
+            _isCompanionSearchEditing.value
+        ) {
             _isCompanionSearchEditing.value = false
+        }
+        if (tab != KoreTab.ANDROID_APPS && tab != KoreTab.HOME) {
+            _highlightedAndroidPackage.value = null
         }
         _cornerCursorOverlap.value = CornerCursorOverlap()
         _currentTab.value = tab
@@ -537,10 +620,22 @@ class ShellViewModel(
         onUserActivityForCornerPrompts()
     }
 
+    fun setSettingsFocusZone(zone: SettingsFocusZone) {
+        if (zone == SettingsFocusZone.CATEGORY_RAIL) {
+            _isSettingsTextEditing.value = false
+        }
+        _settingsFocusZone.value = zone
+        onUserActivityForCornerPrompts()
+    }
+
+    fun setHighlightedAndroidPackage(packageName: String?) {
+        _highlightedAndroidPackage.value = packageName
+    }
+
     fun cycleSettingsCategory(delta: Int) {
         val entries = SettingsCategory.entries
         val currentIdx = entries.indexOf(_activeSettingsCategory.value).coerceAtLeast(0)
-        val nextIdx = (currentIdx + delta).mod(entries.size)
+        val nextIdx = (currentIdx + delta).coerceIn(0, entries.lastIndex)
         _isSettingsTextEditing.value = false
         _cornerCursorOverlap.value = CornerCursorOverlap()
         _activeSettingsCategory.value = entries[nextIdx]
@@ -549,6 +644,8 @@ class ShellViewModel(
 
     fun openEmulatorManager(initialSlug: String? = null) {
         _currentTab.value = KoreTab.SETTINGS
+        _activeSettingsCategory.value = SettingsCategory.EMULATORS
+        _settingsFocusZone.value = SettingsFocusZone.CATEGORY_CONTENT
         if (!initialSlug.isNullOrBlank()) {
             _focusedEmulatorManagerSlug.value = initialSlug
         }
@@ -557,6 +654,8 @@ class ShellViewModel(
 
     fun closeEmulatorManager() {
         _showEmulatorManager.value = false
+        _activeSettingsCategory.value = SettingsCategory.EMULATORS
+        _settingsFocusZone.value = SettingsFocusZone.CATEGORY_CONTENT
     }
 
     fun setFocusedEmulatorManagerSlug(slug: String) {
@@ -593,6 +692,12 @@ class ShellViewModel(
         notifyCompanionActivity()
         onUserActivityForCornerPrompts()
         _settingsNavEvents.tryEmit(event)
+    }
+
+    fun emitPageShortcut(action: PageShortcutAction) {
+        notifyCompanionActivity()
+        onUserActivityForCornerPrompts()
+        _pageShortcutEvents.tryEmit(action)
     }
 
     fun setSettingsTextEditing(editing: Boolean) {
@@ -633,7 +738,12 @@ class ShellViewModel(
     }
 
     fun requestSearchFocus() {
-        _currentTab.value = KoreTab.LOCAL_LIBRARY
+        if (_currentTab.value != KoreTab.HOME &&
+            _currentTab.value != KoreTab.LOCAL_LIBRARY &&
+            _currentTab.value != KoreTab.ANDROID_APPS
+        ) {
+            _currentTab.value = KoreTab.HOME
+        }
         onUserActivityForCornerPrompts()
         _focusSearchRequestTick.value = _focusSearchRequestTick.value + 1
     }
@@ -709,9 +819,9 @@ class ShellViewModel(
 
     /**
      * Switches top-level tabs with LB/RB using hard-stop boundaries (no wrap-around).
-     * Always reveals the floating landscape page bar and resets its 2.5s idle timer.
+     * Respects optional Cloud/Trophies page visibility switches.
      *
-     * @return true if the user hit the first or last tab boundary so callers can trigger an edge thud.
+     * @return true if the user hit the first or last visible tab boundary so callers can trigger an edge thud.
      */
     fun cycleTabWithBoundary(
         delta: Int,
@@ -723,7 +833,13 @@ class ShellViewModel(
             next = LandscapeTopBarStateMachine.onControllerTabSwitch(landscapeTopBarMode),
             mode = landscapeTopBarMode
         )
-        val result = tabRegistry.cycleTabWithBoundary(_currentTab.value, delta)
+        val (showCloud, showTrophies) = pageVisibilityFlags.value
+        val result = tabRegistry.cycleTabWithBoundary(
+            current = _currentTab.value,
+            delta = delta,
+            showCloudPage = showCloud,
+            showTrophiesPage = showTrophies
+        )
         if (!result.hitBoundary) {
             selectTab(result.targetTab, onLeavingSettings, onEnteringSettings)
         }
@@ -829,7 +945,7 @@ class ShellViewModel(
 
     fun openAllAppsSheet(onEnsureAppsLoaded: () -> Unit) {
         onEnsureAppsLoaded()
-        _dialogs.value = _dialogs.value.copy(showAllAppsSheet = true)
+        _currentTab.value = KoreTab.ANDROID_APPS
     }
 
     fun closeAllAppsSheet() {
@@ -837,8 +953,7 @@ class ShellViewModel(
     }
 
     fun openAndroidPickerDialog() {
-        _currentTab.value = KoreTab.LOCAL_LIBRARY
-        _dialogs.value = _dialogs.value.copy(showAndroidPickerDialog = true)
+        _currentTab.value = KoreTab.ANDROID_APPS
     }
 
     fun closeAndroidPickerDialog() {
@@ -923,13 +1038,15 @@ class ShellViewModel(
             }
         )
         if (outcome is LaunchOutcome.Error) {
-            statusBus.post(outcome.message)
+            statusBus.postInline("android_apps", outcome.message, isError = true)
         }
     }
 
     fun startVoiceSearch(): Boolean {
         if (!permissionsManager.hasRecordAudioPermission()) return false
-        _currentTab.value = KoreTab.LOCAL_LIBRARY
+        if (_currentTab.value != KoreTab.HOME && _currentTab.value != KoreTab.LOCAL_LIBRARY) {
+            _currentTab.value = KoreTab.HOME
+        }
         return voiceSearchController.startListening()
     }
 
@@ -944,7 +1061,9 @@ class ShellViewModel(
     fun applyVoiceSearchResult(transcript: String, onApplyQuery: (String) -> Unit) {
         val clean = transcript.trim()
         if (clean.isNotBlank()) {
-            _currentTab.value = KoreTab.LOCAL_LIBRARY
+            if (_currentTab.value != KoreTab.HOME && _currentTab.value != KoreTab.LOCAL_LIBRARY) {
+                _currentTab.value = KoreTab.HOME
+            }
             onApplyQuery(clean)
         }
         _voiceSearchState.value = VoiceSearchState.Idle
@@ -1020,12 +1139,17 @@ class ShellViewModel(
         val portraitThorRigActive: Boolean,
         val secondarySleeping: Boolean,
         val releasedForLaunch: Boolean,
-        val searchEditing: Boolean
+        val searchEditing: Boolean,
+        val highlightedAndroidPackage: String?
     )
 
     private data class ShellCoreSlice(
         val tab: KoreTab,
         val settingsCategory: SettingsCategory,
+        val settingsFocusZone: SettingsFocusZone,
+        val showCloudPage: Boolean,
+        val showTrophiesPage: Boolean,
+        val highlightedAndroidPackage: String?,
         val physicalHardwareConnected: Boolean,
         val portraitThorRigActive: Boolean,
         val overlayActive: Boolean,

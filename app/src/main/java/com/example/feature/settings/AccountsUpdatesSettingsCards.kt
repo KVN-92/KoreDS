@@ -1,5 +1,6 @@
 package com.example.feature.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -8,29 +9,29 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
@@ -41,282 +42,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
-import com.example.data.local.RommAuthMode
+import com.example.core.di.InlineCardFeedback
 import com.example.data.local.UserSettings
 import com.example.data.remote.UpdateCheckState
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
-
-@Composable
-internal fun RommAccountSettingsCard(
-    urlInput: String,
-    authMode: RommAuthMode,
-    usernameInput: String,
-    passwordInput: String,
-    apiTokenInput: String,
-    onUrlChange: (String) -> Unit,
-    onAuthModeChange: (RommAuthMode) -> Unit,
-    onUsernameChange: (String) -> Unit,
-    onPasswordChange: (String) -> Unit,
-    onApiTokenChange: (String) -> Unit,
-    onConnect: () -> Unit,
-    onSetTextEditing: (Boolean) -> Unit = {}
-) {
-    val navigator = LocalSettingsNavigator.current
-
-    SettingsCard(
-        title = stringResource(R.string.settings_section_romm),
-        icon = {
-            Icon(
-                Icons.Default.Cloud,
-                contentDescription = null,
-                tint = CloudEmerald
-            )
-        }
-    ) {
-        SettingsRowContainer(
-            rowId = "romm_url_input",
-            onSetTextEditing = onSetTextEditing
-        ) { _, _, focusRequester ->
-            OutlinedTextField(
-                value = urlInput,
-                onValueChange = onUrlChange,
-                label = { Text(stringResource(R.string.settings_romm_url)) },
-                placeholder = { Text("http://192.168.1.50:3000 or https://romm.domain.tld") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .settingsNavigableTextField(
-                        rowId = "romm_url_input",
-                        navigator = navigator,
-                        focusRequester = focusRequester,
-                        onSetTextEditing = onSetTextEditing
-                    )
-                    .testTag("settings_romm_url_input")
-            )
-        }
-
-        SettingsRowContainer(rowId = "romm_auth_mode") { _, _, _ ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = authMode == RommAuthMode.OAUTH,
-                    onClick = { onAuthModeChange(RommAuthMode.OAUTH) },
-                    label = { Text(stringResource(R.string.settings_romm_auth_oauth)) },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                )
-                FilterChip(
-                    selected = authMode == RommAuthMode.API_TOKEN,
-                    onClick = { onAuthModeChange(RommAuthMode.API_TOKEN) },
-                    label = { Text(stringResource(R.string.settings_romm_auth_token)) },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                )
-            }
-        }
-
-        if (authMode == RommAuthMode.OAUTH) {
-            SettingsRowContainer(
-                rowId = "romm_username_input",
-                onSetTextEditing = onSetTextEditing
-            ) { _, _, focusRequester ->
-                OutlinedTextField(
-                    value = usernameInput,
-                    onValueChange = onUsernameChange,
-                    label = { Text(stringResource(R.string.settings_romm_username)) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .settingsNavigableTextField(
-                            rowId = "romm_username_input",
-                            navigator = navigator,
-                            focusRequester = focusRequester,
-                            onSetTextEditing = onSetTextEditing
-                        )
-                )
-            }
-            SettingsRowContainer(
-                rowId = "romm_password_input",
-                onSetTextEditing = onSetTextEditing
-            ) { _, _, focusRequester ->
-                OutlinedTextField(
-                    value = passwordInput,
-                    onValueChange = onPasswordChange,
-                    label = { Text(stringResource(R.string.settings_romm_password)) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .settingsNavigableTextField(
-                            rowId = "romm_password_input",
-                            navigator = navigator,
-                            focusRequester = focusRequester,
-                            onSetTextEditing = onSetTextEditing
-                        )
-                )
-            }
-        } else {
-            SettingsRowContainer(
-                rowId = "romm_token_input",
-                onSetTextEditing = onSetTextEditing
-            ) { _, _, focusRequester ->
-                OutlinedTextField(
-                    value = apiTokenInput,
-                    onValueChange = onApiTokenChange,
-                    label = { Text(stringResource(R.string.settings_romm_token)) },
-                    placeholder = { Text("rmm_...") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .settingsNavigableTextField(
-                            rowId = "romm_token_input",
-                            navigator = navigator,
-                            focusRequester = focusRequester,
-                            onSetTextEditing = onSetTextEditing
-                        )
-                )
-            }
-        }
-
-        SideEffect {
-            navigator?.registerAction("romm_connect", 0, onConnect)
-        }
-        SettingsRowContainer(rowId = "romm_connect") { _, _, _ ->
-            Button(
-                onClick = onConnect,
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("settings_romm_connect_button")
-            ) {
-                Text(stringResource(R.string.settings_romm_connect))
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun RetroAchievementsSettingsCard(
-    usernameInput: String,
-    apiKeyInput: String,
-    onUsernameChange: (String) -> Unit,
-    onApiKeyChange: (String) -> Unit,
-    onSaveAccount: () -> Unit,
-    onOpenRaSettingsUrl: () -> Unit,
-    onClearAllCredentials: () -> Unit,
-    onSetTextEditing: (Boolean) -> Unit = {}
-) {
-    val navigator = LocalSettingsNavigator.current
-
-    SettingsCard(
-        title = stringResource(R.string.settings_section_ra),
-        icon = {
-            Icon(
-                Icons.Default.EmojiEvents,
-                contentDescription = null,
-                tint = HardcoreGold
-            )
-        }
-    ) {
-        SettingsRowContainer(
-            rowId = "ra_username_input",
-            onSetTextEditing = onSetTextEditing
-        ) { _, _, focusRequester ->
-            OutlinedTextField(
-                value = usernameInput,
-                onValueChange = onUsernameChange,
-                label = { Text(stringResource(R.string.settings_ra_username)) },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .settingsNavigableTextField(
-                        rowId = "ra_username_input",
-                        navigator = navigator,
-                        focusRequester = focusRequester,
-                        onSetTextEditing = onSetTextEditing
-                    )
-                    .testTag("settings_ra_username_input")
-            )
-        }
-        SettingsRowContainer(
-            rowId = "ra_api_key_input",
-            onSetTextEditing = onSetTextEditing
-        ) { _, _, focusRequester ->
-            OutlinedTextField(
-                value = apiKeyInput,
-                onValueChange = onApiKeyChange,
-                label = { Text(stringResource(R.string.settings_ra_api_key)) },
-                visualTransformation = PasswordVisualTransformation(),
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .settingsNavigableTextField(
-                        rowId = "ra_api_key_input",
-                        navigator = navigator,
-                        focusRequester = focusRequester,
-                        onSetTextEditing = onSetTextEditing
-                    )
-                    .testTag("settings_ra_key_input")
-            )
-        }
-
-        SideEffect {
-            navigator?.registerAction("ra_actions", 0, onSaveAccount)
-            navigator?.registerAction("ra_actions", 1, onOpenRaSettingsUrl)
-        }
-        SettingsRowContainer(rowId = "ra_actions") { isFocused, subIdx, _ ->
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = onSaveAccount,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .settingsSubActionHighlight(isFocused && subIdx == 0)
-                        .testTag("settings_ra_save_button")
-                ) {
-                    Text(stringResource(R.string.settings_ra_connect))
-                }
-
-                TextButton(
-                    onClick = onOpenRaSettingsUrl,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .settingsSubActionHighlight(isFocused && subIdx == 1)
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.OpenInNew,
-                        contentDescription = null,
-                        modifier = Modifier.size(17.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.settings_ra_helper_link))
-                }
-            }
-        }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-
-        SideEffect {
-            navigator?.registerAction("clear_credentials", 0, onClearAllCredentials)
-        }
-        SettingsRowContainer(rowId = "clear_credentials") { _, _, _ ->
-            OutlinedButton(
-                onClick = onClearAllCredentials,
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error
-                ),
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("clear_credentials_button")
-            ) {
-                Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.settings_clear_credentials))
-            }
-        }
-    }
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -331,6 +61,7 @@ internal fun GitHubUpdatesSettingsCard(
     onSetAutoCheckUpdates: (Boolean) -> Unit,
     onSaveAndCheck: () -> Unit,
     onOpenUpdateDialog: () -> Unit,
+    inlineFeedback: InlineCardFeedback? = null,
     onSetTextEditing: (Boolean) -> Unit = {}
 ) {
     val navigator = LocalSettingsNavigator.current
@@ -522,6 +253,159 @@ internal fun GitHubUpdatesSettingsCard(
                     }
                 }
             }
+        }
+
+        SettingsInlineFeedbackBanner(
+            feedback = inlineFeedback,
+            tag = "settings_inline_feedback_updates"
+        )
+    }
+}
+
+@Composable
+internal fun AboutKoreDsSettingsCard(
+    settings: UserSettings,
+    isDualScreenModeActive: Boolean,
+    onClearAllCredentials: () -> Unit,
+    inlineFeedback: InlineCardFeedback? = null
+) {
+    val navigator = LocalSettingsNavigator.current
+
+    SettingsCard(
+        title = "About KoreDS & Service Sessions",
+        icon = {
+            Icon(
+                Icons.Default.Info,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
+    ) {
+        Text(
+            text = "KoreDS v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) • Controller-First Dual-Screen Handheld Launcher",
+            style = MaterialTheme.typography.titleSmall
+        )
+        Text(
+            text = "RomM Cloud and RetroAchievements sign-ins live directly on their own pages with controller-cursor and 2nd-screen touch support. Optional pages can be hidden anytime in General.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ServiceStatusPill(
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.Cloud,
+                        contentDescription = null,
+                        tint = if (settings.isRommConfigured) CloudEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp)
+                    )
+                },
+                label = "RomM Cloud",
+                status = when {
+                    settings.isRommConfigured && !settings.showCloudPage -> "Signed In (Hidden)"
+                    settings.isRommConfigured -> "Signed In"
+                    !settings.showCloudPage -> "Page Hidden"
+                    else -> "Sign in on Cloud tab"
+                },
+                active = settings.isRommConfigured,
+                modifier = Modifier.weight(1f)
+            )
+            ServiceStatusPill(
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.EmojiEvents,
+                        contentDescription = null,
+                        tint = if (settings.isRaConfigured) HardcoreGold else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp)
+                    )
+                },
+                label = "RetroAchievements",
+                status = when {
+                    settings.isRaConfigured && !settings.showTrophiesPage -> "Paused (Hidden)"
+                    settings.isRaConfigured -> "Signed In (${settings.raUsername})"
+                    !settings.showTrophiesPage -> "Page Hidden"
+                    else -> "Sign in on Trophies tab"
+                },
+                active = settings.isRaConfigured,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Text(
+            text = "Active Display Posture: " + if (isDualScreenModeActive) "Dual-Screen Companion Deck Active" else "Single-Screen Deck",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+        SideEffect {
+            navigator?.registerAction("clear_credentials", 0, onClearAllCredentials)
+        }
+        SettingsRowContainer(rowId = "clear_credentials") { _, _, _ ->
+            OutlinedButton(
+                onClick = onClearAllCredentials,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error
+                ),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("clear_credentials_button")
+            ) {
+                Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(stringResource(R.string.settings_clear_credentials))
+            }
+        }
+
+        SettingsInlineFeedbackBanner(
+            feedback = inlineFeedback,
+            tag = "settings_inline_feedback_about"
+        )
+    }
+}
+
+@Composable
+private fun ServiceStatusPill(
+    icon: @Composable () -> Unit,
+    label: String,
+    status: String,
+    active: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            1.dp,
+            if (active) CloudEmerald.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline
+        ),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                icon()
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                text = status,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (active) CloudEmerald else MaterialTheme.colorScheme.onSurface
+            )
         }
     }
 }

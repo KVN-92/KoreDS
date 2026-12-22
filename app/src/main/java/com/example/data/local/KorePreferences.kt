@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.storage.KoreWorkspaceManager
 import com.example.system.AppRefreshRate
@@ -82,6 +83,9 @@ data class UserSettings(
     val landscapeTopBarMode: LandscapeTopBarMode = LandscapeTopBarMode.AUTO,
     val immersiveMode: Boolean = true,
     val swapPhysicalAbSignals: Boolean = false,
+    val showCloudPage: Boolean = true,
+    val showTrophiesPage: Boolean = true,
+    val hiddenAndroidPackages: Set<String> = emptySet(),
     val lastRomFingerprint: String = "",
     val lastUpdatesFingerprint: String = ""
 ) {
@@ -178,6 +182,9 @@ class KorePreferences(private val context: Context) {
         val LANDSCAPE_TOP_BAR_MODE = stringPreferencesKey("landscape_top_bar_mode")
         val IMMERSIVE_MODE = booleanPreferencesKey("immersive_mode")
         val SWAP_PHYSICAL_AB_SIGNALS = booleanPreferencesKey("swap_physical_ab_signals")
+        val SHOW_CLOUD_PAGE = booleanPreferencesKey("show_cloud_page")
+        val SHOW_TROPHIES_PAGE = booleanPreferencesKey("show_trophies_page")
+        val HIDDEN_ANDROID_PACKAGES = stringSetPreferencesKey("hidden_android_packages")
         val LAST_ROM_FINGERPRINT = stringPreferencesKey("last_rom_fingerprint")
         val LAST_UPDATES_FINGERPRINT = stringPreferencesKey("last_updates_fingerprint")
     }
@@ -271,6 +278,9 @@ class KorePreferences(private val context: Context) {
             }.getOrDefault(LandscapeTopBarMode.AUTO),
             immersiveMode = prefs[Keys.IMMERSIVE_MODE] ?: true,
             swapPhysicalAbSignals = prefs[Keys.SWAP_PHYSICAL_AB_SIGNALS] ?: false,
+            showCloudPage = prefs[Keys.SHOW_CLOUD_PAGE] ?: true,
+            showTrophiesPage = prefs[Keys.SHOW_TROPHIES_PAGE] ?: true,
+            hiddenAndroidPackages = prefs[Keys.HIDDEN_ANDROID_PACKAGES] ?: emptySet(),
             lastRomFingerprint = prefs[Keys.LAST_ROM_FINGERPRINT] ?: "",
             lastUpdatesFingerprint = prefs[Keys.LAST_UPDATES_FINGERPRINT] ?: ""
         )
@@ -382,6 +392,28 @@ class KorePreferences(private val context: Context) {
         context.koreDataStore.edit { it[Keys.SWAP_PHYSICAL_AB_SIGNALS] = enabled }
     }
 
+    suspend fun setShowCloudPage(enabled: Boolean) {
+        context.koreDataStore.edit { it[Keys.SHOW_CLOUD_PAGE] = enabled }
+    }
+
+    suspend fun setShowTrophiesPage(enabled: Boolean) {
+        context.koreDataStore.edit { it[Keys.SHOW_TROPHIES_PAGE] = enabled }
+    }
+
+    suspend fun setAndroidPackageHidden(packageName: String, hidden: Boolean) {
+        val clean = packageName.trim()
+        if (clean.isBlank()) return
+        context.koreDataStore.edit { prefs ->
+            val current = prefs[Keys.HIDDEN_ANDROID_PACKAGES].orEmpty()
+            prefs[Keys.HIDDEN_ANDROID_PACKAGES] = if (hidden) current + clean else current - clean
+        }
+    }
+
+    suspend fun setHiddenAndroidPackages(packages: Set<String>) {
+        val cleaned = packages.map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        context.koreDataStore.edit { it[Keys.HIDDEN_ANDROID_PACKAGES] = cleaned }
+    }
+
     suspend fun setLastRomFingerprint(fingerprint: String) {
         context.koreDataStore.edit { it[Keys.LAST_ROM_FINGERPRINT] = fingerprint }
     }
@@ -409,6 +441,9 @@ class KorePreferences(private val context: Context) {
         landscapeTopBarMode: LandscapeTopBarMode = LandscapeTopBarMode.AUTO,
         immersiveMode: Boolean = true,
         swapPhysicalAbSignals: Boolean = false,
+        showCloudPage: Boolean = true,
+        showTrophiesPage: Boolean = true,
+        hiddenAndroidPackages: Set<String> = emptySet(),
         workspaceRootPath: String?,
         useCustomRomsPath: Boolean?,
         customRomsPath: String?,
@@ -437,6 +472,9 @@ class KorePreferences(private val context: Context) {
             prefs[Keys.LANDSCAPE_TOP_BAR_MODE] = landscapeTopBarMode.name
             prefs[Keys.IMMERSIVE_MODE] = immersiveMode
             prefs[Keys.SWAP_PHYSICAL_AB_SIGNALS] = swapPhysicalAbSignals
+            prefs[Keys.SHOW_CLOUD_PAGE] = showCloudPage
+            prefs[Keys.SHOW_TROPHIES_PAGE] = showTrophiesPage
+            prefs[Keys.HIDDEN_ANDROID_PACKAGES] = hiddenAndroidPackages.map { it.trim() }.filter { it.isNotBlank() }.toSet()
             if (!workspaceRootPath.isNullOrBlank()) prefs[Keys.WORKSPACE_ROOT_PATH] = workspaceRootPath.trim()
             if (useCustomRomsPath != null) prefs[Keys.USE_CUSTOM_ROMS_PATH] = useCustomRomsPath
             if (!customRomsPath.isNullOrBlank()) prefs[Keys.ROOT_ROMS_PATH] = customRomsPath.trim()
@@ -495,6 +533,19 @@ class KorePreferences(private val context: Context) {
 
     suspend fun setDismissedUpdateTag(tag: String) {
         context.koreDataStore.edit { it[Keys.DISMISSED_UPDATE_TAG] = tag.trim() }
+    }
+
+    suspend fun signOutRomm() {
+        context.koreDataStore.edit { prefs ->
+            prefs.remove(Keys.ROMM_ACCESS_TOKEN)
+            prefs.remove(Keys.ROMM_API_TOKEN)
+        }
+    }
+
+    suspend fun signOutRa() {
+        context.koreDataStore.edit { prefs ->
+            prefs.remove(Keys.RA_API_KEY)
+        }
     }
 
     suspend fun clearAllCredentials() {

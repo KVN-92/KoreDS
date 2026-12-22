@@ -15,6 +15,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Brightness2
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.Remove
@@ -42,6 +44,7 @@ import com.example.data.local.GridDensity
 import com.example.data.local.UserSettings
 import com.example.system.AppRefreshRate
 import com.example.ui.theme.CloudEmerald
+import com.example.ui.theme.HardcoreGold
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -57,6 +60,8 @@ internal fun DisplayInputSettingsCard(
     onSetAppRefreshRate: (AppRefreshRate) -> Unit,
     onSetGridDensity: (GridDensity) -> Unit,
     onSetShowHiddenGames: (Boolean) -> Unit,
+    onSetShowCloudPage: (Boolean) -> Unit,
+    onSetShowTrophiesPage: (Boolean) -> Unit,
     onSetCompanionOledDimSeconds: (Int) -> Unit
 ) {
     SettingsCard(
@@ -392,6 +397,85 @@ internal fun DisplayInputSettingsCard(
                 )
             }
         }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+        // 6. Optional Top-Bar Page Visibility Toggles (Cloud & Trophies; Downloads always stays visible)
+        SettingsRowContainer(rowId = "show_cloud_page") { _, _, _ ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Cloud,
+                        contentDescription = null,
+                        tint = CloudEmerald,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        Text(
+                            text = stringResource(R.string.settings_show_cloud_title),
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_show_cloud_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Switch(
+                    checked = settings.showCloudPage,
+                    onCheckedChange = onSetShowCloudPage,
+                    modifier = Modifier.testTag("settings_show_cloud_switch")
+                )
+            }
+        }
+
+        SettingsRowContainer(rowId = "show_trophies_page") { _, _, _ ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.EmojiEvents,
+                        contentDescription = null,
+                        tint = HardcoreGold,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        Text(
+                            text = stringResource(R.string.settings_show_trophies_title),
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_show_trophies_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Switch(
+                    checked = settings.showTrophiesPage,
+                    onCheckedChange = onSetShowTrophiesPage,
+                    modifier = Modifier.testTag("settings_show_trophies_switch")
+                )
+            }
+        }
     }
 }
 
@@ -641,7 +725,7 @@ internal fun ControllerAudioSettingsCard(
                 color = MaterialTheme.colorScheme.primary
             )
             Text(
-                text = "• L1 / R1: Switch Main Tabs   • L2 / R2: Settings Tabs / A–Z Letter Jump / Filters\n• D-Pad Up/Down: Navigate Settings Rows   • Left/Right: Cycle Options\n• X: Quick Game Actions   • Y: Toggle Favorite\n• Select: Search / Voice   • Start: Quick Actions / Surprise Me",
+                text = "• LB / RB: Switch Pages   • Home / AYN: Jump to Home Page\n• Settings Rail: Up/Down Live-Preview • Confirm/Right Enter Pane • Back Expand Rail\n• X: Quick Actions / Hide / Clear   • Y: Toggle Favorite / Pin to Home\n• Select: Search   • Start: Page Primary Quick Action (Surprise Me / Sync / Filter)",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -105,15 +105,48 @@ class ModularArchitectureTest {
     }
 
     @Test
-    fun tabRegistry_clampsTabsAtBoundariesAndSupportsCustomRegistration() {
+    fun tabRegistry_clampsTabsAtBoundariesHonorsOptionalVisibilityAndSupportsCustomRegistration() {
         val registry = KoreTabRegistry()
-        assertEquals(4, registry.orderedTabs().size)
-        assertEquals(KoreTab.CLOUD_LIBRARY, registry.cycleTab(KoreTab.LOCAL_LIBRARY, 1))
-        assertEquals(KoreTab.LOCAL_LIBRARY, registry.cycleTab(KoreTab.LOCAL_LIBRARY, -1))
+        assertEquals(
+            listOf(
+                KoreTab.HOME,
+                KoreTab.LOCAL_LIBRARY,
+                KoreTab.ANDROID_APPS,
+                KoreTab.CLOUD_LIBRARY,
+                KoreTab.RETRO_ACHIEVEMENTS,
+                KoreTab.DOWNLOADS,
+                KoreTab.SETTINGS
+            ),
+            registry.orderedTabs().map { it.tab }
+        )
+        assertEquals(KoreTab.LOCAL_LIBRARY, registry.cycleTab(KoreTab.HOME, 1))
+        assertEquals(KoreTab.HOME, registry.cycleTab(KoreTab.HOME, -1))
         assertEquals(KoreTab.SETTINGS, registry.cycleTab(KoreTab.SETTINGS, 1))
-        assertTrue(registry.cycleTabWithBoundary(KoreTab.LOCAL_LIBRARY, -1).hitBoundary)
+        assertTrue(registry.cycleTabWithBoundary(KoreTab.HOME, -1).hitBoundary)
         assertTrue(registry.cycleTabWithBoundary(KoreTab.SETTINGS, 1).hitBoundary)
-        assertFalse(registry.cycleTabWithBoundary(KoreTab.LOCAL_LIBRARY, 1).hitBoundary)
+        assertFalse(registry.cycleTabWithBoundary(KoreTab.HOME, 1).hitBoundary)
+
+        // Hiding optional Cloud & Trophies pages keeps Downloads visible and jumps Android -> Downloads
+        val minimalVisible = registry.visibleTabs(showCloudPage = false, showTrophiesPage = false)
+        assertEquals(
+            listOf(
+                KoreTab.HOME,
+                KoreTab.LOCAL_LIBRARY,
+                KoreTab.ANDROID_APPS,
+                KoreTab.DOWNLOADS,
+                KoreTab.SETTINGS
+            ),
+            minimalVisible.map { it.tab }
+        )
+        assertEquals(
+            KoreTab.DOWNLOADS,
+            registry.cycleTab(
+                current = KoreTab.ANDROID_APPS,
+                delta = 1,
+                showCloudPage = false,
+                showTrophiesPage = false
+            )
+        )
 
         // Register a future custom plugin tab descriptor without changing shell chrome
         registry.register(
@@ -127,7 +160,7 @@ class ModularArchitectureTest {
                 testTag = "tab_streaming"
             )
         )
-        assertEquals(5, registry.orderedTabs().size)
+        assertEquals(8, registry.orderedTabs().size)
     }
 
     @Test
@@ -166,6 +199,53 @@ class ModularArchitectureTest {
 
     @Test
     fun companionDeckResolver_resolvesAllContextModesAndOverlayPrecedence() {
+        assertEquals(
+            CompanionDeckMode.HOME,
+            CompanionDeckResolver.resolve(
+                activeTab = KoreTab.HOME,
+                hasOpenLocalFolder = false,
+                hasHighlightedLocalGame = false,
+                forceLocalGameOverlay = false
+            )
+        )
+        assertEquals(
+            CompanionDeckMode.ANDROID_APP_INSPECTOR,
+            CompanionDeckResolver.resolve(
+                activeTab = KoreTab.HOME,
+                hasOpenLocalFolder = false,
+                hasHighlightedLocalGame = true,
+                forceLocalGameOverlay = false,
+                hasHighlightedAndroidApp = true
+            )
+        )
+        assertEquals(
+            CompanionDeckMode.ANDROID_APPS,
+            CompanionDeckResolver.resolve(
+                activeTab = KoreTab.ANDROID_APPS,
+                hasOpenLocalFolder = false,
+                hasHighlightedLocalGame = false,
+                forceLocalGameOverlay = false
+            )
+        )
+        assertEquals(
+            CompanionDeckMode.ANDROID_APP_INSPECTOR,
+            CompanionDeckResolver.resolve(
+                activeTab = KoreTab.ANDROID_APPS,
+                hasOpenLocalFolder = false,
+                hasHighlightedLocalGame = false,
+                forceLocalGameOverlay = false,
+                hasHighlightedAndroidApp = true
+            )
+        )
+        assertEquals(
+            CompanionDeckMode.DOWNLOADS,
+            CompanionDeckResolver.resolve(
+                activeTab = KoreTab.DOWNLOADS,
+                hasOpenLocalFolder = false,
+                hasHighlightedLocalGame = false,
+                forceLocalGameOverlay = false
+            )
+        )
         assertEquals(
             CompanionDeckMode.LOCAL_CONSOLE,
             CompanionDeckResolver.resolve(
@@ -246,10 +326,15 @@ class ModularArchitectureTest {
         val g1 = sampleGameEntity("nds::1", "nds", "Zelda Phantom Hourglass", size = 64_000_000L, playMs = 120_000L, lastPlayed = 200L, launches = 2)
         val g2 = sampleGameEntity("nds::2", "nds", "Advance Wars Dual Strike", size = 32_000_000L, playMs = 300_000L, lastPlayed = 500L, launches = 7)
         val g3 = sampleGameEntity("gba::1", "gba", "Metroid Fusion", size = 16_000_000L, playMs = 60_000L, lastPlayed = null, launches = 0)
-        val all = listOf(g1, g2, g3)
+        val pinnedAndroid = sampleGameEntity("android::com.test.game", "android", "Dead Cells", size = 0L).copy(
+            filePath = "com.test.game",
+            fileName = "com.test.game",
+            isAndroidApp = true
+        )
+        val all = listOf(g1, g2, g3, pinnedAndroid)
 
         val stats = LocalLibraryDomain.computeStats(all)
-        assertEquals(3, stats.totalGames)
+        assertEquals(4, stats.totalGames)
         assertEquals(2, stats.populatedConsoles)
         assertEquals(112_000_000L, stats.totalRomBytes)
         assertEquals(480_000L, stats.totalPlayTimeMs)
@@ -260,9 +345,9 @@ class ModularArchitectureTest {
             overrides = mapOf("nds" to ConsoleOverrideEntity(consoleSlug = "nds", customCoverUri = "content://cover")),
             query = ""
         )
-        // Only populated consoles (gameCount > 0) are ever shown
+        // Pure retro Library: only populated retro consoles (excluding virtual "android") are ever shown
         assertEquals(2, folders.size)
-        assertTrue(folders.all { it.gameCount > 0 })
+        assertTrue(folders.all { it.gameCount > 0 && !it.system.isVirtualAndroid })
         assertEquals("content://cover", folders.first { it.system.slug == "nds" }.customCoverUri)
 
         val searchFolders = LocalLibraryDomain.buildConsoleFolders(all, emptyMap(), query = "gba")
@@ -955,6 +1040,24 @@ class ModularArchitectureTest {
                 isEmulatorManagerOpen = true
             )
         )
+
+        // KEYCODE_HOME jumps directly to Home page via onHomeKey
+        var homeJumped = 0
+        val homeRes = ControllerInputRouter.routeKeyEvent(
+            keyCode = KeyEvent.KEYCODE_HOME,
+            action = KeyEvent.ACTION_DOWN,
+            repeatCount = 0,
+            currentTab = KoreTab.SETTINGS,
+            isPadTestCapturing = false,
+            isTextEditing = false,
+            buttonLayout = FaceButtonLayout.NINTENDO,
+            onPadTestKey = { _, _ -> },
+            onCycleTab = {},
+            onBackAction = { false },
+            onHomeKey = { homeJumped++; true }
+        )
+        assertSame(ControllerRouteDecision.Consumed, homeRes)
+        assertEquals(1, homeJumped)
     }
 
     private fun sampleGameEntity(

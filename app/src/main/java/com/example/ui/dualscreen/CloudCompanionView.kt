@@ -22,31 +22,52 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.GameEntity
+import com.example.data.local.RommAuthMode
 import com.example.data.remote.DownloadStatus
 import com.example.data.remote.RommDownloadTask
 import com.example.data.remote.RommPlatform
@@ -58,16 +79,18 @@ import java.util.Locale
 
 /**
  * Zero-redundancy Cloud Library (RomM) Companion View.
- * - Hosts the live Download Queue (removed from Primary in Dual Mode).
- * - When browsing Platforms: shows Cloud vs. Local sync coverage meter & target folder specs.
- * - When browsing ROMs: shows full-bleed blurred boxart backdrop (NO duplicate boxart card),
- *   genres/year/region chips, scrollable full synopsis, screenshot strip, and bottom thumb-zone
- *   Download pill.
+ * - When unauthenticated: provides a Dual-Screen Quick Touch Login Helper for effortless thumb typing.
+ * - When connected: hosts the live Download Queue, platform sync coverage, and rich ROM metadata/screenshots.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CloudCompanionView(
     isRommConfigured: Boolean,
+    initialBaseUrl: String = "",
+    initialAuthMode: RommAuthMode = RommAuthMode.OAUTH,
+    initialUsername: String = "",
+    isAuthenticating: Boolean = false,
+    authErrorMessage: String? = null,
     selectedPlatform: RommPlatform?,
     highlightedPlatform: RommPlatform?,
     highlightedRom: RommRomItem?,
@@ -75,9 +98,11 @@ fun CloudCompanionView(
     localGames: List<GameEntity>,
     downloads: List<RommDownloadTask>,
     hapticsEnabled: Boolean,
+    onLogin: (baseUrl: String, authMode: RommAuthMode, username: String, password: String, apiToken: String) -> Unit = { _, _, _, _, _ -> },
+    onStartTouchEditing: () -> Unit = {},
+    onFinishTouchEditing: () -> Unit = {},
     onOpenPlatform: (RommPlatform) -> Unit,
     onDownloadRom: (RommRomItem) -> Unit,
-    onNavigateToSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val activeQueue = downloads.filter {
@@ -87,42 +112,202 @@ fun CloudCompanionView(
     }
 
     if (!isRommConfigured) {
-        Box(
+        val clipboardManager = LocalClipboardManager.current
+        val keyboardController = LocalSoftwareKeyboardController.current
+        val focusManager = LocalFocusManager.current
+        var baseUrl by rememberSaveable(initialBaseUrl) { mutableStateOf(initialBaseUrl) }
+        var authMode by rememberSaveable(initialAuthMode) { mutableStateOf(initialAuthMode) }
+        var username by rememberSaveable(initialUsername) { mutableStateOf(initialUsername) }
+        var password by rememberSaveable { mutableStateOf("") }
+        var apiToken by rememberSaveable { mutableStateOf("") }
+        var showSecret by remember { mutableStateOf(false) }
+
+        val dismissTouchIme: () -> Unit = {
+            keyboardController?.hide()
+            focusManager.clearFocus(force = true)
+            onFinishTouchEditing()
+        }
+
+        Column(
             modifier = modifier
                 .fillMaxSize()
-                .testTag("companion_cloud_unconfigured"),
-            contentAlignment = Alignment.Center
+                .verticalScroll(rememberScrollState())
+                .padding(8.dp)
+                .testTag("companion_cloud_touch_login"),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.padding(16.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Cloud,
                     contentDescription = null,
                     tint = CloudEmerald,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(22.dp)
                 )
-                Text(
-                    text = stringResource(R.string.cloud_not_connected_title),
-                    style = MaterialTheme.typography.titleMedium
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Quick Touch RomM Sign-In",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = "Type with thumbs here or use controller cursor on the main screen.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = authMode == RommAuthMode.OAUTH,
+                    onClick = { authMode = RommAuthMode.OAUTH },
+                    label = { Text("Username & Password") },
+                    modifier = Modifier.testTag("companion_cloud_mode_oauth")
                 )
-                Text(
-                    text = "Rich ROM metadata, synopsis, screenshots, and the live RomM download queue appear here once connected.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                CompanionThumbPillButton(
-                    text = stringResource(R.string.cloud_open_settings),
-                    icon = Icons.Default.Settings,
-                    hapticsEnabled = hapticsEnabled,
-                    onClick = onNavigateToSettings,
-                    containerColor = CloudEmerald,
-                    modifier = Modifier.testTag("companion_cloud_open_settings")
+                FilterChip(
+                    selected = authMode == RommAuthMode.API_TOKEN,
+                    onClick = { authMode = RommAuthMode.API_TOKEN },
+                    label = { Text("API Token (rmm_)") },
+                    modifier = Modifier.testTag("companion_cloud_mode_token")
                 )
             }
+
+            OutlinedTextField(
+                value = baseUrl,
+                onValueChange = { baseUrl = it },
+                label = { Text("Server URL (e.g. https://romm.lan)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { dismissTouchIme() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
+                    .testTag("companion_cloud_url_input")
+            )
+
+            if (authMode == RommAuthMode.OAUTH) {
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { username = it },
+                    label = { Text("RomM Username") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { dismissTouchIme() }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
+                        .testTag("companion_cloud_user_input")
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("RomM Password") },
+                    singleLine = true,
+                    visualTransformation = if (showSecret) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { dismissTouchIme() }),
+                    trailingIcon = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = {
+                                    clipboardManager.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                                        password = it
+                                    }
+                                },
+                                modifier = Modifier.focusProperties { canFocus = false }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ContentPaste,
+                                    contentDescription = "Paste password",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { showSecret = !showSecret },
+                                modifier = Modifier.focusProperties { canFocus = false }
+                            ) {
+                                Icon(
+                                    imageVector = if (showSecret) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (showSecret) "Hide password" else "Show password",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
+                        .testTag("companion_cloud_password_input")
+                )
+            } else {
+                OutlinedTextField(
+                    value = apiToken,
+                    onValueChange = { apiToken = it },
+                    label = { Text("Client API Token (rmm_...)") },
+                    singleLine = true,
+                    visualTransformation = if (showSecret) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { dismissTouchIme() }),
+                    trailingIcon = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = {
+                                    clipboardManager.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                                        apiToken = it
+                                    }
+                                },
+                                modifier = Modifier.focusProperties { canFocus = false }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ContentPaste,
+                                    contentDescription = "Paste API token",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { showSecret = !showSecret },
+                                modifier = Modifier.focusProperties { canFocus = false }
+                            ) {
+                                Icon(
+                                    imageVector = if (showSecret) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (showSecret) "Hide API token" else "Show API token",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
+                        .testTag("companion_cloud_token_input")
+                )
+            }
+
+            if (!authErrorMessage.isNullOrBlank()) {
+                Text(
+                    text = authErrorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            CompanionThumbPillButton(
+                text = if (isAuthenticating) "Connecting…" else "Connect to RomM",
+                icon = Icons.Default.Cloud,
+                hapticsEnabled = hapticsEnabled,
+                onClick = {
+                    if (!isAuthenticating) {
+                        dismissTouchIme()
+                        onLogin(baseUrl, authMode, username, password, apiToken)
+                    }
+                },
+                containerColor = CloudEmerald,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("companion_cloud_connect_button")
+            )
         }
         return
     }

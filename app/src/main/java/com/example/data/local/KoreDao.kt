@@ -60,6 +60,9 @@ interface KoreDao {
     )
     suspend fun recordGameLaunch(gameId: String, timestamp: Long)
 
+    @Query("UPDATE games SET lastPlayedAt = NULL WHERE id = :gameId")
+    suspend fun clearLastPlayed(gameId: String)
+
     @Query(
         """
         UPDATE games

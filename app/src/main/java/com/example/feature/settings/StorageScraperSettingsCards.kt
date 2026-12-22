@@ -47,6 +47,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.core.di.InlineCardFeedback
 import com.example.core.storage.KoreWorkspaceManager
 import com.example.core.storage.StorageMaintenanceSnapshot
 import com.example.core.storage.WorkspaceStatusSnapshot
@@ -54,6 +55,30 @@ import com.example.core.util.KoreFormatters
 import com.example.data.remote.ScrapeProgress
 import com.example.ui.theme.CloudEmerald
 import java.io.File
+
+@Composable
+internal fun SettingsInlineFeedbackBanner(
+    feedback: InlineCardFeedback?,
+    tag: String
+) {
+    if (feedback == null || feedback.message.isBlank()) return
+    val accent = if (feedback.isError) MaterialTheme.colorScheme.error else CloudEmerald
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = accent.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(tag)
+    ) {
+        Text(
+            text = feedback.message,
+            style = MaterialTheme.typography.labelMedium,
+            color = accent,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+        )
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -82,6 +107,7 @@ internal fun StorageSettingsCard(
     onCreateRomFolders: () -> Unit,
     onCreateMediaFolders: () -> Unit,
     onSaveAndScan: () -> Unit,
+    inlineFeedback: InlineCardFeedback? = null,
     onSetTextEditing: (Boolean) -> Unit = {}
 ) {
     val navigator = LocalSettingsNavigator.current
@@ -480,6 +506,10 @@ internal fun StorageSettingsCard(
                 Text(stringResource(R.string.settings_save_and_scan))
             }
         }
+        SettingsInlineFeedbackBanner(
+            feedback = inlineFeedback,
+            tag = "settings_inline_feedback_storage"
+        )
     }
 }
 
@@ -524,7 +554,8 @@ internal fun ScraperSettingsCard(
     scrapeProgress: ScrapeProgress,
     onScrapeMissing: () -> Unit,
     onRescrapeAll: () -> Unit,
-    onCancelScrape: () -> Unit
+    onCancelScrape: () -> Unit,
+    inlineFeedback: InlineCardFeedback? = null
 ) {
     val navigator = LocalSettingsNavigator.current
     SideEffect {
@@ -601,6 +632,10 @@ internal fun ScraperSettingsCard(
                 }
             }
         }
+        SettingsInlineFeedbackBanner(
+            feedback = inlineFeedback,
+            tag = "settings_inline_feedback_scraper"
+        )
     }
 }
 
@@ -615,7 +650,8 @@ internal fun BackupAndConfigHubCard(
     onExportFullBackup: () -> Unit,
     onPrepareFullBackupRestore: () -> Unit,
     onExportEmulatorConfig: () -> Unit,
-    onImportEmulatorConfig: () -> Unit
+    onImportEmulatorConfig: () -> Unit,
+    inlineFeedback: InlineCardFeedback? = null
 ) {
     val navigator = LocalSettingsNavigator.current
     SideEffect {
@@ -700,6 +736,10 @@ internal fun BackupAndConfigHubCard(
                 }
             }
         }
+        SettingsInlineFeedbackBanner(
+            feedback = inlineFeedback,
+            tag = "settings_inline_feedback_backup"
+        )
     }
 }
 
@@ -711,7 +751,8 @@ internal fun BackupAndConfigHubCard(
 internal fun StorageMaintenanceCard(
     snapshot: StorageMaintenanceSnapshot,
     onClearImageCache: () -> Unit,
-    onClearUpdateApks: () -> Unit
+    onClearUpdateApks: () -> Unit,
+    inlineFeedback: InlineCardFeedback? = null
 ) {
     val navigator = LocalSettingsNavigator.current
     val hasOldApks = snapshot.updateApksCount > 0
@@ -769,6 +810,10 @@ internal fun StorageMaintenanceCard(
                 }
             }
         }
+        SettingsInlineFeedbackBanner(
+            feedback = inlineFeedback,
+            tag = "settings_inline_feedback_maintenance"
+        )
     }
 }
 
@@ -780,7 +825,8 @@ internal fun EmulatorManagerSettingsCard(
     manualOverrideCount: Int,
     isScanningEmulators: Boolean,
     onOpenEmulatorManager: () -> Unit,
-    onAutoScanNow: () -> Unit
+    onAutoScanNow: () -> Unit,
+    inlineFeedback: InlineCardFeedback? = null
 ) {
     val navigator = LocalSettingsNavigator.current
     SideEffect {
@@ -851,5 +897,9 @@ internal fun EmulatorManagerSettingsCard(
                 }
             }
         }
+        SettingsInlineFeedbackBanner(
+            feedback = inlineFeedback,
+            tag = "settings_inline_feedback_emulators"
+        )
     }
 }

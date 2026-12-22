@@ -101,24 +101,28 @@ class CloudLibraryViewModel(
         apiToken: String
     ) {
         viewModelScope.launch {
+            val normalizedUrl = com.example.data.remote.RommClient.normalizeServerUrl(baseUrl)
+            if (normalizedUrl.isBlank()) {
+                _error.value = "Enter your RomM server URL or LAN IP."
+                return@launch
+            }
             _isLoading.value = true
             _error.value = null
             val authResult = when (authMode) {
-                RommAuthMode.OAUTH -> rommClient.authenticateOAuthOrBasic(baseUrl, username, password)
-                RommAuthMode.API_TOKEN -> rommClient.verifyApiToken(baseUrl, apiToken)
+                RommAuthMode.OAUTH -> rommClient.authenticateOAuthOrBasic(normalizedUrl, username, password)
+                RommAuthMode.API_TOKEN -> rommClient.verifyApiToken(normalizedUrl, apiToken)
             }
             authResult
                 .onSuccess { verifiedHeader ->
                     preferences.saveRommSession(
-                        baseUrl = baseUrl,
+                        baseUrl = normalizedUrl,
                         authMode = authMode,
                         username = username,
                         accessToken = if (authMode == RommAuthMode.OAUTH) verifiedHeader else "",
                         apiToken = if (authMode == RommAuthMode.API_TOKEN) verifiedHeader else ""
                     )
-                    statusBus.post("Connected to RomM server.")
                     refreshPlatforms(
-                        explicitUrl = baseUrl,
+                        explicitUrl = normalizedUrl,
                         explicitToken = verifiedHeader
                     )
                 }
@@ -126,7 +130,6 @@ class CloudLibraryViewModel(
                     _isLoading.value = false
                     val msg = err.localizedMessage ?: "RomM authentication failed"
                     _error.value = msg
-                    statusBus.post(msg)
                 }
         }
     }
@@ -227,8 +230,6 @@ class CloudLibraryViewModel(
         onDownloaded: suspend (File, RommRomItem) -> Unit
     ) {
         if (!currentSettings.isRommConfigured) return
-        val targetFolderName = com.example.model.ConsoleCatalog.esdeFolderNameFor(rom.mappedLocalSlug)
-        statusBus.post("Queued ${rom.name} → /$targetFolderName/")
         rommClient.enqueueDownload(
             rawBaseUrl = currentSettings.rommBaseUrl,
             authToken = currentSettings.activeRommBearerToken,
@@ -236,6 +237,36 @@ class CloudLibraryViewModel(
             rootRomsPath = currentSettings.effectiveRomsPath,
             onDownloadCompleted = onDownloaded
         )
+    }
+
+    fun cancelDownload(romId: Int) {
+        rommClient.cancelDownload(romId)
+    }
+
+    fun retryDownload(
+        romId: Int,
+        currentSettings: UserSettings,
+        onDownloaded: suspend (File, RommRomItem) -> Unit
+    ) {
+        if (!currentSettings.isRommConfigured) return
+        val task = downloads.value.firstOrNull { it.romId == romId } ?: return
+        val rom = _roms.value.firstOrNull { it.id == romId } ?: task.toRomItem()
+        downloadRom(rom = rom, currentSettings = currentSettings, onDownloaded = onDownloaded)
+    }
+
+    fun clearFinishedDownloads() {
+        rommClient.clearFinishedDownloads()
+    }
+
+    fun signOut() {
+        viewModelScope.launch {
+            preferences.signOutRomm()
+            clearSession()
+        }
+    }
+
+    fun clearError() {
+        _error.value = null
     }
 
     fun clearSession() {

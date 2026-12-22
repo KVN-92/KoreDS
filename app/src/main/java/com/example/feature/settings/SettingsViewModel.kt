@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.core.di.AppContainer
+import com.example.core.di.InlineCardFeedback
 import com.example.core.storage.FullBackupCodec
 import com.example.core.storage.KoreWorkspaceManager
 import com.example.core.storage.PortableFullBackup
@@ -58,7 +59,8 @@ data class SettingsUiState(
     val apkDownloadState: ApkUpdateDownloadState = ApkUpdateDownloadState.Idle,
     val storageMaintenance: StorageMaintenanceSnapshot = StorageMaintenanceSnapshot(),
     val removableVolumes: List<String> = emptyList(),
-    val pendingFullBackupRestore: PortableFullBackup? = null
+    val pendingFullBackupRestore: PortableFullBackup? = null,
+    val inlineFeedback: Map<String, InlineCardFeedback> = emptyMap()
 )
 
 fun defaultUserSettings(): UserSettings = UserSettings(
@@ -149,8 +151,9 @@ class SettingsViewModel(
         },
         combine(_storageMaintenance, _removableVolumes, _pendingFullBackupRestore) { maint, vols, pendingRestore ->
             SettingsMaintenanceSlice(maint, vols, pendingRestore)
-        }
-    ) { core, companion, update, maint ->
+        },
+        statusBus.inlineFeedback
+    ) { core, companion, update, maint, inlineMap ->
         SettingsUiState(
             settings = core.settings,
             permissionState = core.permissionState,
@@ -163,7 +166,8 @@ class SettingsViewModel(
             apkDownloadState = update.downloadState,
             storageMaintenance = maint.snapshot,
             removableVolumes = maint.removableVolumes,
-            pendingFullBackupRestore = maint.pendingRestore
+            pendingFullBackupRestore = maint.pendingRestore,
+            inlineFeedback = inlineMap
         )
     }.stateIn(
         scope = viewModelScope,
@@ -227,7 +231,10 @@ class SettingsViewModel(
             val freedBytes = StorageMaintenanceCleaner.clearImageCache(appContext)
             refreshStorageMaintenance()
             val mb = freedBytes / (1024.0 * 1024.0)
-            statusBus.post("Cleared Coil image cache (${String.format(Locale.US, "%.1f", mb)} MB freed).")
+            statusBus.postInline(
+                "maintenance",
+                "Image cache cleared (${String.format(Locale.US, "%.1f", mb)} MB freed) ✓"
+            )
         }
     }
 
@@ -240,11 +247,12 @@ class SettingsViewModel(
             )
             refreshStorageMaintenance()
             val mb = freedBytes / (1024.0 * 1024.0)
-            statusBus.post(
+            statusBus.postInline(
+                "maintenance",
                 if (count > 0) {
-                    "Deleted $count old update APK(s) (${String.format(Locale.US, "%.1f", mb)} MB freed)."
+                    "Deleted $count update APK(s) (${String.format(Locale.US, "%.1f", mb)} MB freed) ✓"
                 } else {
-                    "No old update APKs found to clean."
+                    "No old update APKs to clean ✓"
                 }
             )
         }
@@ -265,11 +273,16 @@ class SettingsViewModel(
                 collections = collections,
                 collectionRefs = refs
             ).onSuccess { file ->
-                statusBus.post(
-                    "Exported full backup (${games.count { it.isFavorite }} favs, ${collections.size} collections) to ${file.name}"
+                statusBus.postInline(
+                    "backup",
+                    "Exported backup (${games.count { it.isFavorite }} favs, ${collections.size} collections) to ${file.name} ✓"
                 )
             }.onFailure { err ->
-                statusBus.post("Could not export koreds_backup.json: ${err.localizedMessage}")
+                statusBus.postInline(
+                    "backup",
+                    "Could not export koreds_backup.json: ${err.localizedMessage}",
+                    isError = true
+                )
             }
         }
     }
@@ -282,7 +295,11 @@ class SettingsViewModel(
                     _pendingFullBackupRestore.value = parsed
                 }
                 .onFailure { err ->
-                    statusBus.post("Could not read koreds_backup.json: ${err.localizedMessage}")
+                    statusBus.postInline(
+                        "backup",
+                        "Could not read koreds_backup.json: ${err.localizedMessage}",
+                        isError = true
+                    )
                 }
         }
     }
@@ -317,6 +334,9 @@ class SettingsViewModel(
                 }.getOrDefault(LandscapeTopBarMode.AUTO),
                 immersiveMode = s.immersiveMode,
                 swapPhysicalAbSignals = s.swapPhysicalAbSignals,
+                showCloudPage = s.showCloudPage,
+                showTrophiesPage = s.showTrophiesPage,
+                hiddenAndroidPackages = s.hiddenAndroidPackages.toSet(),
                 workspaceRootPath = s.workspaceRootPath,
                 useCustomRomsPath = s.useCustomRomsPath,
                 customRomsPath = s.customRomsPath,
@@ -337,6 +357,18 @@ class SettingsViewModel(
                         secondScreenMode = rule.secondScreenMode
                     )
                 )
+            }
+
+            // Re-pin backed-up Android apps that are currently installed on the device
+            val installedByPkg = container.scanner.queryLaunchableInstalledApps()
+                .associateBy { it.packageName }
+            val desiredPinnedPackages = (
+                backup.pinnedAndroidPackages +
+                    backup.games.filter { it.consoleSlug == "android" }.map { it.fileName }
+                ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            desiredPinnedPackages.forEach { pkg ->
+                val installedApp = installedByPkg[pkg] ?: return@forEach
+                container.scanner.setAndroidGameIncluded(installedApp, included = true)
             }
 
             val existingGames = dao.getAllGamesOnce()
@@ -391,8 +423,9 @@ class SettingsViewModel(
 
             refreshWorkspaceStatus()
             onRestored()
-            statusBus.post(
-                "Restored backup: ${backup.consoleOverrides.size} console rule(s), $matchedGames game(s), ${backup.collections.size} collection(s)."
+            statusBus.postInline(
+                "backup",
+                "Restored ${backup.consoleOverrides.size} console rule(s), $matchedGames game(s), ${backup.collections.size} collection(s) ✓"
             )
         }
     }
@@ -556,6 +589,18 @@ class SettingsViewModel(
         viewModelScope.launch { preferences.setSwapPhysicalAbSignals(enabled) }
     }
 
+    fun setShowCloudPage(enabled: Boolean) {
+        viewModelScope.launch { preferences.setShowCloudPage(enabled) }
+    }
+
+    fun setShowTrophiesPage(enabled: Boolean) {
+        viewModelScope.launch { preferences.setShowTrophiesPage(enabled) }
+    }
+
+    fun setAndroidPackageHidden(packageName: String, hidden: Boolean) {
+        viewModelScope.launch { preferences.setAndroidPackageHidden(packageName, hidden) }
+    }
+
     fun isSafeGitHubUrl(url: String): Boolean = githubUpdateClient.isSafeGitHubUrl(url)
 
     fun openUpdateDialog() {
@@ -665,7 +710,7 @@ class SettingsViewModel(
             if (normalizedRepo.isNotBlank() && !githubUpdateClient.isValidRepoSlug(normalizedRepo)) {
                 val msg = "Enter a valid GitHub repository in owner/repo format."
                 _updateCheckState.value = UpdateCheckState.Error(msg)
-                statusBus.post(msg)
+                statusBus.postInline("updates", msg, isError = true)
                 return@launch
             }
             preferences.saveGitHubUpdateSettings(
@@ -676,7 +721,7 @@ class SettingsViewModel(
             )
             if (normalizedRepo.isBlank()) {
                 _updateCheckState.value = UpdateCheckState.Idle
-                statusBus.post("GitHub update repository cleared.")
+                statusBus.postInline("updates", "GitHub update repository cleared ✓")
                 return@launch
             }
             preferences.setDismissedUpdateTag("")
@@ -702,7 +747,9 @@ class SettingsViewModel(
             val includePre = explicitIncludePre ?: s.includePreReleases
             if (repo.isBlank()) {
                 if (manual) {
-                    _updateCheckState.value = UpdateCheckState.Error("Enter your GitHub owner/repo first.")
+                    val msg = "Enter your GitHub owner/repo first."
+                    _updateCheckState.value = UpdateCheckState.Error(msg)
+                    statusBus.postInline("updates", msg, isError = true)
                 }
                 return@launch
             }
@@ -720,7 +767,7 @@ class SettingsViewModel(
                         "No stable releases found (enable Pre-Releases to see test builds)."
                     }
                     _updateCheckState.value = UpdateCheckState.UpToDate(BuildConfig.VERSION_NAME)
-                    if (manual) statusBus.post(msg)
+                    if (manual) statusBus.postInline("updates", msg)
                     return@onSuccess
                 }
 
@@ -742,13 +789,16 @@ class SettingsViewModel(
                 } else {
                     _updateCheckState.value = UpdateCheckState.UpToDate(release.tagName)
                     if (manual) {
-                        statusBus.post("KoreDS v${BuildConfig.VERSION_NAME} is up to date (${release.tagName}).")
+                        statusBus.postInline(
+                            "updates",
+                            "KoreDS v${BuildConfig.VERSION_NAME} is up to date (${release.tagName}) ✓"
+                        )
                     }
                 }
             }.onFailure { err ->
                 val message = err.localizedMessage ?: "Failed to reach GitHub Releases."
                 _updateCheckState.value = UpdateCheckState.Error(message)
-                if (manual) statusBus.post(message)
+                if (manual) statusBus.postInline("updates", message, isError = true)
             }
         }
     }
@@ -759,7 +809,7 @@ class SettingsViewModel(
             onClearedSessions()
             _updateCheckState.value = UpdateCheckState.Idle
             resetApkDownloadState()
-            statusBus.post("Cleared saved RomM, RetroAchievements, and GitHub tokens.")
+            statusBus.postInline("about", "Cleared saved RomM, RetroAchievements & GitHub tokens ✓")
         }
     }
 

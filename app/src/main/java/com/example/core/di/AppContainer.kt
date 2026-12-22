@@ -21,16 +21,37 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+data class InlineCardFeedback(
+    val message: String,
+    val isError: Boolean = false,
+    val timestampMs: Long = System.currentTimeMillis()
+)
+
 /**
- * Lightweight shared status-banner event bus allowing any feature ViewModel to emit concise
- * user-facing status feedback without coupling feature ViewModels directly together.
+ * Lightweight shared feedback bus allowing feature ViewModels to emit scoped inline card
+ * confirmations/errors directly inside the active Settings/Downloads card (with zero pop-up toast banners).
  */
 class KoreStatusBus {
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
 
+    private val _inlineFeedback = MutableStateFlow<Map<String, InlineCardFeedback>>(emptyMap())
+    val inlineFeedback: StateFlow<Map<String, InlineCardFeedback>> = _inlineFeedback.asStateFlow()
+
     fun post(message: String?) {
         _statusBanner.value = message
+    }
+
+    fun postInline(cardKey: String, message: String, isError: Boolean = false) {
+        _inlineFeedback.value = _inlineFeedback.value + (
+            cardKey to InlineCardFeedback(message = message, isError = isError)
+        )
+    }
+
+    fun clearInline(cardKey: String) {
+        if (cardKey in _inlineFeedback.value) {
+            _inlineFeedback.value = _inlineFeedback.value - cardKey
+        }
     }
 
     fun clear() {
@@ -59,7 +80,12 @@ class AppContainer(context: Context) {
     }
     val launcher: EmulatorLauncher by lazy { EmulatorLauncher(appContext) }
     val scraper: LibretroScraper by lazy { LibretroScraper(dao, networkProvider.scraperClient) }
-    val rommClient: RommClient by lazy { RommClient(networkProvider.downloadClient) }
+    val rommClient: RommClient by lazy {
+        RommClient(
+            httpClient = networkProvider.downloadClient,
+            historyFile = java.io.File(appContext.filesDir, "romm_download_history.json")
+        )
+    }
     val raClient: RetroAchievementsClient by lazy {
         RetroAchievementsClient(dao, networkProvider.apiClient)
     }

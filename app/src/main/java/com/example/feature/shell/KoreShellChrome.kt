@@ -27,12 +27,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -53,7 +52,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.core.plugins.KoreTab
 import com.example.core.plugins.KoreTabDescriptor
 import com.example.system.DeviceQuickStatus
@@ -71,11 +69,9 @@ data class HomeShelfActionSpec(
 )
 
 /**
- * Single permanent slim top bar replacing the removed KoreDS / 2ND DISPLAY ACTIVE header
- * and separate floating LB/RB dock.
- *
- * Combines compact LB/RB page tabs on the left with contextual Home shelf actions inline,
- * optional Console Grid page indicator, and Single-Screen All Apps access on the right.
+ * Permanent slim LB / RB top bar supporting up to 7 pages (Home, Library, Android, Cloud,
+ * Trophies, Downloads, Settings) with scrollable overflow safety for narrow multi-window frames,
+ * 48.dp minimum touch targets, and an active transfer indicator dot on Downloads.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -89,9 +85,11 @@ fun KoreUnifiedSlimTopBar(
     showSingleScreenUtilities: Boolean,
     deviceQuickStatus: DeviceQuickStatus,
     onSelectTab: (KoreTab) -> Unit,
-    onOpenAllApps: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hasActiveDownloadsOrJobs: Boolean = false
 ) {
+    val tabScrollState = rememberScrollState()
+
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = modifier
@@ -106,11 +104,13 @@ fun KoreUnifiedSlimTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // Left cluster: compact LB / Page Tabs / RB
+                // Left cluster: compact LB / Scrollable Page Tabs / RB
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier.testTag("kore_landscape_top_page_bar")
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .testTag("kore_landscape_top_page_bar")
                 ) {
                     AnimatedVisibility(
                         visible = inputMode == ShellInputMode.CONTROLLER,
@@ -123,65 +123,91 @@ fun KoreUnifiedSlimTopBar(
                         )
                     }
 
-                    tabs.forEach { descriptor ->
-                        val selected = currentTab == descriptor.tab
-                        val fullLabel = stringResource(descriptor.labelRes)
-                        Box(
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .widthIn(min = 48.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable(role = Role.Tab) { onSelectTab(descriptor.tab) }
-                                .semantics { this.selected = selected }
-                                .padding(horizontal = if (selected) 10.dp else 6.dp)
-                                .testTag(descriptor.testTag),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(
-                                modifier = Modifier.width(IntrinsicSize.Max),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .horizontalScroll(tabScrollState)
+                    ) {
+                        tabs.forEach { descriptor ->
+                            val selected = currentTab == descriptor.tab
+                            val fullLabel = stringResource(descriptor.labelRes)
+                            val bringIntoViewRequester = remember { BringIntoViewRequester() }
+                            LaunchedEffect(selected) {
+                                if (selected) {
+                                    runCatching { bringIntoViewRequester.bringIntoView() }
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .bringIntoViewRequester(bringIntoViewRequester)
+                                    .heightIn(min = 48.dp)
+                                    .widthIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable(role = Role.Tab) { onSelectTab(descriptor.tab) }
+                                    .semantics { this.selected = selected }
+                                    .padding(horizontal = if (selected) 10.dp else 6.dp)
+                                    .testTag(descriptor.testTag),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                Column(
+                                    modifier = Modifier.width(IntrinsicSize.Max),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
                                 ) {
-                                    Icon(
-                                        imageVector = if (selected) {
-                                            descriptor.selectedIcon
-                                        } else {
-                                            descriptor.unselectedIcon
-                                        },
-                                        contentDescription = fullLabel,
-                                        tint = if (selected) {
-                                            Color.White
-                                        } else {
-                                            Color.White.copy(alpha = 0.56f)
-                                        },
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.TopEnd) {
+                                            Icon(
+                                                imageVector = if (selected) {
+                                                    descriptor.selectedIcon
+                                                } else {
+                                                    descriptor.unselectedIcon
+                                                },
+                                                contentDescription = fullLabel,
+                                                tint = if (selected) {
+                                                    Color.White
+                                                } else {
+                                                    Color.White.copy(alpha = 0.56f)
+                                                },
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            if (descriptor.tab == KoreTab.DOWNLOADS && hasActiveDownloadsOrJobs) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(6.dp)
+                                                        .clip(CircleShape)
+                                                        .background(CloudEmerald)
+                                                        .testTag("tab_downloads_active_dot")
+                                                )
+                                            }
+                                        }
+                                        if (selected) {
+                                            Text(
+                                                text = descriptor.shortLabel,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
                                     if (selected) {
-                                        Text(
-                                            text = descriptor.shortLabel,
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = FontWeight.SemiBold
-                                            ),
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
+                                        Box(
+                                            modifier = Modifier
+                                                .padding(top = 3.dp)
+                                                .fillMaxWidth()
+                                                .height(2.dp)
+                                                .clip(RoundedCornerShape(99.dp))
+                                                .background(MaterialTheme.colorScheme.primary)
                                         )
                                     }
-                                }
-                                if (selected) {
-                                    Box(
-                                        modifier = Modifier
-                                            .padding(top = 3.dp)
-                                            .fillMaxWidth()
-                                            .height(2.dp)
-                                            .clip(RoundedCornerShape(99.dp))
-                                            .background(MaterialTheme.colorScheme.primary)
-                                    )
                                 }
                             }
                         }
@@ -199,7 +225,7 @@ fun KoreUnifiedSlimTopBar(
                     }
                 }
 
-                // Inline contextual Home shelf actions
+                // Inline contextual shelf actions (when provided)
                 if (shelfActions.isNotEmpty()) {
                     Box(
                         modifier = Modifier
@@ -235,7 +261,7 @@ fun KoreUnifiedSlimTopBar(
                     Spacer(modifier = Modifier.weight(1f))
                 }
 
-                // Trailing utility cluster: optional page badge, Single-Screen BT indicator & All Apps
+                // Trailing utility cluster: optional page badge & Single-Screen BT indicator
                 if (pageBadgeText != null) {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -280,19 +306,6 @@ fun KoreUnifiedSlimTopBar(
                                 softWrap = false
                             )
                         }
-                    }
-                }
-
-                if (showSingleScreenUtilities) {
-                    IconButton(
-                        onClick = onOpenAllApps,
-                        modifier = Modifier.testTag("header_all_apps_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Apps,
-                            contentDescription = stringResource(R.string.all_apps_button),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
             }
