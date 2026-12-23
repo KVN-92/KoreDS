@@ -18,6 +18,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,10 +56,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PointMode
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawOutline
@@ -67,8 +73,8 @@ import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -77,34 +83,51 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.data.local.ConsoleBackdropStyle
+import com.example.data.local.GameEntity
+import com.example.model.ConsoleCatalog
 import com.example.ui.theme.LocalKoreOsTheme
+import com.example.ui.theme.LocalNavDirectionImpulse
+import com.example.ui.theme.NavDirection
 import com.example.ui.theme.OutfitDisplayFamily
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.consoleAccentColor
+import com.example.util.UiSoundEffect
+import com.example.util.UiSoundEngine
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
- * Shared Obsidian Console Glass tokens unifying Primary Shell screens, Floating Modals,
- * Quick Settings Blade, and Companion Deck into one cohesive handheld OS language.
+ * Shared Sculpted Obsidian Acrylic tokens unifying Primary Shell screens, Floating Modals,
+ * Quick Settings Blade, and Companion Deck into one cohesive tactile handheld OS language.
  */
 object KoreConsoleTokens {
-    val CanvasTop = Color(0xFF0E131E)
-    val CanvasBottom = Color(0xFF07090F)
-    val DeepScrim = Color(0xFF06080D)
-    val GlassTop = Color(0xFF141B2B)
-    val GlassBottom = Color(0xFF0B0F18)
-    val ModalTop = Color(0xFF121826)
-    val ModalBottom = Color(0xFF0A0D14)
-    val TrackBg = Color(0xFF171E2E)
-    val SegmentedTrack = Color(0xFF0B0F19)
+    val CanvasTop = Color(0xFF0E131F)
+    val CanvasBottom = Color(0xFF06080F)
+    val DeepScrim = Color(0xFF04060B)
+    val GlassTop = Color(0xFF161E30)
+    val GlassBottom = Color(0xFF0A0F19)
+    val ModalTop = Color(0xFF131A2A)
+    val ModalBottom = Color(0xFF090D15)
+    val TrackBg = Color(0xFF0B101B)
+    val SegmentedTrack = Color(0xFF070A12)
 }
 
 /**
- * Luminous animated OS-accent focus halo with optional gentle spring lift, breathing glow,
- * and diagonal highlight sweep shimmer. Reads infinite animation states strictly in the draw
- * phase so composition stays cold and respects [reduceMotion] via [LocalKoreOsTheme].
+ * Next-gen 3D Tactile Lift & Specular Tilt focus halo:
+ * - Reads [LocalNavDirectionImpulse] on focus arrival to give a crisp ~5° directional micro-tilt
+ *   that springs smoothly into a poised floating lift (`tiltX = 1.8°`, `tiltY = 0°`).
+ * - Fires a single diagonal glass sheen sweep across the focused surface + breathing colored under-glow
+ *   + dual-layer bezel (outer accent glow + delicate inner white specular hairline).
+ * - Infinite animation states are strictly read in the draw phase and completely skipped when [reduceMotion] is true.
  */
 fun Modifier.koreConsoleFocusHalo(
     focused: Boolean,
@@ -112,13 +135,16 @@ fun Modifier.koreConsoleFocusHalo(
     accentColor: Color? = null,
     borderWidth: Dp = 2.2.dp,
     focusedScale: Float = 1.032f,
-    restingBorderColor: Color = Color.White.copy(alpha = 0.10f),
+    restingBorderColor: Color = Color.White.copy(alpha = 0.11f),
     restingBorderWidth: Dp = 1.dp,
-    enableShimmer: Boolean = true
+    enableShimmer: Boolean = true,
+    enable3dTilt: Boolean = true,
+    enableUnderGlow: Boolean = true
 ): Modifier = composed {
     val osTheme = LocalKoreOsTheme.current
     val resolvedAccent = accentColor ?: osTheme.accent
     val reduceMotion = osTheme.reduceMotion
+    val navImpulse = LocalNavDirectionImpulse.current
 
     val targetScale = if (focused && !reduceMotion) focusedScale else 1f
     val scale by animateFloatAsState(
@@ -130,10 +156,65 @@ fun Modifier.koreConsoleFocusHalo(
         label = "kore_focus_scale"
     )
 
+    val tiltXAnim = remember { Animatable(0f) }
+    val tiltYAnim = remember { Animatable(0f) }
+    val arrivalSheenAnim = remember { Animatable(0f) }
+    val focusClipPath = remember { Path() }
+
+    LaunchedEffect(focused, reduceMotion, enable3dTilt) {
+        if (focused && !reduceMotion) {
+            if (enable3dTilt) {
+                val (impX, impY) = when (navImpulse.direction) {
+                    NavDirection.RIGHT -> 0.8f to 5.0f
+                    NavDirection.LEFT -> 0.8f to -5.0f
+                    NavDirection.UP -> 4.6f to 0f
+                    NavDirection.DOWN -> -4.6f to 0f
+                    NavDirection.NONE -> 3.6f to 0f
+                }
+                tiltXAnim.snapTo(impX)
+                tiltYAnim.snapTo(impY)
+                launch {
+                    tiltXAnim.animateTo(
+                        targetValue = 1.8f,
+                        animationSpec = spring(dampingRatio = 0.60f, stiffness = 420f)
+                    )
+                }
+                launch {
+                    tiltYAnim.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(dampingRatio = 0.60f, stiffness = 420f)
+                    )
+                }
+            } else {
+                tiltXAnim.snapTo(0f)
+                tiltYAnim.snapTo(0f)
+            }
+            if (enableShimmer) {
+                arrivalSheenAnim.snapTo(0f)
+                launch {
+                    arrivalSheenAnim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
+                    )
+                }
+            }
+        } else {
+            if (reduceMotion) {
+                tiltXAnim.snapTo(0f)
+                tiltYAnim.snapTo(0f)
+                arrivalSheenAnim.snapTo(0f)
+            } else {
+                launch { tiltXAnim.animateTo(0f, tween(160)) }
+                launch { tiltYAnim.animateTo(0f, tween(160)) }
+                arrivalSheenAnim.snapTo(0f)
+            }
+        }
+    }
+
     val breathingAlphaState: State<Float>? = if (focused && !reduceMotion) {
         val transition = rememberInfiniteTransition(label = "kore_focus_breath")
         transition.animateFloat(
-            initialValue = 0.72f,
+            initialValue = 0.76f,
             targetValue = 1.0f,
             animationSpec = infiniteRepeatable(
                 animation = tween(durationMillis = 1_150, easing = FastOutSlowInEasing),
@@ -145,26 +226,25 @@ fun Modifier.koreConsoleFocusHalo(
         null
     }
 
-    val shimmerProgressState: State<Float>? = if (focused && enableShimmer && !reduceMotion) {
-        val transition = rememberInfiniteTransition(label = "kore_focus_shimmer")
-        transition.animateFloat(
-            initialValue = -0.35f,
-            targetValue = 1.35f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2_400, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "kore_focus_shimmer_x"
-        )
-    } else {
-        null
-    }
-
     this
-        .zIndex(if (focused) 1f else 0f)
+        .zIndex(if (focused) 2f else 0f)
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
+            if (enable3dTilt && !reduceMotion) {
+                rotationX = tiltXAnim.value
+                rotationY = tiltYAnim.value
+                cameraDistance = 14f * density
+            }
+            if (focused && !reduceMotion && enableUnderGlow) {
+                shadowElevation = 14.dp.toPx()
+                this.shape = shape
+                clip = false
+                ambientShadowColor = resolvedAccent
+                spotShadowColor = resolvedAccent
+            } else {
+                shadowElevation = 0f
+            }
         }
         .then(
             if (!focused) {
@@ -175,32 +255,61 @@ fun Modifier.koreConsoleFocusHalo(
                 )
             } else {
                 Modifier.drawWithContent {
+                    val strokeAlpha = breathingAlphaState?.value ?: 1f
+                    // Soft outward colored under-glow halo
+                    if (enableUnderGlow) {
+                        val glowStroke = (borderWidth + 5.dp).toPx()
+                        drawOutline(
+                            outline = shape.createOutline(size, layoutDirection, this),
+                            color = resolvedAccent.copy(alpha = 0.24f * strokeAlpha),
+                            style = Stroke(width = glowStroke)
+                        )
+                    }
+
                     drawContent()
+
                     val outline = shape.createOutline(size, layoutDirection, this)
-                    val shimmerProgress = shimmerProgressState?.value
-                    if (shimmerProgress != null) {
-                        val bandWidth = size.width * 0.28f
-                        val startX = shimmerProgress * size.width
-                        val clipPath = Path().apply { addOutline(outline) }
-                        clipPath(clipPath) {
+                    focusClipPath.reset()
+                    focusClipPath.addOutline(outline)
+                    val clipPath = focusClipPath
+
+                    // Subtle top-edge overhead acrylic specular catch-light
+                    clipPath(clipPath) {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.22f),
+                                    Color.Transparent
+                                ),
+                                startY = 0f,
+                                endY = (size.height * 0.16f).coerceAtMost(24.dp.toPx())
+                            ),
+                            size = Size(size.width, (size.height * 0.16f).coerceAtMost(24.dp.toPx()))
+                        )
+                        // One-shot diagonal glass sheen sweep on focus arrival
+                        val sheen = arrivalSheenAnim.value
+                        if (enableShimmer && sheen in 0.01f..0.99f) {
+                            val bandW = size.width * 0.34f
+                            val startX = (sheen * 1.7f - 0.35f) * size.width
                             drawRect(
                                 brush = Brush.linearGradient(
                                     colors = listOf(
                                         Color.Transparent,
                                         resolvedAccent.copy(alpha = 0.14f),
-                                        Color.White.copy(alpha = 0.16f),
-                                        resolvedAccent.copy(alpha = 0.08f),
+                                        Color.White.copy(alpha = 0.24f),
+                                        resolvedAccent.copy(alpha = 0.10f),
                                         Color.Transparent
                                     ),
-                                    start = Offset(startX - bandWidth, 0f),
-                                    end = Offset(startX + bandWidth, size.height)
+                                    start = Offset(startX - bandW, 0f),
+                                    end = Offset(startX + bandW, size.height)
                                 )
                             )
                         }
                     }
+
+                    // Dual-layer focus bezel: crisp accent outer ring + fine inner white specular hairline
                     val strokeWidthPx = borderWidth.toPx()
                     val halfStroke = strokeWidthPx / 2f
-                    val strokeAlpha = breathingAlphaState?.value ?: 1f
                     inset(halfStroke, halfStroke, halfStroke, halfStroke) {
                         drawOutline(
                             outline = shape.createOutline(size, layoutDirection, this),
@@ -208,14 +317,226 @@ fun Modifier.koreConsoleFocusHalo(
                             style = Stroke(width = strokeWidthPx)
                         )
                     }
+                    val innerInset = strokeWidthPx + 0.5.dp.toPx()
+                    if (size.width > innerInset * 2 && size.height > innerInset * 2) {
+                        inset(innerInset, innerInset, innerInset, innerInset) {
+                            drawOutline(
+                                outline = shape.createOutline(size, layoutDirection, this),
+                                color = Color.White.copy(alpha = 0.34f),
+                                style = Stroke(width = 0.85.dp.toPx())
+                            )
+                        }
+                    }
                 }
             }
         )
 }
 
 /**
+ * Shared living console backdrop canvas rendered identically across Screen 1 and Screen 2
+ * so dual-screen handhelds share one seamless atmosphere. Infinite animation phases are
+ * created strictly when [reduceMotion] is false and read solely in the draw phase.
+ */
+@Composable
+fun ConsoleLiveCanvasLayer(
+    backdropStyle: ConsoleBackdropStyle,
+    tintColor: Color,
+    reduceMotion: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val phaseState: State<Float>? = if (!reduceMotion && backdropStyle != ConsoleBackdropStyle.PURE_OLED) {
+        val transition = rememberInfiniteTransition(label = "kore_live_canvas_phase")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    durationMillis = when (backdropStyle) {
+                        ConsoleBackdropStyle.SILK_WAVES -> 14_000
+                        ConsoleBackdropStyle.AMBIENT_GLOW -> 18_000
+                        ConsoleBackdropStyle.DOT_MATRIX -> 16_000
+                        ConsoleBackdropStyle.PURE_OLED -> 14_000
+                    },
+                    easing = LinearEasing
+                ),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "kore_canvas_rad"
+        )
+    } else {
+        null
+    }
+
+    val ribbonPaths = remember { List(3) { Path() } }
+    val crestPath = remember { Path() }
+    val dotCache = remember {
+        object {
+            var width: Float = -1f
+            var height: Float = -1f
+            var spacing: Float = -1f
+            var points: List<Offset> = emptyList()
+        }
+    }
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        val phase = phaseState?.value ?: 0.85f
+
+        when (backdropStyle) {
+            ConsoleBackdropStyle.SILK_WAVES -> {
+                // 3 layered flowing translucent XMB/PS5-inspired light ribbons (reused Paths)
+                for (layer in 0..2) {
+                    val baseY = h * (0.42f + layer * 0.16f)
+                    val amp = h * (0.06f + layer * 0.015f)
+                    val shift = phase + layer * 1.35f
+                    val path = ribbonPaths[layer]
+                    path.reset()
+                    path.moveTo(0f, h)
+                    path.lineTo(0f, baseY + sin(shift.toDouble()).toFloat() * amp)
+                    val steps = 4
+                    for (i in 1..steps) {
+                        val t0 = (i - 0.5f) / steps
+                        val t1 = i.toFloat() / steps
+                        val ctrlX = w * t0
+                        val endX = w * t1
+                        val ctrlY = baseY + sin((shift + t0 * 3.8f).toDouble()).toFloat() * amp
+                        val endY = baseY + cos((shift + t1 * 3.2f).toDouble()).toFloat() * (amp * 0.85f)
+                        path.quadraticTo(ctrlX, ctrlY, endX, endY)
+                    }
+                    path.lineTo(w, h)
+                    path.close()
+                    val ribbonAlpha = 0.065f - layer * 0.012f
+                    drawPath(
+                        path = path,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                tintColor.copy(alpha = ribbonAlpha * 1.8f),
+                                tintColor.copy(alpha = ribbonAlpha * 0.55f),
+                                Color.Transparent
+                            ),
+                            startY = baseY - amp,
+                            endY = h
+                        )
+                    )
+                    // Specular crest highlight on the top ribbon
+                    if (layer == 0) {
+                        crestPath.reset()
+                        crestPath.moveTo(0f, baseY + sin(shift.toDouble()).toFloat() * amp)
+                        for (i in 1..steps) {
+                            val t0 = (i - 0.5f) / steps
+                            val t1 = i.toFloat() / steps
+                            val ctrlX = w * t0
+                            val endX = w * t1
+                            val ctrlY = baseY + sin((shift + t0 * 3.8f).toDouble()).toFloat() * amp
+                            val endY = baseY + cos((shift + t1 * 3.2f).toDouble()).toFloat() * (amp * 0.85f)
+                            crestPath.quadraticTo(ctrlX, ctrlY, endX, endY)
+                        }
+                        drawPath(
+                            path = crestPath,
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.16f),
+                                    tintColor.copy(alpha = 0.30f),
+                                    Color.Transparent
+                                )
+                            ),
+                            style = Stroke(width = 1.4.dp.toPx())
+                        )
+                    }
+                }
+            }
+
+            ConsoleBackdropStyle.AMBIENT_GLOW -> {
+                val orb1X = w * (0.24f + 0.16f * sin(phase.toDouble()).toFloat())
+                val orb1Y = h * (0.28f + 0.12f * cos(phase.toDouble()).toFloat())
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(tintColor.copy(alpha = 0.22f), Color.Transparent),
+                        center = Offset(orb1X, orb1Y),
+                        radius = maxOf(w, h) * 0.48f
+                    ),
+                    radius = maxOf(w, h) * 0.48f,
+                    center = Offset(orb1X, orb1Y)
+                )
+                val orb2X = w * (0.76f + 0.12f * cos((phase + 1.8f).toDouble()).toFloat())
+                val orb2Y = h * (0.72f + 0.14f * sin((phase + 1.8f).toDouble()).toFloat())
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFF6366F1).copy(alpha = 0.16f), Color.Transparent),
+                        center = Offset(orb2X, orb2Y),
+                        radius = maxOf(w, h) * 0.44f
+                    ),
+                    radius = maxOf(w, h) * 0.44f,
+                    center = Offset(orb2X, orb2Y)
+                )
+            }
+
+            ConsoleBackdropStyle.DOT_MATRIX -> {
+                val spacing = 26.dp.toPx()
+                val dotRadius = 1.1.dp.toPx()
+                if (dotCache.width != w || dotCache.height != h || dotCache.spacing != spacing) {
+                    val pts = ArrayList<Offset>()
+                    var y = spacing * 0.5f
+                    while (y < h) {
+                        var x = spacing * 0.5f
+                        while (x < w) {
+                            pts.add(Offset(x, y))
+                            x += spacing
+                        }
+                        y += spacing
+                    }
+                    dotCache.width = w
+                    dotCache.height = h
+                    dotCache.spacing = spacing
+                    dotCache.points = pts
+                }
+                val basePoints = dotCache.points
+                if (basePoints.isNotEmpty()) {
+                    drawPoints(
+                        points = basePoints,
+                        pointMode = PointMode.Points,
+                        color = Color.White.copy(alpha = 0.055f),
+                        strokeWidth = dotRadius * 2f,
+                        cap = StrokeCap.Round
+                    )
+                    val sweepCenter = (sin(phase.toDouble()).toFloat() * 0.5f + 0.5f) * (w + h)
+                    val band = w * 0.45f
+                    for (pt in basePoints) {
+                        val dist = kotlin.math.abs((pt.x + pt.y) - sweepCenter)
+                        if (dist < band * 0.8f) {
+                            val waveBoost = 1f - (dist / band).coerceIn(0f, 1f)
+                            if (waveBoost > 0.2f) {
+                                drawCircle(
+                                    color = tintColor.copy(alpha = 0.08f + waveBoost * 0.16f),
+                                    radius = dotRadius,
+                                    center = pt
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            ConsoleBackdropStyle.PURE_OLED -> {
+                // Crisp subtle top-edge OLED ambient rim
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(tintColor.copy(alpha = 0.09f), Color.Transparent),
+                        startY = 0f,
+                        endY = 36.dp.toPx()
+                    ),
+                    size = Size(w, 36.dp.toPx())
+                )
+            }
+        }
+    }
+}
+
+/**
  * Full-bleed live atmospheric backdrop for the handheld OS shell. Cross-fades smoothly between
- * blurred artwork and an Obsidian + radial OS-accent glow fallback.
+ * vivid blurred box art, selectable [ConsoleBackdropStyle] living canvas layers, and deep OLED black.
  */
 @Composable
 fun KoreAtmosphericBackdrop(
@@ -223,112 +544,127 @@ fun KoreAtmosphericBackdrop(
     modifier: Modifier = Modifier,
     tintColor: Color? = null,
     enabled: Boolean = LocalKoreOsTheme.current.atmosphericBackdrop,
-    reduceMotion: Boolean = LocalKoreOsTheme.current.reduceMotion
+    reduceMotion: Boolean = LocalKoreOsTheme.current.reduceMotion,
+    backdropStyle: ConsoleBackdropStyle = LocalKoreOsTheme.current.backdropStyle
 ) {
     val resolvedTint = tintColor ?: LocalKoreOsTheme.current.accent
     val effectiveArt = if (enabled) artModel?.takeIf { it.isNotBlank() } else null
+    val baseBg = if (backdropStyle == ConsoleBackdropStyle.PURE_OLED) {
+        Brush.verticalGradient(listOf(Color(0xFF030408), Color.Black))
+    } else {
+        Brush.verticalGradient(listOf(KoreConsoleTokens.CanvasTop, KoreConsoleTokens.CanvasBottom))
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        KoreConsoleTokens.CanvasTop,
-                        KoreConsoleTokens.CanvasBottom
-                    )
-                )
-            )
+            .background(baseBg)
     ) {
         if (reduceMotion) {
             AtmosphericBackdropLayer(
                 artModel = effectiveArt,
-                tintColor = resolvedTint
+                tintColor = resolvedTint,
+                backdropStyle = backdropStyle
             )
         } else {
             AnimatedContent(
                 targetState = effectiveArt to resolvedTint,
                 transitionSpec = {
-                    fadeIn(tween(360)) togetherWith fadeOut(tween(280))
+                    fadeIn(tween(340)) togetherWith fadeOut(tween(260))
                 },
                 label = "kore_atmospheric_backdrop"
             ) { (art, tint) ->
                 AtmosphericBackdropLayer(
                     artModel = art,
-                    tintColor = tint
+                    tintColor = tint,
+                    backdropStyle = backdropStyle
                 )
             }
         }
+
+        ConsoleLiveCanvasLayer(
+            backdropStyle = backdropStyle,
+            tintColor = resolvedTint,
+            reduceMotion = reduceMotion,
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
 
 @Composable
 private fun AtmosphericBackdropLayer(
     artModel: String?,
-    tintColor: Color
+    tintColor: Color,
+    backdropStyle: ConsoleBackdropStyle
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
         if (!artModel.isNullOrBlank()) {
+            val context = LocalContext.current
+            val backdropRequest = remember(artModel) {
+                ImageRequest.Builder(context)
+                    .data(artModel)
+                    .size(240, 240)
+                    .crossfade(false)
+                    .build()
+            }
             AsyncImage(
-                model = artModel,
+                model = backdropRequest,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(26.dp)
-                    .alpha(0.58f)
+                    .blur(22.dp)
+                    .alpha(if (backdropStyle == ConsoleBackdropStyle.PURE_OLED) 0.44f else 0.68f)
             )
+            // Vivid radial console/box-art tint bloom
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
-                                tintColor.copy(alpha = 0.22f),
+                                tintColor.copy(alpha = 0.26f),
                                 Color.Transparent
                             ),
-                            center = Offset(120f, 60f),
-                            radius = 960f
+                            center = Offset(180f, 60f),
+                            radius = 1040f
                         )
                     )
             )
+            // Lighter scrim so focused box art genuinely illuminates the shell while preserving contrast
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.0f to KoreConsoleTokens.CanvasBottom.copy(alpha = 0.52f),
-                                0.50f to KoreConsoleTokens.CanvasBottom.copy(alpha = 0.82f),
-                                1.0f to KoreConsoleTokens.DeepScrim.copy(alpha = 0.96f)
-                            )
+                            colorStops = if (backdropStyle == ConsoleBackdropStyle.PURE_OLED) {
+                                arrayOf(
+                                    0.0f to Color.Black.copy(alpha = 0.46f),
+                                    0.55f to Color.Black.copy(alpha = 0.78f),
+                                    1.0f to Color.Black.copy(alpha = 0.96f)
+                                )
+                            } else {
+                                arrayOf(
+                                    0.0f to KoreConsoleTokens.CanvasBottom.copy(alpha = 0.28f),
+                                    0.52f to KoreConsoleTokens.CanvasBottom.copy(alpha = 0.58f),
+                                    1.0f to KoreConsoleTokens.DeepScrim.copy(alpha = 0.86f)
+                                )
+                            }
                         )
                     )
             )
-        } else {
+        } else if (backdropStyle != ConsoleBackdropStyle.PURE_OLED) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
-                                tintColor.copy(alpha = 0.16f),
+                                tintColor.copy(alpha = 0.18f),
                                 Color.Transparent
                             ),
-                            center = Offset(120f, 40f),
-                            radius = 840f
-                        )
-                    )
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                KoreConsoleTokens.CanvasTop.copy(alpha = 0.60f),
-                                KoreConsoleTokens.CanvasBottom
-                            )
+                            center = Offset(140f, 40f),
+                            radius = 900f
                         )
                     )
             )
@@ -337,7 +673,7 @@ private fun AtmosphericBackdropLayer(
 }
 
 /**
- * Translucent Obsidian Console Glass card with a luminous vertical hairline rim.
+ * Sculpted Obsidian Acrylic card with subtle overhead top-edge specular catch-light rim.
  */
 @Composable
 fun KoreConsoleGlassCard(
@@ -356,8 +692,8 @@ fun KoreConsoleGlassCard(
     val bgBrush = if (frosted) {
         Brush.verticalGradient(
             colors = listOf(
-                KoreConsoleTokens.GlassTop.copy(alpha = 0.82f),
-                KoreConsoleTokens.GlassBottom.copy(alpha = 0.90f)
+                KoreConsoleTokens.GlassTop.copy(alpha = 0.84f),
+                KoreConsoleTokens.GlassBottom.copy(alpha = 0.92f)
             )
         )
     } else {
@@ -375,7 +711,7 @@ fun KoreConsoleGlassCard(
             width = borderWidth,
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.14f),
+                    Color.White.copy(alpha = 0.22f),
                     resolvedAccent.copy(alpha = borderAccentAlpha),
                     Color.White.copy(alpha = 0.05f)
                 )
@@ -384,6 +720,23 @@ fun KoreConsoleGlassCard(
         modifier = modifier
             .clip(shape)
             .background(bgBrush, shape)
+            .drawWithContent {
+                drawContent()
+                // Crisp overhead acrylic specular edge along top lip
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = 0.22f),
+                            resolvedAccent.copy(alpha = 0.20f),
+                            Color.Transparent
+                        )
+                    ),
+                    start = Offset(cornerRadius.toPx() * 0.4f, 1f),
+                    end = Offset(size.width - cornerRadius.toPx() * 0.4f, 1f),
+                    strokeWidth = 1.dp.toPx()
+                )
+            }
     ) {
         Column(
             modifier = Modifier.padding(contentPadding),
@@ -394,7 +747,7 @@ fun KoreConsoleGlassCard(
 }
 
 /**
- * Compact 30–32.dp translucent pill control built on non-interactive Surface + .clip().clickable()
+ * Compact 30–32.dp sculpted acrylic pill control built on non-interactive Surface + .clip().clickable()
  * so Material 3 does not inject hidden 48.dp touch-target margins into tight handheld chrome.
  */
 @Composable
@@ -417,8 +770,8 @@ fun KoreConsolePill(
     val bgColor by animateColorAsState(
         targetValue = when {
             containerColor != null -> containerColor
-            selected -> resolvedAccent.copy(alpha = 0.20f)
-            else -> KoreConsoleTokens.GlassTop.copy(alpha = 0.78f)
+            selected -> resolvedAccent.copy(alpha = 0.22f)
+            else -> KoreConsoleTokens.GlassTop.copy(alpha = 0.80f)
         },
         animationSpec = tween(140),
         label = "kore_pill_bg"
@@ -426,8 +779,8 @@ fun KoreConsolePill(
     val borderColor by animateColorAsState(
         targetValue = when {
             !enabled -> Color.White.copy(alpha = 0.06f)
-            selected -> resolvedAccent.copy(alpha = 0.85f)
-            else -> Color.White.copy(alpha = 0.13f)
+            selected -> resolvedAccent.copy(alpha = 0.88f)
+            else -> Color.White.copy(alpha = 0.14f)
         },
         animationSpec = tween(140),
         label = "kore_pill_border"
@@ -445,6 +798,22 @@ fun KoreConsolePill(
         modifier = modifier
             .height(height)
             .clip(shape)
+            .drawWithContent {
+                drawContent()
+                if (enabled) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = if (selected) 0.18f else 0.07f),
+                                Color.Transparent
+                            ),
+                            startY = 0f,
+                            endY = size.height * 0.45f
+                        ),
+                        size = Size(size.width, size.height * 0.45f)
+                    )
+                }
+            }
             .then(if (role == Role.Tab) Modifier.semantics { this.selected = selected } else Modifier)
             .clickable(enabled = enabled, role = role, onClick = onClick)
     ) {
@@ -499,7 +868,7 @@ fun KoreConsolePill(
 }
 
 /**
- * Compact circular glass icon button (28–34.dp) without Material 3's 48.dp IconButton bloat.
+ * Compact circular sculpted acrylic icon button (28–34.dp) without Material 3's 48.dp IconButton bloat.
  */
 @Composable
 fun KoreConsoleIconPill(
@@ -516,14 +885,14 @@ fun KoreConsoleIconPill(
 ) {
     val resolvedAccent = accentColor ?: LocalKoreOsTheme.current.accent
     val bgColor = if (selected) {
-        resolvedAccent.copy(alpha = 0.22f)
+        resolvedAccent.copy(alpha = 0.24f)
     } else {
-        KoreConsoleTokens.GlassTop.copy(alpha = 0.78f)
+        KoreConsoleTokens.GlassTop.copy(alpha = 0.80f)
     }
     val borderColor = if (selected) {
-        resolvedAccent.copy(alpha = 0.85f)
+        resolvedAccent.copy(alpha = 0.88f)
     } else {
-        Color.White.copy(alpha = 0.12f)
+        Color.White.copy(alpha = 0.14f)
     }
     Surface(
         shape = CircleShape,
@@ -532,6 +901,19 @@ fun KoreConsoleIconPill(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
+            .drawWithContent {
+                drawContent()
+                if (enabled) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            listOf(Color.White.copy(alpha = if (selected) 0.20f else 0.08f), Color.Transparent),
+                            startY = 0f,
+                            endY = this.size.height * 0.45f
+                        ),
+                        size = Size(this.size.width, this.size.height * 0.45f)
+                    )
+                }
+            }
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -546,7 +928,7 @@ fun KoreConsoleIconPill(
 }
 
 /**
- * Unified 32.dp frosted capsule segmented control for filter tabs and mode switchers.
+ * Unified 32.dp recessed hardware capsule segmented control for filter tabs and mode switchers.
  */
 @Composable
 fun <T> KoreConsoleSegmentedBar(
@@ -574,8 +956,13 @@ fun <T> KoreConsoleSegmentedBar(
     }
     Surface(
         shape = shape,
-        color = KoreConsoleTokens.SegmentedTrack.copy(alpha = 0.86f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
+        color = KoreConsoleTokens.SegmentedTrack.copy(alpha = 0.92f),
+        border = BorderStroke(
+            width = 1.dp,
+            brush = Brush.verticalGradient(
+                listOf(Color.Black.copy(alpha = 0.55f), Color.White.copy(alpha = 0.12f))
+            )
+        ),
         modifier = modifier.height(height)
     ) {
         Row(
@@ -586,12 +973,12 @@ fun <T> KoreConsoleSegmentedBar(
             items.forEach { item ->
                 val isSelected = item == selectedItem
                 val bg by animateColorAsState(
-                    targetValue = if (isSelected) resolvedAccent.copy(alpha = 0.22f) else Color.Transparent,
+                    targetValue = if (isSelected) resolvedAccent.copy(alpha = 0.24f) else Color.Transparent,
                     animationSpec = tween(140),
                     label = "kore_seg_bg"
                 )
                 val border by animateColorAsState(
-                    targetValue = if (isSelected) resolvedAccent.copy(alpha = 0.72f) else Color.Transparent,
+                    targetValue = if (isSelected) resolvedAccent.copy(alpha = 0.78f) else Color.Transparent,
                     animationSpec = tween(140),
                     label = "kore_seg_border"
                 )
@@ -651,7 +1038,7 @@ fun <T> KoreConsoleSegmentedBar(
 }
 
 /**
- * Rounded glowing capsule progress meter shared across Downloads, Cloud, Trophies, and Updates.
+ * Rounded glowing recessed capsule progress meter shared across Downloads, Cloud, Trophies, and Updates.
  */
 @Composable
 fun KoreConsoleProgressBar(
@@ -673,6 +1060,7 @@ fun KoreConsoleProgressBar(
             .height(height)
             .clip(CircleShape)
             .background(trackColor)
+            .border(0.6.dp, Color.White.copy(alpha = 0.08f), CircleShape)
     ) {
         if (clamped > 0f) {
             Box(
@@ -695,7 +1083,7 @@ fun KoreConsoleProgressBar(
                         .padding(end = (height * 0.2f).coerceAtLeast(1.dp))
                         .size((height * 0.6f).coerceAtLeast(2.dp))
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.85f))
+                        .background(Color.White.copy(alpha = 0.90f))
                 )
             }
         }
@@ -703,14 +1091,15 @@ fun KoreConsoleProgressBar(
 }
 
 /**
- * Brief (~800ms) non-blocking cold-launch emblem reveal. Always touch-pass-through and
- * immediately skipped when [reduceMotion] is enabled.
+ * Upgraded (~860ms) cold-launch dual-screen hardware emblem reveal with optional startup chime.
+ * Always touch-pass-through and immediately skipped when [reduceMotion] is enabled.
  */
 @Composable
 fun KoreConsoleBootOverlay(
     visible: Boolean,
     accent: Color = LocalKoreOsTheme.current.accent,
     reduceMotion: Boolean = LocalKoreOsTheme.current.reduceMotion,
+    uiSoundsEnabled: Boolean = true,
     onFinished: () -> Unit
 ) {
     val lineProgress = remember { Animatable(0f) }
@@ -721,12 +1110,13 @@ fun KoreConsoleBootOverlay(
             onFinished()
             return@LaunchedEffect
         }
+        UiSoundEngine.play(UiSoundEffect.BOOT_CHIME, uiSoundsEnabled)
         lineProgress.snapTo(0f)
         lineProgress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = 560, easing = FastOutSlowInEasing)
         )
-        delay(260L)
+        delay(280L)
         onFinished()
     }
 
@@ -743,11 +1133,11 @@ fun KoreConsoleBootOverlay(
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            accent.copy(alpha = 0.16f),
-                            KoreConsoleTokens.DeepScrim.copy(alpha = 0.94f),
-                            KoreConsoleTokens.CanvasBottom.copy(alpha = 0.98f)
+                            accent.copy(alpha = 0.20f),
+                            KoreConsoleTokens.DeepScrim.copy(alpha = 0.95f),
+                            KoreConsoleTokens.CanvasBottom.copy(alpha = 0.99f)
                         ),
-                        radius = 780f
+                        radius = 860f
                     )
                 )
                 .testTag("kore_console_boot_overlay"),
@@ -755,31 +1145,65 @@ fun KoreConsoleBootOverlay(
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(12.dp)
-                            .clip(CircleShape)
-                            .background(accent)
+                // Sculpted dual-screen clamshell KoreDS emblem
+                Canvas(modifier = Modifier.size(width = 64.dp, height = 52.dp)) {
+                    val strokePx = 2.dp.toPx()
+                    val upperW = size.width * 0.86f
+                    val upperH = size.height * 0.40f
+                    val lowerW = size.width * 0.78f
+                    val lowerH = size.height * 0.36f
+                    val p = lineProgress.value.coerceIn(0f, 1f)
+
+                    drawRoundRect(
+                        color = accent.copy(alpha = 0.16f + 0.16f * p),
+                        topLeft = Offset((size.width - upperW) * 0.5f, 0f),
+                        size = Size(upperW, upperH),
+                        cornerRadius = CornerRadius(8.dp.toPx())
                     )
-                    Text(
-                        text = "KoreDS",
-                        fontFamily = OutfitDisplayFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 38.sp,
-                        letterSpacing = 1.4.sp,
-                        color = TextPrimary
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.75f), accent)),
+                        topLeft = Offset((size.width - upperW) * 0.5f, 0f),
+                        size = Size(upperW, upperH),
+                        cornerRadius = CornerRadius(8.dp.toPx()),
+                        style = Stroke(strokePx)
+                    )
+                    // Hinge glow seam
+                    drawLine(
+                        brush = Brush.horizontalGradient(listOf(Color.Transparent, accent, Color.Transparent)),
+                        start = Offset(size.width * 0.12f, size.height * 0.50f),
+                        end = Offset(size.width * 0.88f, size.height * 0.50f),
+                        strokeWidth = 1.6.dp.toPx()
+                    )
+                    drawRoundRect(
+                        color = accent.copy(alpha = 0.12f + 0.14f * p),
+                        topLeft = Offset((size.width - lowerW) * 0.5f, size.height - lowerH),
+                        size = Size(lowerW, lowerH),
+                        cornerRadius = CornerRadius(7.dp.toPx())
+                    )
+                    drawRoundRect(
+                        color = accent.copy(alpha = 0.82f),
+                        topLeft = Offset((size.width - lowerW) * 0.5f, size.height - lowerH),
+                        size = Size(lowerW, lowerH),
+                        cornerRadius = CornerRadius(7.dp.toPx()),
+                        style = Stroke(strokePx * 0.9f)
                     )
                 }
+
+                Text(
+                    text = "KoreDS",
+                    fontFamily = OutfitDisplayFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 38.sp,
+                    letterSpacing = 1.6.sp,
+                    color = TextPrimary
+                )
+
                 Box(
                     modifier = Modifier
-                        .width(136.dp)
-                        .height(3.dp)
+                        .width(152.dp)
+                        .height(3.5.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.12f))
                 ) {
@@ -793,13 +1217,118 @@ fun KoreConsoleBootOverlay(
                                     colors = listOf(
                                         accent.copy(alpha = 0.45f),
                                         accent,
-                                        Color.White.copy(alpha = 0.92f)
+                                        Color.White.copy(alpha = 0.95f)
                                     )
                                 )
                             )
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Brief (~260ms) cinematic Game Launch Surge overlay scaling the launching box art forward
+ * into a luminous accent flash right before handing off to the emulator.
+ */
+@Composable
+fun KoreGameLaunchSurgeOverlay(
+    game: GameEntity?,
+    accentColor: Color,
+    reduceMotion: Boolean,
+    modifier: Modifier = Modifier
+) {
+    if (game == null || reduceMotion) return
+
+    val context = LocalContext.current
+    val surgeProgress = remember(game.id) { Animatable(0f) }
+    val consoleSystem = remember(game.consoleSlug) { ConsoleCatalog.getBySlug(game.consoleSlug) }
+    val coverModel = game.boxartUrl ?: game.titleScreenUrl
+    val artRequest = remember(coverModel) {
+        coverModel?.takeIf { it.isNotBlank() }?.let { uri ->
+            ImageRequest.Builder(context)
+                .data(uri)
+                .size(560, 740)
+                .crossfade(false)
+                .build()
+        }
+    }
+
+    LaunchedEffect(game.id) {
+        surgeProgress.snapTo(0f)
+        surgeProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+        )
+    }
+
+    val p = surgeProgress.value
+    val tileScale = 0.90f + 0.22f * p
+    val flashAlpha = sin(p * PI.toFloat()).coerceIn(0f, 1f) * 0.42f
+    val backdropAlpha = (0.35f + 0.55f * p).coerceIn(0f, 0.92f)
+    val posterShape = RoundedCornerShape(18.dp)
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(
+                        accentColor.copy(alpha = 0.30f * backdropAlpha),
+                        Color(0xFF04060B).copy(alpha = backdropAlpha)
+                    ),
+                    radius = 900f
+                )
+            )
+            .testTag("kore_game_launch_surge"),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .width(204.dp)
+                .aspectRatio((consoleSystem?.posterAspectRatio ?: 0.74f).coerceIn(0.68f, 1.0f))
+                .graphicsLayer {
+                    scaleX = tileScale
+                    scaleY = tileScale
+                    shadowElevation = 28.dp.toPx()
+                    shape = posterShape
+                    clip = false
+                    ambientShadowColor = accentColor
+                    spotShadowColor = accentColor
+                }
+                .clip(posterShape)
+                .border(
+                    BorderStroke(
+                        width = 2.4.dp,
+                        brush = Brush.verticalGradient(
+                            listOf(Color.White.copy(alpha = 0.92f), accentColor)
+                        )
+                    ),
+                    posterShape
+                )
+        ) {
+            if (artRequest != null) {
+                AsyncImage(
+                    model = artRequest,
+                    contentDescription = game.displayTitle,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                BespokeConsoleCoverPlaceholder(
+                    title = game.displayTitle,
+                    consoleSlug = game.consoleSlug,
+                    shortBadge = consoleSystem?.shortBadge ?: game.consoleSlug.uppercase(),
+                    accentColor = consoleSystem?.accentColorHex?.let(::consoleAccentColor) ?: accentColor
+                )
+            }
+            // Luminous surge flash
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.White.copy(alpha = flashAlpha))
+            )
         }
     }
 }
@@ -818,7 +1347,7 @@ fun KorePercentageBatteryIcon(
     height: Dp = 13.dp
 ) {
     val fraction = (percent.coerceIn(0, 100) / 100f)
-    androidx.compose.foundation.Canvas(modifier = modifier.size(width = width, height = height)) {
+    Canvas(modifier = modifier.size(width = width, height = height)) {
         val strokePx = 1.4.dp.toPx()
         val nubWidth = 2.dp.toPx()
         val nubGap = 1.dp.toPx()
@@ -826,28 +1355,25 @@ fun KorePercentageBatteryIcon(
         val bodyHeight = size.height
         val corner = 2.8.dp.toPx()
 
-        // Outer battery shell outline
         drawRoundRect(
             color = tint.copy(alpha = 0.85f),
             topLeft = Offset(strokePx * 0.5f, strokePx * 0.5f),
-            size = androidx.compose.ui.geometry.Size(
+            size = Size(
                 (bodyWidth - strokePx).coerceAtLeast(2f),
                 (bodyHeight - strokePx).coerceAtLeast(2f)
             ),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner, corner),
-            style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokePx)
+            cornerRadius = CornerRadius(corner, corner),
+            style = Stroke(width = strokePx)
         )
 
-        // Right terminal cap nub
         val nubHeight = bodyHeight * 0.44f
         drawRoundRect(
             color = tint.copy(alpha = 0.85f),
             topLeft = Offset(bodyWidth + nubGap, (bodyHeight - nubHeight) * 0.5f),
-            size = androidx.compose.ui.geometry.Size(nubWidth, nubHeight),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx(), 1.dp.toPx())
+            size = Size(nubWidth, nubHeight),
+            cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
         )
 
-        // Inner percentage fill (empty portion stays hollow/transparent)
         val inset = strokePx + 1.4.dp.toPx()
         val maxFillW = (bodyWidth - inset * 2f).coerceAtLeast(0f)
         val fillH = (bodyHeight - inset * 2f).coerceAtLeast(0f)
@@ -857,16 +1383,15 @@ fun KorePercentageBatteryIcon(
             drawRoundRect(
                 color = tint,
                 topLeft = Offset(inset, inset),
-                size = androidx.compose.ui.geometry.Size(fillW, fillH),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(fillCorner, fillCorner)
+                size = Size(fillW, fillH),
+                cornerRadius = CornerRadius(fillCorner, fillCorner)
             )
         }
 
-        // Subtle high-contrast lightning bolt when charging
         if (isCharging) {
             val cx = bodyWidth * 0.5f
             val cy = bodyHeight * 0.5f
-            val bolt = androidx.compose.ui.graphics.Path().apply {
+            val bolt = Path().apply {
                 moveTo(cx + 0.8.dp.toPx(), cy - 4.0.dp.toPx())
                 lineTo(cx - 2.2.dp.toPx(), cy + 0.4.dp.toPx())
                 lineTo(cx + 0.1.dp.toPx(), cy + 0.4.dp.toPx())
@@ -879,7 +1404,7 @@ fun KorePercentageBatteryIcon(
             drawPath(
                 bolt,
                 color = Color.White,
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.6.dp.toPx())
+                style = Stroke(width = 0.6.dp.toPx())
             )
         }
     }

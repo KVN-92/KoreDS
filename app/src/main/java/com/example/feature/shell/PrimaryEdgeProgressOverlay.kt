@@ -239,15 +239,15 @@ private fun AmbientEdgeProgressLine(
     val totalHeightDp = lineHeightDp + glowHeightDp
 
     val targetFraction = (progress as? EdgeBarProgress.Determinate)?.fraction ?: 0f
-    val animatedFraction by animateFloatAsState(
+    val animatedFractionState = animateFloatAsState(
         targetValue = targetFraction,
         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "edge_bar_determinate_fraction"
     )
 
-    val sweepProgress = if (progress is EdgeBarProgress.Indeterminate) {
+    val sweepProgressState: androidx.compose.runtime.State<Float>? = if (progress is EdgeBarProgress.Indeterminate) {
         val transition = rememberInfiniteTransition(label = "edge_bar_indeterminate_sweep")
-        val value by transition.animateFloat(
+        transition.animateFloat(
             initialValue = -0.32f,
             targetValue = 1.32f,
             animationSpec = infiniteRepeatable(
@@ -256,9 +256,8 @@ private fun AmbientEdgeProgressLine(
             ),
             label = "edge_bar_sweep_offset"
         )
-        value
     } else {
-        0f
+        null
     }
 
     Canvas(
@@ -280,6 +279,7 @@ private fun AmbientEdgeProgressLine(
 
         when (progress) {
             is EdgeBarProgress.Determinate -> {
+                val animatedFraction = animatedFractionState.value
                 val fillWidth = (size.width * animatedFraction.coerceIn(0f, 1f))
                 if (fillWidth > 0.5f) {
                     // Subtle AMOLED directional glow halo
@@ -322,6 +322,7 @@ private fun AmbientEdgeProgressLine(
             }
 
             EdgeBarProgress.Indeterminate -> {
+                val sweepProgress = sweepProgressState?.value ?: 0f
                 val cometWidth = size.width * 0.34f
                 val startX = (sweepProgress * size.width) - (cometWidth * 0.5f)
                 val clampedStart = startX.coerceIn(0f, size.width)

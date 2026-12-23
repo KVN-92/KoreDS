@@ -46,28 +46,44 @@ object SettingsGuideCatalog {
     }
 
     private fun categoryOverview(category: SettingsCategory): SettingGuideEntry = when (category) {
-        SettingsCategory.GENERAL -> SettingGuideEntry(
-            title = "General & Display",
+        SettingsCategory.DISPLAY -> SettingGuideEntry(
+            title = "Display & Dual-Screen",
             categoryLabel = "CATEGORY",
-            currentValue = "Display • Pages • Permissions",
-            description = "Configure full-screen immersion, single or dual-screen layout, screen swapping, AMOLED burn-in protection, panel refresh rate, poster grid density, optional top-bar pages, and Android system permissions.",
-            tip = "Press Right or Confirm to step into General settings and inspect each option in detail."
+            currentValue = "Immersion • Dual-Screen • Hz",
+            description = "Configure full-screen immersion, Auto / Single / Dual-Screen layout, top & bottom screen swapping, AMOLED burn-in auto-dimming, and panel refresh rate (30 / 60 / 120 Hz).",
+            tip = "Use L1 / R1 to step across categories, or open Quick Settings Blade for Split Brightness."
+        )
+
+        SettingsCategory.APPEARANCE -> SettingGuideEntry(
+            title = "Appearance & Motion",
+            categoryLabel = "CATEGORY",
+            currentValue = "Themes • Glass • Grid Density",
+            description = "Toggle unique per-page colored themes, pick a global OS Theme Accent, enable live blurred artwork backdrops, reduce motion animations, and adjust game grid density.",
+            tip = "Switch pages with L2 / R2 (or LT / RT) to preview each page's signature glow."
+        )
+
+        SettingsCategory.HOME_HUB -> SettingGuideEntry(
+            title = "Home Hub & Pages",
+            categoryLabel = "CATEGORY",
+            currentValue = "Widgets • Page Visibility",
+            description = "Apply Home Hub widget presets, customize translucent card glass, manage hidden games, and toggle optional top-bar pages (Android Apps, Cloud, Trophies, Downloads).",
+            tip = "Hide any top-bar page you don't use to keep navigation ultra-compact."
         )
 
         SettingsCategory.CONTROLLER -> SettingGuideEntry(
-            title = "Controller & Feedback",
+            title = "Controller & Audio",
             categoryLabel = "CATEGORY",
             currentValue = "Gamepad • Haptics • Audio",
             description = "Tailor face-button layout (Nintendo, AYN, or Xbox), hardware A/B signal remapping, left analog stick deadzone, smooth accelerated scrolling, tactile vibration feedback, UI click sounds, and live gamepad testing.",
-            tip = "Press Right or Confirm to customize controller feel or launch the Controller Input Tester."
+            tip = "Nintendo and AYN layouts automatically swap A/B signals for Confirm and Cancel."
         )
 
         SettingsCategory.GAME_COMPANION -> SettingGuideEntry(
             title = "Game Companion Studio",
             categoryLabel = "CATEGORY",
             currentValue = "Home + Up to 4 Tabs Per Game",
-            description = "Customize the second-screen Game Companion that activates when you launch any single-screen game or emulator. Configure per-game tabs (Trophies, Speedrun Timer, Notes & Checklists, Quick Apps, Walkthrough Search, System Vitals), copy layouts between games, or launch a live interactive preview.",
-            tip = "Every game starts with the fixed Home tab and lets you pick up to 4 custom tabs."
+            description = "Customize the second-screen Game Companion that activates when you launch any single-screen game or emulator. Configure per-game tabs, copy layouts between games, or launch a live interactive preview.",
+            tip = "Press L1 / R1 inside Game Companion settings to switch between its 8 sub-tabs."
         )
 
         SettingsCategory.EMULATORS -> SettingGuideEntry(
@@ -78,19 +94,35 @@ object SettingsGuideCatalog {
             tip = "KoreDS matches installed emulators automatically and lets you override any system individually."
         )
 
-        SettingsCategory.STORAGE_BACKUP -> SettingGuideEntry(
-            title = "Storage, Artwork & Backup",
+        SettingsCategory.STORAGE_ARTWORK -> SettingGuideEntry(
+            title = "Storage & Artwork",
             categoryLabel = "CATEGORY",
-            currentValue = "Folders • Scraper • Backups",
-            description = "Choose where KoreDS stores ROMs and scraped boxart, connect a secondary microSD card, generate standard console folders, batch-scrape missing covers, export/restore portable backups, and clean caches.",
-            tip = "Full Backup saves settings, favorites, collections, pinned apps, hidden apps, and console rules to JSON."
+            currentValue = "Folders • MicroSD • Scraper",
+            description = "Pick where KoreDS stores ROMs and scraped boxart using the folder picker, connect a secondary microSD card, generate standard console folders, and batch-scrape missing covers.",
+            tip = "All folder locations use the Android folder picker for clean SAF-safe setup."
+        )
+
+        SettingsCategory.BACKUP_MAINTENANCE -> SettingGuideEntry(
+            title = "Backup & Maintenance",
+            categoryLabel = "CATEGORY",
+            currentValue = "JSON Backup • Cache Tools",
+            description = "Export or restore full portable KoreDS backups (settings, favorites, collections, pinned apps, console rules), export emulator launch configs, and clear cached images or old update APKs.",
+            tip = "API keys and login tokens are never written into backup JSON files."
+        )
+
+        SettingsCategory.PERMISSIONS -> SettingGuideEntry(
+            title = "Permissions & Default Home",
+            categoryLabel = "CATEGORY",
+            currentValue = "Launcher Role • System Access",
+            description = "Set KoreDS as your Default Home Launcher so pressing Home restores both Display 0 and Display 1 reliably, and grant storage, overlay, brightness, DND, notifications, Bluetooth, mic, location, and calendar permissions.",
+            tip = "When KoreDS is your default launcher, Display 1 stays anchored by SecondaryHomeActivity."
         )
 
         SettingsCategory.UPDATES_ABOUT -> SettingGuideEntry(
             title = "Updates & About",
             categoryLabel = "CATEGORY",
             currentValue = "GitHub Releases • Privacy",
-            description = "Connect KoreDS to your GitHub Releases repository for automatic in-app APK update checks, toggle beta pre-release builds, view your installed signing key and build info, or wipe saved tokens.",
+            description = "Connect KoreDS to your GitHub Releases repository for automatic in-app APK update checks, toggle beta pre-release builds, view build info, or wipe saved tokens.",
             tip = "Enable Pre-Releases to receive the newest test builds automatically as soon as they publish."
         )
     }
@@ -127,6 +159,14 @@ object SettingsGuideCatalog {
                 currentValue = if (settings.atmosphericBackdropEnabled) "Enabled" else "Solid Obsidian",
                 description = "Softly blurs the currently focused game or console artwork behind KoreDS's translucent Obsidian glass cards. Turning this off switches to a crisp deep Obsidian gradient with a subtle OS-accent glow.",
                 tip = "Disable on lower-powered devices or if you prefer ultra-minimal dark AMOLED contrast."
+            )
+
+            "console_backdrop_style" -> SettingGuideEntry(
+                title = "Backdrop Canvas Style",
+                categoryLabel = cat,
+                currentValue = settings.consoleBackdropStyle.label,
+                description = "Selects the living background layer rendered seamlessly across both Primary and Companion screens: Silk Waves ribbons, Ambient Glow blooms, precision Dot Matrix grid, or Pure OLED deep black.",
+                tip = "Press Left/Right with your controller to audition each console canvas live."
             )
 
             "reduce_motion" -> SettingGuideEntry(
@@ -453,6 +493,14 @@ object SettingsGuideCatalog {
                 tip = "Respects your device's media/system volume and mutes cleanly via the Quick Settings Blade."
             )
 
+            "console_sound_pack" -> SettingGuideEntry(
+                title = "Console Sound Pack",
+                categoryLabel = cat,
+                currentValue = settings.effectiveSoundPack.label,
+                description = "Switches the layered multi-harmonic UI audio identity across focus ticks, tab switches, confirmations, game launches, and cold boot: Tactile Console, Classic Chime, Crisp Minimal, or Off.",
+                tip = "Tap any pack pill to hear an instant preview chime."
+            )
+
             "controller_tester" -> SettingGuideEntry(
                 title = "Controller Input Tester",
                 categoryLabel = cat,
@@ -657,6 +705,14 @@ object SettingsGuideCatalog {
                 currentValue = com.example.data.local.DEFAULT_GITHUB_REPO,
                 description = "Press Scan for Updates to check KoreDS GitHub Releases immediately. When a newer build is found, a Download button appears, fills with live progress as the APK downloads, and flips to Install once finished.",
                 tip = "After updating, KoreDS will greet you with a What's New screen summarizing the latest changes."
+            )
+
+            "rerun_setup_wizard" -> SettingGuideEntry(
+                title = "Re-run Setup Wizard",
+                categoryLabel = cat,
+                currentValue = "8-Step Guided Setup",
+                description = "Reopens the welcoming first-time setup wizard so you can revisit controls, display, permissions, folders, Home Hub, or optional accounts. All your current settings stay pre-filled.",
+                tip = "Press Back to Settings anytime if you just want to peek around."
             )
 
             "clear_credentials" -> SettingGuideEntry(

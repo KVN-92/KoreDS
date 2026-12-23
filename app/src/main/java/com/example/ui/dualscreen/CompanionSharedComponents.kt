@@ -26,26 +26,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -53,33 +44,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.example.ui.components.ConsoleLiveCanvasLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.example.R
 import com.example.data.remote.RaAchievementItem
-import com.example.system.VoiceSearchState
 import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.LocalKoreOsTheme
 import com.example.ui.theme.SoftcoreSky
@@ -87,6 +73,7 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.HapticHelper
+import coil.request.ImageRequest
 
 /**
  * Shared atmospheric Obsidian glass tokens used across the Launcher Companion Deck and
@@ -102,6 +89,41 @@ object CompanionGlassTokens {
     val SheetBottom = Color(0xFF0A0D14)
     val TrackBg = Color(0xFF171E2E)
     val SegmentedTrack = Color(0xFF0B0F19)
+}
+
+/**
+ * Non-stacking CompositionLocal guard preventing nested companion previews or overlays from
+ * multiplying fontScale twice.
+ */
+private val LocalCompanionTextScaleApplied = androidx.compose.runtime.compositionLocalOf { false }
+
+/**
+ * Scales typography uniformly across the Companion Deck and In-Game Companion surfaces for
+ * comfortable handheld viewing (~24% larger by default), guarded so nested surfaces never
+ * double-scale.
+ */
+@Composable
+fun ProvideCompanionTextScale(
+    scaleMultiplier: Float = 1.24f,
+    content: @Composable () -> Unit
+) {
+    val alreadyApplied = LocalCompanionTextScaleApplied.current
+    if (alreadyApplied) {
+        content()
+        return
+    }
+    val currentDensity = androidx.compose.ui.platform.LocalDensity.current
+    val scaledDensity = remember(currentDensity, scaleMultiplier) {
+        androidx.compose.ui.unit.Density(
+            density = currentDensity.density,
+            fontScale = currentDensity.fontScale * scaleMultiplier
+        )
+    }
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides scaledDensity,
+        LocalCompanionTextScaleApplied provides true,
+        content = content
+    )
 }
 
 /**
@@ -151,8 +173,27 @@ fun TouchOnlyCompanionSurface(
                         )
                     )
                 )
+                .drawWithContent {
+                    drawContent()
+                    // Delicate hinge-edge light continuity hairline along top edge
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                osAccent.copy(alpha = 0.36f),
+                                Color.White.copy(alpha = 0.24f),
+                                osAccent.copy(alpha = 0.36f),
+                                Color.Transparent
+                            )
+                        ),
+                        topLeft = Offset.Zero,
+                        size = Size(size.width, 1.dp.toPx())
+                    )
+                }
         ) {
-            content()
+            ProvideCompanionTextScale {
+                content()
+            }
         }
     }
 }
@@ -168,25 +209,41 @@ fun BlurredArtworkBackdrop(
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
+    val osTheme = LocalKoreOsTheme.current
     Box(modifier = modifier.fillMaxSize()) {
+        // Synchronized living console canvas matching Screen 1
+        ConsoleLiveCanvasLayer(
+            backdropStyle = osTheme.backdropStyle,
+            tintColor = accentColor,
+            reduceMotion = osTheme.reduceMotion,
+            modifier = Modifier.fillMaxSize()
+        )
         if (!artModel.isNullOrBlank()) {
+            val context = LocalContext.current
+            val backdropRequest = remember(artModel) {
+                ImageRequest.Builder(context)
+                    .data(artModel)
+                    .size(240, 240)
+                    .crossfade(false)
+                    .build()
+            }
             AsyncImage(
-                model = artModel,
+                model = backdropRequest,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(24.dp)
-                    .alpha(0.75f)
+                    .blur(22.dp)
+                    .alpha(0.68f)
             )
-            // Subtle top-start radial console-accent wash
+            // Vivid top-start radial console-accent wash
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
-                                accentColor.copy(alpha = 0.22f),
+                                accentColor.copy(alpha = 0.24f),
                                 Color.Transparent
                             ),
                             center = Offset(0f, 0f),
@@ -194,33 +251,21 @@ fun BlurredArtworkBackdrop(
                         )
                     )
             )
-            // Multi-stop dark vignette for crisp glass card readability
+            // Lighter multi-stop dark vignette matching Screen 1 vivid box-art bloom
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0.0f to CompanionGlassTokens.CanvasBottom.copy(alpha = 0.44f),
-                                0.48f to CompanionGlassTokens.CanvasBottom.copy(alpha = 0.78f),
-                                1.0f to CompanionGlassTokens.DeepScrim.copy(alpha = 0.94f)
+                                0.0f to CompanionGlassTokens.CanvasBottom.copy(alpha = 0.28f),
+                                0.48f to CompanionGlassTokens.CanvasBottom.copy(alpha = 0.58f),
+                                1.0f to CompanionGlassTokens.DeepScrim.copy(alpha = 0.86f)
                             )
                         )
                     )
             )
         } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xFF101624),
-                                CompanionGlassTokens.CanvasBottom
-                            )
-                        )
-                    )
-            )
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -250,8 +295,8 @@ fun CompanionGlassCard(
     cornerRadius: Dp = 14.dp,
     borderWidth: Dp = 1.dp,
     borderAccentAlpha: Float = 0.28f,
-    contentPadding: PaddingValues = PaddingValues(10.dp),
-    verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(6.dp),
+    contentPadding: PaddingValues = PaddingValues(8.dp),
+    verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(5.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
@@ -286,6 +331,20 @@ fun CompanionGlassCard(
         modifier = modifier
             .clip(shape)
             .background(bgBrush, shape)
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = 0.20f),
+                            Color.Transparent
+                        )
+                    ),
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, 1.dp.toPx())
+                )
+            }
     ) {
         Column(
             modifier = Modifier.padding(contentPadding),
@@ -385,7 +444,7 @@ fun CompanionSlimPill(
                     Text(
                         text = countBadge.toString(),
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 9.5.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             fontFeatureSettings = "tnum"
                         ),
@@ -530,7 +589,7 @@ fun <T> CompanionSegmentedBar(
                                     text = count.toString(),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp,
+                                        fontSize = 11.5.sp,
                                         fontFeatureSettings = "tnum"
                                     ),
                                     color = if (isSelected) itemAccent else TextMuted,
@@ -653,7 +712,7 @@ fun CompanionMetricTile(
                 Text(
                     text = label.uppercase(),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 9.5.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.6.sp
                     ),
@@ -675,7 +734,7 @@ fun CompanionMetricTile(
             if (!sublabel.isNullOrBlank()) {
                 Text(
                     text = sublabel,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                     color = TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -717,7 +776,7 @@ fun CompanionSectionLabel(
             Text(
                 text = text.uppercase(),
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
+                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.75.sp
                 ),
@@ -794,275 +853,6 @@ fun CompanionThumbPillButton(
     }
 }
 
-@Composable
-fun CompanionThumbTonalPill(
-    text: String,
-    icon: ImageVector,
-    hapticsEnabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true
-) {
-    val context = LocalContext.current
-    FilledTonalButton(
-        onClick = {
-            HapticHelper.performFocusTick(context, hapticsEnabled)
-            onClick()
-        },
-        enabled = enabled,
-        shape = CircleShape,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .focusProperties { canFocus = false }
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp))
-        Spacer(modifier = Modifier.width(5.dp))
-        Text(
-            text = text,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-fun CompanionThumbOutlinePill(
-    text: String,
-    icon: ImageVector,
-    hapticsEnabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    accentBorder: Color = MaterialTheme.colorScheme.outline,
-    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    enabled: Boolean = true
-) {
-    val context = LocalContext.current
-    OutlinedButton(
-        onClick = {
-            HapticHelper.performFocusTick(context, hapticsEnabled)
-            onClick()
-        },
-        enabled = enabled,
-        shape = CircleShape,
-        border = BorderStroke(1.dp, accentBorder),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .focusProperties { canFocus = false }
-    ) {
-        Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(17.dp))
-        Spacer(modifier = Modifier.width(5.dp))
-        Text(
-            text = text,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-/**
- * Touch-only Search + Voice Mic bar that lives exclusively on the Companion Deck in Dual Mode.
- * When idle, renders as a non-focusable touch pill so controller D-pad can NEVER land inside it.
- * Tapping with a finger opens the keyboard; pressing Done or Clear immediately collapses
- * input and hands focus right back to the Main App Shell.
- */
-@Composable
-fun CompanionTouchSearchBar(
-    searchQuery: String,
-    isEditing: Boolean,
-    voiceSearchState: VoiceSearchState,
-    hapticsEnabled: Boolean,
-    placeholderText: String,
-    onStartEditing: () -> Unit,
-    onFinishEditing: () -> Unit,
-    onQueryChange: (String) -> Unit,
-    onVoiceSearchClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val focusManager = LocalFocusManager.current
-    val inputFocusRequester = remember { FocusRequester() }
-    val isListening = voiceSearchState is VoiceSearchState.Listening
-
-    if (isEditing) {
-        LaunchedEffect(Unit) {
-            runCatching { inputFocusRequester.requestFocus() }
-            keyboardController?.show()
-        }
-        Row(
-            modifier = modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onQueryChange,
-                singleLine = true,
-                placeholder = {
-                    Text(
-                        text = placeholderText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                },
-                trailingIcon = {
-                    IconButton(
-                        onClick = {
-                            HapticHelper.performFocusTick(context, hapticsEnabled)
-                            if (searchQuery.isNotEmpty()) {
-                                onQueryChange("")
-                            } else {
-                                keyboardController?.hide()
-                                focusManager.clearFocus(force = true)
-                                onFinishEditing()
-                            }
-                        }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close search"
-                        )
-                    }
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        keyboardController?.hide()
-                        focusManager.clearFocus(force = true)
-                        onFinishEditing()
-                    }
-                ),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                ),
-                shape = CircleShape,
-                modifier = Modifier
-                    .weight(1f)
-                    .focusRequester(inputFocusRequester)
-                    .testTag("companion_search_input")
-            )
-        }
-    } else {
-        Row(
-            modifier = modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                onClick = {
-                    HapticHelper.performFocusTick(context, hapticsEnabled)
-                    onStartEditing()
-                },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(
-                    1.dp,
-                    if (searchQuery.isNotBlank()) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-                    } else {
-                        MaterialTheme.colorScheme.outline
-                    }
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .focusProperties { canFocus = false }
-                    .testTag("companion_search_trigger")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = null,
-                        tint = if (searchQuery.isNotBlank()) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = searchQuery.ifBlank { placeholderText },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (searchQuery.isNotBlank()) {
-                            MaterialTheme.colorScheme.onBackground
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (searchQuery.isNotBlank()) {
-                        IconButton(
-                            onClick = {
-                                HapticHelper.performFocusTick(context, hapticsEnabled)
-                                onQueryChange("")
-                            },
-                            modifier = Modifier.focusProperties { canFocus = false }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Clear search",
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            Surface(
-                onClick = {
-                    HapticHelper.performFocusTick(context, hapticsEnabled)
-                    onVoiceSearchClick()
-                },
-                shape = CircleShape,
-                color = if (isListening) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant
-                },
-                border = BorderStroke(
-                    1.dp,
-                    if (isListening) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                ),
-                modifier = Modifier
-                    .size(48.dp)
-                    .focusProperties { canFocus = false }
-                    .testTag("companion_voice_mic_button")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Mic,
-                        contentDescription = stringResource(R.string.voice_search_cd),
-                        tint = if (isListening) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
 /**
  * Clean, zero-focus-ring achievement row shared by both the Local Game Companion
  * and the RetroAchievements Trophy Showcase Companion.
@@ -1103,8 +893,16 @@ fun CompactAchievementRow(
                 border = BorderStroke(1.dp, borderColor.copy(alpha = 0.8f)),
                 modifier = Modifier.size(32.dp)
             ) {
+                val context = LocalContext.current
+                val badgeRequest = remember(ach.badgeUrl) {
+                    ImageRequest.Builder(context)
+                        .data(ach.badgeUrl)
+                        .size(128, 128)
+                        .crossfade(120)
+                        .build()
+                }
                 AsyncImage(
-                    model = ach.badgeUrl,
+                    model = badgeRequest,
                     contentDescription = ach.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -1123,7 +921,7 @@ fun CompactAchievementRow(
                 )
                 Text(
                     text = ach.description,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                     color = TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1150,7 +948,7 @@ fun CompactAchievementRow(
                     Text(
                         text = "${ach.points}p",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             fontFeatureSettings = "tnum"
                         ),

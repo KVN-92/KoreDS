@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -56,6 +57,20 @@ enum class OsThemeAccent(val id: String, val label: String, val colorHex: Long) 
     EMERALD("emerald", "Emerald", 0xFF10B981),
     GOLD("gold", "Gold", 0xFFFFB800),
     CRIMSON("crimson", "Crimson", 0xFFFF4D6D)
+}
+
+enum class ConsoleBackdropStyle(val id: String, val label: String, val subtitle: String) {
+    SILK_WAVES("silk_waves", "Silk Waves", "Flowing translucent light ribbons"),
+    AMBIENT_GLOW("ambient_glow", "Ambient Glow", "Drifting atmospheric light blooms"),
+    DOT_MATRIX("dot_matrix", "Dot Matrix", "Precision hardware dot-grid texture"),
+    PURE_OLED("pure_oled", "Pure OLED", "Deep AMOLED black with art bloom")
+}
+
+enum class ConsoleSoundPack(val id: String, val label: String, val subtitle: String) {
+    TACTILE_CONSOLE("tactile_console", "Tactile Console", "Warm Switch-style clicks & marimba chimes"),
+    CLASSIC_CHIME("classic_chime", "Classic Chime", "Playful 3DS & Wii U harmonies"),
+    CRISP_MINIMAL("crisp_minimal", "Crisp Minimal", "Tight Steam Deck mechanical ticks"),
+    OFF("off", "Off", "Mute all UI navigation sounds")
 }
 
 const val DEFAULT_GITHUB_REPO = "KVN-92/KoreDS"
@@ -120,8 +135,20 @@ data class UserSettings(
     val osThemeAccent: OsThemeAccent = OsThemeAccent.CYAN,
     val atmosphericBackdropEnabled: Boolean = true,
     val reduceMotion: Boolean = false,
-    val perPageThemesEnabled: Boolean = true
+    val perPageThemesEnabled: Boolean = true,
+    val dualScreenBrightnessSplit: Boolean = false,
+    val topScreenBrightness: Int = 180,
+    val bottomScreenBrightness: Int = 180,
+    val onboardingCompleted: Boolean? = null,
+    val confirmedRetroArchCores: Set<String> = emptySet(),
+    val obtainiumPackCacheJson: String = "",
+    val obtainiumPackVersionTag: String = "",
+    val obtainiumPackFetchedAtMs: Long = 0L,
+    val consoleBackdropStyle: ConsoleBackdropStyle = ConsoleBackdropStyle.SILK_WAVES,
+    val consoleSoundPack: ConsoleSoundPack = ConsoleSoundPack.TACTILE_CONSOLE
 ) {
+    val effectiveSoundPack: ConsoleSoundPack
+        get() = if (!uiSoundsEnabled) ConsoleSoundPack.OFF else consoleSoundPack
     val effectiveRomsPath: String
         get() = if (useCustomRomsPath && rootRomsPath.isNotBlank()) {
             rootRomsPath.trim()
@@ -238,6 +265,16 @@ class KorePreferences(private val context: Context) {
         val ATMOSPHERIC_BACKDROP_ENABLED = booleanPreferencesKey("atmospheric_backdrop_enabled")
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
         val PER_PAGE_THEMES_ENABLED = booleanPreferencesKey("per_page_themes_enabled")
+        val DUAL_SCREEN_BRIGHTNESS_SPLIT = booleanPreferencesKey("dual_screen_brightness_split")
+        val TOP_SCREEN_BRIGHTNESS = intPreferencesKey("top_screen_brightness")
+        val BOTTOM_SCREEN_BRIGHTNESS = intPreferencesKey("bottom_screen_brightness")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val CONFIRMED_RA_CORES = stringSetPreferencesKey("confirmed_retroarch_cores")
+        val OBTAINIUM_PACK_JSON = stringPreferencesKey("obtainium_pack_cache_json")
+        val OBTAINIUM_PACK_VERSION = stringPreferencesKey("obtainium_pack_version_tag")
+        val OBTAINIUM_PACK_FETCHED_AT = longPreferencesKey("obtainium_pack_fetched_at_ms")
+        val CONSOLE_BACKDROP_STYLE = stringPreferencesKey("console_backdrop_style")
+        val CONSOLE_SOUND_PACK = stringPreferencesKey("console_sound_pack")
     }
 
     private fun defaultWorkspaceRootPath(): String {
@@ -354,7 +391,25 @@ class KorePreferences(private val context: Context) {
             }.getOrDefault(OsThemeAccent.CYAN),
             atmosphericBackdropEnabled = prefs[Keys.ATMOSPHERIC_BACKDROP_ENABLED] ?: true,
             reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
-            perPageThemesEnabled = prefs[Keys.PER_PAGE_THEMES_ENABLED] ?: true
+            perPageThemesEnabled = prefs[Keys.PER_PAGE_THEMES_ENABLED] ?: true,
+            dualScreenBrightnessSplit = prefs[Keys.DUAL_SCREEN_BRIGHTNESS_SPLIT] ?: false,
+            topScreenBrightness = (prefs[Keys.TOP_SCREEN_BRIGHTNESS] ?: 180).coerceIn(10, 255),
+            bottomScreenBrightness = (prefs[Keys.BOTTOM_SCREEN_BRIGHTNESS] ?: 180).coerceIn(10, 255),
+            onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED],
+            confirmedRetroArchCores = prefs[Keys.CONFIRMED_RA_CORES] ?: emptySet(),
+            obtainiumPackCacheJson = prefs[Keys.OBTAINIUM_PACK_JSON] ?: "",
+            obtainiumPackVersionTag = prefs[Keys.OBTAINIUM_PACK_VERSION] ?: "",
+            obtainiumPackFetchedAtMs = prefs[Keys.OBTAINIUM_PACK_FETCHED_AT] ?: 0L,
+            consoleBackdropStyle = runCatching {
+                ConsoleBackdropStyle.valueOf(
+                    prefs[Keys.CONSOLE_BACKDROP_STYLE] ?: ConsoleBackdropStyle.SILK_WAVES.name
+                )
+            }.getOrDefault(ConsoleBackdropStyle.SILK_WAVES),
+            consoleSoundPack = runCatching {
+                ConsoleSoundPack.valueOf(
+                    prefs[Keys.CONSOLE_SOUND_PACK] ?: ConsoleSoundPack.TACTILE_CONSOLE.name
+                )
+            }.getOrDefault(ConsoleSoundPack.TACTILE_CONSOLE)
         )
     }
 
@@ -538,6 +593,40 @@ class KorePreferences(private val context: Context) {
         context.koreDataStore.edit { it[Keys.PER_PAGE_THEMES_ENABLED] = enabled }
     }
 
+    suspend fun setConsoleBackdropStyle(style: ConsoleBackdropStyle) {
+        context.koreDataStore.edit { it[Keys.CONSOLE_BACKDROP_STYLE] = style.name }
+    }
+
+    suspend fun setConsoleSoundPack(pack: ConsoleSoundPack) {
+        context.koreDataStore.edit { prefs ->
+            prefs[Keys.CONSOLE_SOUND_PACK] = pack.name
+            prefs[Keys.UI_SOUNDS_ENABLED] = pack != ConsoleSoundPack.OFF
+        }
+    }
+
+    suspend fun setDualScreenBrightnessSplit(enabled: Boolean, syncSeedLevel: Int? = null) {
+        context.koreDataStore.edit { prefs ->
+            prefs[Keys.DUAL_SCREEN_BRIGHTNESS_SPLIT] = enabled
+            if (syncSeedLevel != null) {
+                val clamped = syncSeedLevel.coerceIn(10, 255)
+                prefs[Keys.TOP_SCREEN_BRIGHTNESS] = clamped
+                prefs[Keys.BOTTOM_SCREEN_BRIGHTNESS] = clamped
+            }
+        }
+    }
+
+    suspend fun setTopScreenBrightness(level: Int) {
+        context.koreDataStore.edit { it[Keys.TOP_SCREEN_BRIGHTNESS] = level.coerceIn(10, 255) }
+    }
+
+    suspend fun setBottomScreenBrightness(level: Int) {
+        context.koreDataStore.edit { it[Keys.BOTTOM_SCREEN_BRIGHTNESS] = level.coerceIn(10, 255) }
+    }
+
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        context.koreDataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
+    }
+
     suspend fun applyRestoredNonSecretSettings(
         displayMode: DisplayMode,
         swapScreens: Boolean,
@@ -573,7 +662,12 @@ class KorePreferences(private val context: Context) {
         customMediaPath: String?,
         useSecondaryRomsPath: Boolean?,
         secondaryRomsPath: String?,
-        homeHubConfigJson: String? = null
+        homeHubConfigJson: String? = null,
+        dualScreenBrightnessSplit: Boolean = false,
+        topScreenBrightness: Int = 180,
+        bottomScreenBrightness: Int = 180,
+        consoleBackdropStyle: ConsoleBackdropStyle = ConsoleBackdropStyle.SILK_WAVES,
+        consoleSoundPack: ConsoleSoundPack = ConsoleSoundPack.TACTILE_CONSOLE
     ) {
         context.koreDataStore.edit { prefs ->
             prefs[Keys.DISPLAY_MODE] = displayMode.name
@@ -612,6 +706,11 @@ class KorePreferences(private val context: Context) {
             if (useSecondaryRomsPath != null) prefs[Keys.USE_SECONDARY_ROMS_PATH] = useSecondaryRomsPath
             if (secondaryRomsPath != null) prefs[Keys.SECONDARY_ROMS_PATH] = secondaryRomsPath.trim()
             if (!homeHubConfigJson.isNullOrBlank()) prefs[Keys.HOME_HUB_CONFIG_JSON] = homeHubConfigJson
+            prefs[Keys.DUAL_SCREEN_BRIGHTNESS_SPLIT] = dualScreenBrightnessSplit
+            prefs[Keys.TOP_SCREEN_BRIGHTNESS] = topScreenBrightness.coerceIn(10, 255)
+            prefs[Keys.BOTTOM_SCREEN_BRIGHTNESS] = bottomScreenBrightness.coerceIn(10, 255)
+            prefs[Keys.CONSOLE_BACKDROP_STYLE] = consoleBackdropStyle.name
+            prefs[Keys.CONSOLE_SOUND_PACK] = consoleSoundPack.name
         }
     }
 
@@ -698,6 +797,30 @@ class KorePreferences(private val context: Context) {
     suspend fun setHomeHubConfigJson(json: String) {
         context.koreDataStore.edit { prefs ->
             prefs[Keys.HOME_HUB_CONFIG_JSON] = json
+        }
+    }
+
+    suspend fun setConfirmedRetroArchCore(coreFileName: String, confirmed: Boolean) {
+        val normalized = coreFileName.trim().lowercase()
+        if (normalized.isBlank()) return
+        context.koreDataStore.edit { prefs ->
+            val current = prefs[Keys.CONFIRMED_RA_CORES]?.toMutableSet() ?: mutableSetOf()
+            if (confirmed) current.add(normalized) else current.remove(normalized)
+            prefs[Keys.CONFIRMED_RA_CORES] = current
+        }
+    }
+
+    suspend fun clearAllConfirmedRetroArchCores() {
+        context.koreDataStore.edit { prefs ->
+            prefs.remove(Keys.CONFIRMED_RA_CORES)
+        }
+    }
+
+    suspend fun saveObtainiumPackCache(versionTag: String, rawJson: String, fetchedAtMs: Long) {
+        context.koreDataStore.edit { prefs ->
+            prefs[Keys.OBTAINIUM_PACK_VERSION] = versionTag.trim()
+            prefs[Keys.OBTAINIUM_PACK_JSON] = rawJson
+            prefs[Keys.OBTAINIUM_PACK_FETCHED_AT] = fetchedAtMs
         }
     }
 

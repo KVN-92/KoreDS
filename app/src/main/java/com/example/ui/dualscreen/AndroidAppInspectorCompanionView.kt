@@ -163,7 +163,7 @@ fun AndroidAppInspectorCompanionView(
                             text = packageName,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp
+                                fontSize = 11.5.sp
                             ),
                             color = TextSecondary,
                             maxLines = 1,
@@ -254,7 +254,7 @@ private fun AppStatusPill(
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                 color = accent,
                 maxLines = 1
             )

@@ -38,7 +38,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -766,6 +765,7 @@ fun AndroidAppsScreen(
                         sections.forEach { section ->
                             item(
                                 key = "header_${section.letter}",
+                                contentType = "alpha_header",
                                 span = { GridItemSpan(AndroidAppsGridMath.COLS) }
                             ) {
                                 AndroidAlphaDividerHeader(
@@ -781,7 +781,8 @@ fun AndroidAppsScreen(
 
                             itemsIndexed(
                                 items = section.apps,
-                                key = { _, app -> "${section.letter}_${app.packageName}" }
+                                key = { _, app -> "${section.letter}_${app.packageName}" },
+                                contentType = { _, _ -> "android_app_tile" }
                             ) { idxInSection, app ->
                                 val globalIdx = section.startAppIndex + idxInSection
                                 val isPinned = app.packageName in pinnedByPackage

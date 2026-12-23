@@ -160,20 +160,6 @@ class LocalLibraryScanner(
         }
     }
 
-    suspend fun generateConsoleSlugFolders(rootPath: String): Result<Int> =
-        KoreWorkspaceManager.createEsdeRomFolders(rootPath)
-
-    /**
-     * Backward-compatible single-root scan wrapper delegating to [scanRootDirectories].
-     */
-    suspend fun scanRootDirectory(
-        rootPath: String,
-        mediaRootPath: String = ""
-    ): ScanReport = scanRootDirectories(
-        rootPaths = listOf(rootPath),
-        mediaRootPath = mediaRootPath
-    )
-
     /**
      * Scans one or more ROM root paths (e.g., internal KoreDS/ROMs + secondary microSD ROMs):
      * - Builds a single-pass in-memory ES-DE media index per console for fast microSD performance
@@ -378,11 +364,6 @@ class LocalLibraryScanner(
             ?.filter { it.isFile && it.extension.equals("apk", ignoreCase = true) && it.length() > 0L }
             ?.sortedByDescending { it.lastModified() }
             .orEmpty()
-    }
-
-    suspend fun computeUpdatesApkFingerprint(updatesDirPath: String): String {
-        val apks = findUpdateApks(updatesDirPath)
-        return apks.joinToString(";") { "${it.name}|${it.length()}|${it.lastModified()}" }
     }
 
     suspend fun queryLaunchableInstalledApps(): List<InstalledAppInfo> = withContext(Dispatchers.IO) {

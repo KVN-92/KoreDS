@@ -54,7 +54,12 @@ data class PortableNonSecretSettings(
     val customMediaPath: String? = null,
     val useSecondaryRomsPath: Boolean? = null,
     val secondaryRomsPath: String? = null,
-    val homeHubConfigJson: String? = null
+    val homeHubConfigJson: String? = null,
+    val dualScreenBrightnessSplit: Boolean = false,
+    val topScreenBrightness: Int = 180,
+    val bottomScreenBrightness: Int = 180,
+    val consoleBackdropStyle: String = com.example.data.local.ConsoleBackdropStyle.SILK_WAVES.name,
+    val consoleSoundPack: String = com.example.data.local.ConsoleSoundPack.TACTILE_CONSOLE.name
 )
 
 @JsonClass(generateAdapter = true)
@@ -179,7 +184,12 @@ object FullBackupCodec {
             customMediaPath = settings.customMediaPath,
             useSecondaryRomsPath = settings.useSecondaryRomsPath,
             secondaryRomsPath = settings.secondaryRomsPath,
-            homeHubConfigJson = settings.homeHubConfigJson.takeIf { it.isNotBlank() }
+            homeHubConfigJson = settings.homeHubConfigJson.takeIf { it.isNotBlank() },
+            dualScreenBrightnessSplit = settings.dualScreenBrightnessSplit,
+            topScreenBrightness = settings.topScreenBrightness,
+            bottomScreenBrightness = settings.bottomScreenBrightness,
+            consoleBackdropStyle = settings.consoleBackdropStyle.name,
+            consoleSoundPack = settings.consoleSoundPack.name
         )
 
         val portableConsoles = consoleOverrides

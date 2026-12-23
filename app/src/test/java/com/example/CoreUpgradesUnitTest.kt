@@ -35,10 +35,13 @@ import com.example.feature.shell.ControllerRouteDecision
 import com.example.feature.shell.GridNavEvent
 import com.example.feature.shell.LandscapeTopBarStateMachine
 import com.example.feature.shell.NavDirection
+import com.example.feature.shell.SettingsCategory
 import com.example.feature.shell.ShellInputMode
 import com.example.model.ConsoleCatalog
 import com.example.model.SecondScreenLaunchPolicy
 import com.example.system.AppRefreshRate
+import com.example.ui.dualscreen.DualScreenBrightnessMath
+import com.example.ui.dualscreen.DualScreenSessionBridge
 import com.example.util.RomHasher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -895,6 +898,172 @@ class CoreUpgradesUnitTest {
         } finally {
             scope.cancel()
         }
+    }
+
+    @Test
+    fun dualScreenBrightnessMath_syncedAndSplitWithOledDimFallback() {
+        val synced = DualScreenBrightnessMath.compute(
+            isDualScreenActive = true,
+            isSplitEnabled = false,
+            syncedBrightnessLevel = 160,
+            topScreenBrightness = 240,
+            bottomScreenBrightness = 60,
+            swapScreens = false
+        )
+        assertFalse(synced.isSplitActive)
+        assertEquals(160, synced.systemHardwareLevel)
+        assertEquals(DualScreenBrightnessMath.BRIGHTNESS_OVERRIDE_NONE, synced.primaryWindowBrightness, 0.001f)
+        assertEquals(DualScreenBrightnessMath.BRIGHTNESS_OVERRIDE_NONE, synced.secondaryWindowBrightness, 0.001f)
+        assertEquals(0f, synced.primaryOledDimAlpha, 0.001f)
+        assertEquals(0f, synced.secondaryOledDimAlpha, 0.001f)
+
+        val splitSingleScreen = DualScreenBrightnessMath.compute(
+            isDualScreenActive = false,
+            isSplitEnabled = true,
+            syncedBrightnessLevel = 120,
+            topScreenBrightness = 255,
+            bottomScreenBrightness = 10,
+            swapScreens = false
+        )
+        assertFalse(splitSingleScreen.isSplitActive)
+        assertEquals(120, splitSingleScreen.systemHardwareLevel)
+
+        val splitNormal = DualScreenBrightnessMath.compute(
+            isDualScreenActive = true,
+            isSplitEnabled = true,
+            syncedBrightnessLevel = 150,
+            topScreenBrightness = 255,
+            bottomScreenBrightness = 10,
+            swapScreens = false
+        )
+        assertTrue(splitNormal.isSplitActive)
+        assertEquals(255, splitNormal.systemHardwareLevel)
+        assertEquals(1.0f, splitNormal.primaryWindowBrightness, 0.01f)
+        assertEquals(0f, splitNormal.primaryOledDimAlpha, 0.001f)
+        assertTrue(splitNormal.secondaryOledDimAlpha > 0f)
+        assertTrue(splitNormal.secondaryOledDimAlpha <= DualScreenBrightnessMath.MAX_OLED_DIM_ALPHA)
+
+        val splitSwapped = DualScreenBrightnessMath.compute(
+            isDualScreenActive = true,
+            isSplitEnabled = true,
+            syncedBrightnessLevel = 150,
+            topScreenBrightness = 255,
+            bottomScreenBrightness = 10,
+            swapScreens = true
+        )
+        assertTrue(splitSwapped.primaryOledDimAlpha > 0f)
+        assertTrue(splitSwapped.primaryOledDimAlpha <= DualScreenBrightnessMath.MAX_OLED_DIM_ALPHA)
+        assertEquals(0f, splitSwapped.secondaryOledDimAlpha, 0.001f)
+        assertEquals(1.0f, splitSwapped.secondaryWindowBrightness, 0.01f)
+    }
+
+    @Test
+    fun dualScreenSessionBridge_preventsLaunchLoopsAndRespectsSuppression() {
+        try {
+            DualScreenSessionBridge.resetForTesting()
+            assertTrue(
+                DualScreenSessionBridge.shouldLaunchSecondaryHome(
+                    nowMs = 1_000L,
+                    dualScreenAllowed = true,
+                    manualSleepActive = false,
+                    hasSecondaryDisplay = true
+                )
+            )
+
+            // Suppressed or sleeping or already resumed blocks launch
+            DualScreenSessionBridge.suppressSecondaryHomeAutoLaunch = true
+            assertFalse(
+                DualScreenSessionBridge.shouldLaunchSecondaryHome(
+                    nowMs = 1_000L,
+                    dualScreenAllowed = true,
+                    manualSleepActive = false,
+                    hasSecondaryDisplay = true
+                )
+            )
+            DualScreenSessionBridge.suppressSecondaryHomeAutoLaunch = false
+            assertFalse(
+                DualScreenSessionBridge.shouldLaunchSecondaryHome(
+                    nowMs = 1_000L,
+                    dualScreenAllowed = true,
+                    manualSleepActive = true,
+                    hasSecondaryDisplay = true
+                )
+            )
+            DualScreenSessionBridge.isSecondaryHomeResumed = true
+            assertFalse(
+                DualScreenSessionBridge.shouldLaunchSecondaryHome(
+                    nowMs = 1_000L,
+                    dualScreenAllowed = true,
+                    manualSleepActive = false,
+                    hasSecondaryDisplay = true
+                )
+            )
+            DualScreenSessionBridge.isSecondaryHomeResumed = false
+
+            // Launch cooldown (1500ms)
+            DualScreenSessionBridge.recordSecondaryHomeLaunch(2_000L)
+            assertFalse(
+                DualScreenSessionBridge.shouldLaunchSecondaryHome(
+                    nowMs = 3_000L,
+                    dualScreenAllowed = true,
+                    manualSleepActive = false,
+                    hasSecondaryDisplay = true
+                )
+            )
+            assertTrue(
+                DualScreenSessionBridge.shouldLaunchSecondaryHome(
+                    nowMs = 3_600L,
+                    dualScreenAllowed = true,
+                    manualSleepActive = false,
+                    hasSecondaryDisplay = true
+                )
+            )
+
+            // MainActivity bring-to-front resumed guard and 1200ms cooldown
+            assertTrue(DualScreenSessionBridge.shouldBringMainToFront(nowMs = 4_000L))
+            DualScreenSessionBridge.isMainActivityResumed = true
+            assertFalse(DualScreenSessionBridge.shouldBringMainToFront(nowMs = 4_000L))
+            DualScreenSessionBridge.isMainActivityResumed = false
+            DualScreenSessionBridge.recordMainBringToFront(4_000L)
+            assertFalse(DualScreenSessionBridge.shouldBringMainToFront(nowMs = 4_900L))
+            assertTrue(DualScreenSessionBridge.shouldBringMainToFront(nowMs = 5_300L))
+        } finally {
+            DualScreenSessionBridge.resetForTesting()
+        }
+    }
+
+    @Test
+    fun settingsCategories_hasTenBalancedCategoriesAndBackupRoundTrip() {
+        assertEquals(10, SettingsCategory.entries.size)
+        assertEquals(SettingsCategory.DISPLAY, SettingsCategory.entries.first())
+
+        val settings = UserSettings(
+            rootRomsPath = "/storage/emulated/0/KoreDS/ROMs",
+            buttonLayout = FaceButtonLayout.NINTENDO,
+            focusHapticsEnabled = true,
+            rommBaseUrl = "",
+            rommAuthMode = RommAuthMode.OAUTH,
+            rommUsername = "",
+            rommAccessToken = "",
+            rommApiToken = "",
+            raUsername = "",
+            raApiKey = "",
+            dualScreenBrightnessSplit = true,
+            topScreenBrightness = 220,
+            bottomScreenBrightness = 75
+        )
+        val json = FullBackupCodec.serialize(
+            settings = settings,
+            consoleOverrides = emptyList(),
+            games = emptyList(),
+            collections = emptyList(),
+            collectionRefs = emptyList(),
+            exportedAtMs = 12345L
+        )
+        val parsed = FullBackupCodec.deserialize(json)
+        assertTrue(parsed.settings.dualScreenBrightnessSplit)
+        assertEquals(220, parsed.settings.topScreenBrightness)
+        assertEquals(75, parsed.settings.bottomScreenBrightness)
     }
 
     private fun sampleGame(

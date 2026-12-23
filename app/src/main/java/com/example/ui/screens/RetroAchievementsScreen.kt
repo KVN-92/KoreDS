@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,7 +29,6 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -89,6 +87,7 @@ import com.example.util.UiSoundEngine
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
+import coil.request.ImageRequest
 
 @Composable
 fun RetroAchievementsScreen(
@@ -633,8 +632,16 @@ private fun RaProfileHeroCard(profile: RaUserProfile) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                val raCtx = LocalContext.current
+                val avatarRequest = remember(profile.avatarUrl) {
+                    ImageRequest.Builder(raCtx)
+                        .data(profile.avatarUrl)
+                        .size(128, 128)
+                        .crossfade(120)
+                        .build()
+                }
                 AsyncImage(
-                    model = profile.avatarUrl,
+                    model = avatarRequest,
                     contentDescription = profile.username,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -782,8 +789,16 @@ private fun RecentUnlockCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val badgeCtx = LocalContext.current
+            val badgeRequest = remember(unlock.badgeUrl) {
+                ImageRequest.Builder(badgeCtx)
+                    .data(unlock.badgeUrl)
+                    .size(128, 128)
+                    .crossfade(120)
+                    .build()
+            }
             AsyncImage(
-                model = unlock.badgeUrl,
+                model = badgeRequest,
                 contentDescription = unlock.title,
                 modifier = Modifier
                     .size(46.dp)
@@ -878,8 +893,15 @@ private fun PlayedGameCompletionCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val iconRequest = remember(item.iconUrl) {
+                ImageRequest.Builder(context)
+                    .data(item.iconUrl)
+                    .size(128, 128)
+                    .crossfade(120)
+                    .build()
+            }
             AsyncImage(
-                model = item.iconUrl,
+                model = iconRequest,
                 contentDescription = item.title,
                 modifier = Modifier
                     .size(if (compactDualRow) 44.dp else 52.dp)

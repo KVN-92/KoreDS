@@ -26,6 +26,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -35,7 +36,17 @@ import kotlin.math.abs
 @Config(sdk = [36])
 class ExampleRobolectricTest {
 
-    @get:Rule
+    @get:Rule(order = 0)
+    val onboardingBypassRule = object : ExternalResource() {
+        override fun before() {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            runBlocking {
+                AppContainer.getInstance(context).preferences.setOnboardingCompleted(true)
+            }
+        }
+    }
+
+    @get:Rule(order = 1)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
@@ -221,8 +232,10 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("controller_prompt_bar").assertDoesNotExist()
 
-        // Controller input immediately shows the slim bottom console prompt bar (no 600ms idle hide delay)
+        // Controller input immediately hides the bottom prompt bar; it fades in after 1s idle
         dispatchKeyPress(KeyEvent.KEYCODE_DPAD_LEFT)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("corner_prompt_bottom_left").assertDoesNotExist()
         composeRule.waitUntil(timeoutMillis = 3000) {
             composeRule.onAllNodes(hasTestTag("corner_prompt_bottom_left")).fetchSemanticsNodes().isNotEmpty() &&
                 composeRule.onAllNodes(hasTestTag("corner_prompt_bottom_right")).fetchSemanticsNodes().isNotEmpty()
@@ -239,18 +252,27 @@ class ExampleRobolectricTest {
         val rightBounds = rightNode.fetchSemanticsNode().boundsInRoot
         assertTrue("Bottom-left pill should sit left of bottom-right pill", leftBounds.right < rightBounds.left)
 
+        // Opening Quick Settings Blade keeps bottom corner prompts hidden
+        dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_START)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("corner_prompt_bottom_left").assertDoesNotExist()
+        dispatchKeyPress(KeyEvent.KEYCODE_BACK)
+        composeRule.waitForIdle()
+
         // Touching the primary screen switches to TOUCH mode and keeps corner prompts hidden
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tab_emulators").performClick()
+        composeRule.onNodeWithTag("settings_tab_emulators").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("corner_prompt_bottom_left").assertDoesNotExist()
         composeRule.onNodeWithTag("corner_prompt_bottom_right").assertDoesNotExist()
 
-        // Pressing a controller key switches back to CONTROLLER mode; on Emulators bottom row,
-        // corner prompts appear immediately at 25% overlap ghosting alpha (0.25f)
+        // Pressing a controller key switches back to CONTROLLER mode; after 1s idle on Emulators bottom row,
+        // corner prompts appear at 25% overlap ghosting alpha (0.25f)
         dispatchKeyPress(KeyEvent.KEYCODE_DPAD_RIGHT)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("corner_prompt_bottom_left").assertDoesNotExist()
         composeRule.waitUntil(timeoutMillis = 3000) {
             val nodes = composeRule.onAllNodes(hasTestTag("corner_prompt_bottom_left")).fetchSemanticsNodes()
             nodes.isNotEmpty() &&
@@ -292,7 +314,7 @@ class ExampleRobolectricTest {
             composeRule.waitForIdle()
 
             // Navigate to dedicated Game Companion category in Settings rail
-            composeRule.onNodeWithTag("settings_tab_game_companion").performClick()
+            composeRule.onNodeWithTag("settings_tab_game_companion").performScrollTo().performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("settings_game_companion_studio").assertIsDisplayed()
             composeRule.onNodeWithTag("companion_studio_overlay_switch").assertIsDisplayed().assertIsOn()
@@ -334,7 +356,7 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("settings_immersive_mode_switch").assertIsDisplayed().assertIsOn()
         composeRule.onNodeWithTag("settings_row_immersive_mode")
             .assert(SemanticsMatcher.expectValue(SettingsRowFocusedKey, false))
-        composeRule.onNodeWithTag("settings_tab_updates_about").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_tab_updates_about").performScrollTo().assertIsDisplayed()
 
         // 2. Press D-pad Right -> shrinks rail to 56.dp icons (CATEGORY_CONTENT) and focuses Row 0
         dispatchKeyPress(KeyEvent.KEYCODE_DPAD_RIGHT)
@@ -367,13 +389,16 @@ class ExampleRobolectricTest {
             }.getOrDefault(false)
         }
 
-        // 4. R1 is disabled in Settings General (does NOT jump categories or pages; L2/R2 switches top-level pages)
+        // 4. R1/L1 steps Settings categories (DISPLAY -> APPEARANCE -> DISPLAY)
         dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_R1)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_per_page_themes_switch").assertIsDisplayed()
+        dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_L1)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_immersive_mode_switch").assertIsDisplayed()
 
         // 5. Tapping any icon on the shrunk 56.dp rail re-expands the 30% rail and selects that category
-        composeRule.onNodeWithTag("settings_tab_controller").performClick()
+        composeRule.onNodeWithTag("settings_tab_controller").performScrollTo().performClick()
         composeRule.waitForIdle()
         val reExpandedWidth = composeRule.onNodeWithTag("settings_category_rail")
             .fetchSemanticsNode().boundsInRoot.width
@@ -386,7 +411,7 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("settings_category_rail").assertIsDisplayed()
 
         // 7. Toggling Show Cloud Page OFF hides tab_cloud_library while tab_downloads stays visible
-        composeRule.onNodeWithTag("settings_tab_general").performClick()
+        composeRule.onNodeWithTag("settings_tab_home_hub").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_show_cloud_switch").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
@@ -404,6 +429,16 @@ class ExampleRobolectricTest {
         assertTrue(
             "MainActivity should register CATEGORY_HOME to act as a default Home launcher",
             matches.any { it.activityInfo.packageName == context.packageName }
+        )
+        val secondaryHomeIntent = android.content.Intent(android.content.Intent.ACTION_MAIN)
+            .addCategory(android.content.Intent.CATEGORY_SECONDARY_HOME)
+        val secondaryMatches = context.packageManager.queryIntentActivities(secondaryHomeIntent, 0)
+        assertTrue(
+            "SecondaryHomeActivity should register CATEGORY_SECONDARY_HOME",
+            secondaryMatches.any {
+                it.activityInfo.packageName == context.packageName &&
+                    it.activityInfo.name.endsWith(".SecondaryHomeActivity")
+            }
         )
     }
 
@@ -487,7 +522,7 @@ class ExampleRobolectricTest {
             // 3. Navigate via Settings -> Emulators -> controller Confirm into Emulator Manager
             composeRule.onNodeWithTag("tab_settings").performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithTag("settings_tab_emulators").performClick()
+            composeRule.onNodeWithTag("settings_tab_emulators").performScrollTo().performClick()
             composeRule.waitForIdle()
 
             // Default Nintendo layout now auto-enables swapPhysicalAbSignals: KEYCODE_BUTTON_A = Confirm, KEYCODE_BUTTON_B = Back
@@ -513,8 +548,16 @@ class ExampleRobolectricTest {
             }
             composeRule.onNodeWithTag("unified_emulator_picker_dialog").assertIsDisplayed()
 
-            // Press R1 inside picker to switch tab to Standalone, then Confirm to assign & close picker
+            // Press R1 inside picker to switch tab to Standalone: strict local-only mode shows recommendations and refuses to assign uninstalled emulators
             dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_R1)
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("picker_recommended_standalone_section").assertIsDisplayed()
+            dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_A)
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("unified_emulator_picker_dialog").assertIsDisplayed()
+
+            // Switch back to Auto with L1, then Confirm to assign Auto & close picker cleanly
+            dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_L1)
             composeRule.waitForIdle()
             dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_A)
             composeRule.waitUntil(timeoutMillis = 3000) {
@@ -678,7 +721,7 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("settings_tab_updates_about").performClick()
+        composeRule.onNodeWithTag("settings_tab_updates_about").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         // Repo and token input boxes are removed cleanly
@@ -807,7 +850,7 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
 
         // Navigate rail to Game Companion (General -> Controller -> Game Companion) and enter content pane
-        composeRule.onNodeWithTag("settings_tab_game_companion").performClick()
+        composeRule.onNodeWithTag("settings_tab_game_companion").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_game_companion_studio").assertIsDisplayed()
 
@@ -864,7 +907,7 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tab_emulators").performClick()
+        composeRule.onNodeWithTag("settings_tab_emulators").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_open_emulator_manager_button").performClick()
         composeRule.waitForIdle()
@@ -891,8 +934,8 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.waitForIdle()
 
-        // Enter General content pane
-        dispatchKeyPress(KeyEvent.KEYCODE_DPAD_RIGHT)
+        // Select Home Hub category (enters Home Hub content pane)
+        composeRule.onNodeWithTag("settings_tab_home_hub").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         // Step down until Home Hub Transparent Glass Cards row is focused
@@ -933,6 +976,8 @@ class ExampleRobolectricTest {
     fun settingsGeneralOsAppearance_accentBackdropAndReduceMotionToggleCleanly() {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("tab_settings").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_tab_appearance").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         // Per-Page Colored Themes defaults ON -> click toggles OFF
@@ -990,13 +1035,13 @@ class ExampleRobolectricTest {
         // 2. Settings -> Storage has SAF folder picker button and NO raw path text input
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tab_storage_backup").performClick()
+        composeRule.onNodeWithTag("settings_tab_storage_artwork").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_browse_root_button").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_workspace_root_input").assertDoesNotExist()
 
         // 3. Settings -> Controller: Xbox turns swap A/B OFF, AYN turns swap A/B back ON
-        composeRule.onNodeWithTag("settings_tab_controller").performClick()
+        composeRule.onNodeWithTag("settings_tab_controller").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("button_layout_xbox").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
@@ -1012,6 +1057,24 @@ class ExampleRobolectricTest {
                 true
             }.getOrDefault(false)
         }
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w960dp-h540dp-land")
+    fun settingsUpdatesAbout_rerunSetupWizardOpensAndExitsBackToSettings() {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tab_settings").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_tab_updates_about").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("rerun_setup_wizard_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("onboarding_wizard_overlay").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("onboarding_back_to_settings_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("onboarding_wizard_overlay").assertDoesNotExist()
     }
 
     private fun dispatchKeyPress(keyCode: Int) {

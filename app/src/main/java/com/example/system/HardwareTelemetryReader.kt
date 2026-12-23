@@ -11,11 +11,13 @@ import android.os.Environment
 import android.os.HardwarePropertiesManager
 import android.os.StatFs
 import android.view.Display
+import androidx.compose.runtime.Immutable
 import com.example.core.storage.KoreWorkspaceManager
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+@Immutable
 data class HardwareTelemetrySnapshot(
     val batteryPercent: Int = 0,
     val isCharging: Boolean = false,
@@ -66,6 +68,18 @@ object HardwareTelemetryReader {
     private val EXCLUDED_THERMAL_TOKENS = listOf(
         "battery", "bms", "charger", "usb", "pmic", "step", "virtual"
     )
+
+    @Volatile
+    private var cachedThermalZones: List<Pair<File, Boolean>>? = null
+
+    @Volatile
+    private var cachedCpuFreqFiles: List<File>? = null
+
+    @Volatile
+    private var cachedGpuFreqFile: File? = null
+
+    @Volatile
+    private var gpuFreqProbed: Boolean = false
 
     fun readSnapshot(context: Context, rootRomsPath: String): HardwareTelemetrySnapshot {
         val batteryIntent = runCatching {
@@ -123,9 +137,9 @@ object HardwareTelemetryReader {
         return celsius.takeIf { it in 15f..120f }
     }
 
-    private fun readSocTemperatureCelsius(context: Context): Float? {
-        var bestPreferred: Float? = null
-        var bestFallback: Float? = null
+    private fun probeThermalZones(): List<Pair<File, Boolean>> {
+        cachedThermalZones?.let { return it }
+        val discovered = mutableListOf<Pair<File, Boolean>>()
         runCatching {
             for (idx in 0..48) {
                 val zoneDir = File("/sys/class/thermal/thermal_zone$idx")
@@ -134,16 +148,30 @@ object HardwareTelemetryReader {
                     File(zoneDir, "type").readText().trim().lowercase()
                 }.getOrDefault("")
                 if (EXCLUDED_THERMAL_TOKENS.any { token -> typeStr.contains(token) }) continue
-                val rawTemp = runCatching {
-                    File(zoneDir, "temp").readText().trim().toFloatOrNull()
-                }.getOrNull() ?: continue
-                val tempC = normalizeThermalTemp(rawTemp) ?: continue
+                val tempFile = File(zoneDir, "temp")
+                if (!tempFile.exists()) continue
                 val isPreferred = PREFERRED_THERMAL_TOKENS.any { token -> typeStr.contains(token) }
-                if (isPreferred) {
-                    if (bestPreferred == null || tempC > bestPreferred!!) bestPreferred = tempC
-                } else {
-                    if (bestFallback == null || tempC > bestFallback!!) bestFallback = tempC
-                }
+                discovered += tempFile to isPreferred
+            }
+        }
+        cachedThermalZones = discovered
+        return discovered
+    }
+
+    private fun readSocTemperatureCelsius(context: Context): Float? {
+        var bestPreferred: Float? = null
+        var bestFallback: Float? = null
+        for ((tempFile, isPreferred) in probeThermalZones()) {
+            val rawTemp = runCatching {
+                tempFile.readText().trim().toFloatOrNull()
+            }.getOrNull() ?: continue
+            val tempC = normalizeThermalTemp(rawTemp) ?: continue
+            if (isPreferred) {
+                val cur = bestPreferred
+                if (cur == null || tempC > cur) bestPreferred = tempC
+            } else {
+                val cur = bestFallback
+                if (cur == null || tempC > cur) bestFallback = tempC
             }
         }
         bestPreferred?.let { return it }
@@ -164,20 +192,28 @@ object HardwareTelemetryReader {
         return null
     }
 
-    private fun readCpuMaxGhz(): Float? {
-        var maxKhz = 0L
+    private fun probeCpuFreqFiles(): List<File> {
+        cachedCpuFreqFiles?.let { return it }
+        val files = mutableListOf<File>()
         runCatching {
             for (cpu in 0..15) {
                 val scaling = File("/sys/devices/system/cpu/cpu$cpu/cpufreq/scaling_cur_freq")
                 val fallback = File("/sys/devices/system/cpu/cpu$cpu/cpufreq/cpuinfo_cur_freq")
-                val target = when {
-                    scaling.exists() -> scaling
-                    fallback.exists() -> fallback
-                    else -> continue
+                when {
+                    scaling.exists() -> files += scaling
+                    fallback.exists() -> files += fallback
                 }
-                val khz = runCatching { target.readText().trim().toLongOrNull() }.getOrNull() ?: continue
-                if (khz > maxKhz) maxKhz = khz
             }
+        }
+        cachedCpuFreqFiles = files
+        return files
+    }
+
+    private fun readCpuMaxGhz(): Float? {
+        var maxKhz = 0L
+        for (target in probeCpuFreqFiles()) {
+            val khz = runCatching { target.readText().trim().toLongOrNull() }.getOrNull() ?: continue
+            if (khz > maxKhz) maxKhz = khz
         }
         if (maxKhz <= 0L) return null
         return (maxKhz / 1_000_000f).takeIf { it in 0.1f..6.5f }
@@ -194,6 +230,11 @@ object HardwareTelemetryReader {
     }
 
     private fun readGpuMhz(): Int? {
+        if (gpuFreqProbed) {
+            val file = cachedGpuFreqFile ?: return null
+            val raw = runCatching { file.readText().trim().toLongOrNull() }.getOrNull() ?: return null
+            return normalizeGpuFreqToMhz(raw)
+        }
         val candidates = mutableListOf(
             File("/sys/class/kgsl/kgsl-3d0/gpuclk"),
             File("/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq")
@@ -215,8 +256,14 @@ object HardwareTelemetryReader {
             val raw = runCatching {
                 if (file.exists()) file.readText().trim().toLongOrNull() else null
             }.getOrNull() ?: continue
-            normalizeGpuFreqToMhz(raw)?.let { return it }
+            val mhz = normalizeGpuFreqToMhz(raw)
+            if (mhz != null) {
+                cachedGpuFreqFile = file
+                gpuFreqProbed = true
+                return mhz
+            }
         }
+        gpuFreqProbed = true
         return null
     }
 

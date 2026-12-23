@@ -95,6 +95,13 @@ class AppContainer(context: Context) {
     val githubUpdateClient: GitHubUpdateClient by lazy {
         GitHubUpdateClient(networkProvider.apiClient)
     }
+    val obtainiumPackRepository: com.example.data.launcher.ObtainiumPackRepository by lazy {
+        com.example.data.launcher.ObtainiumPackRepository(
+            context = appContext,
+            preferences = preferences,
+            httpClient = networkProvider.apiClient
+        )
+    }
 
     val permissionsManager: SystemPermissionsManager by lazy {
         SystemPermissionsManager(appContext)

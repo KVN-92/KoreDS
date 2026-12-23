@@ -1,8 +1,10 @@
 package com.example
 
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.hardware.input.InputManager
 import android.os.Bundle
 import android.view.InputDevice
@@ -15,6 +17,7 @@ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
@@ -22,6 +25,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.Color
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -45,6 +51,7 @@ import com.example.feature.gamecompanion.SpeedrunInputToken
 import com.example.feature.gamecompanion.SpeedrunShortcutMatcher
 import com.example.feature.library.LibraryShelf
 import com.example.feature.library.LocalLibraryViewModel
+import com.example.feature.onboarding.OnboardingAccountModal
 import com.example.feature.retroachievements.RetroAchievementsViewModel
 import com.example.feature.settings.SettingsViewModel
 import com.example.feature.shell.ControllerInputRouter
@@ -67,7 +74,9 @@ import com.example.system.RefreshRateController
 import com.example.ui.components.LocalTopScreenModalHost
 import com.example.ui.components.TopScreenModalHostState
 import com.example.ui.components.TopScreenModalOverlayHost
+import com.example.ui.dualscreen.DualScreenBrightnessMath
 import com.example.ui.dualscreen.DualScreenController
+import com.example.ui.dualscreen.DualScreenSessionBridge
 import com.example.ui.theme.KoreDSTheme
 import com.example.util.HapticHelper
 import com.example.util.UiSoundEffect
@@ -100,10 +109,23 @@ class MainActivity : ComponentActivity() {
 
     private var dualScreenController: DualScreenController? = null
     private var inputManager: InputManager? = null
+    private var screenWakeReceiverRegistered: Boolean = false
     private val inputDeviceListener = object : InputManager.InputDeviceListener {
         override fun onInputDeviceAdded(deviceId: Int) = refreshExternalKeyboardStatus()
         override fun onInputDeviceRemoved(deviceId: Int) = refreshExternalKeyboardStatus()
         override fun onInputDeviceChanged(deviceId: Int) = refreshExternalKeyboardStatus()
+    }
+    private val screenWakeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            if (action == Intent.ACTION_SCREEN_ON || action == Intent.ACTION_USER_PRESENT) {
+                dualScreenController?.reclaimSecondaryDisplay(
+                    forceReattach = true,
+                    wakeFromSleep = false,
+                    ensureSecondaryHomeTop = com.example.ui.dualscreen.DualScreenSessionBridge.isMainActivityResumed
+                )
+            }
+        }
     }
 
     private fun refreshExternalKeyboardStatus() {
@@ -126,6 +148,8 @@ class MainActivity : ComponentActivity() {
                     NavDirection.RIGHT -> GridNavEvent.MOVE_RIGHT
                 }
                 when {
+                    settingsViewModel.onboardingState.value.isActive &&
+                        !shellViewModel.isSettingsTextEditing.value -> shellViewModel.emitOnboardingNavEvent(gridEvent)
                     settingsViewModel.activeWhatsNewSplash.value != null -> shellViewModel.emitWhatsNewNavEvent(gridEvent)
                     shellViewModel.isQuickSettingsBladeOpen.value -> shellViewModel.emitBladeNavEvent(gridEvent)
                     isSettingsNavLocked() -> shellViewModel.emitSettingsNavEvent(gridEvent)
@@ -153,6 +177,7 @@ class MainActivity : ComponentActivity() {
                 shellViewModel.onUserActivityForCornerPrompts()
                 val pageEvent = if (deltaPages < 0) GridNavEvent.PAGE_UP else GridNavEvent.PAGE_DOWN
                 when {
+                    settingsViewModel.onboardingState.value.isActive -> shellViewModel.emitOnboardingNavEvent(pageEvent)
                     shellViewModel.isQuickSettingsBladeOpen.value -> shellViewModel.emitBladeNavEvent(pageEvent)
                     isSettingsNavLocked() -> shellViewModel.emitSettingsNavEvent(pageEvent)
                     isPrimaryPageNavLocked() -> shellViewModel.emitGridNavEvent(pageEvent)
@@ -171,6 +196,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleControllerTap(button: TapHoldButton) {
+        if (settingsViewModel.onboardingState.value.isActive) return
         val s = settingsViewModel.settings.value
         val currentTab = shellViewModel.currentTab.value
         val emuManagerOpen = isEmulatorManagerOpen()
@@ -397,6 +423,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isPrimaryPageNavLocked(): Boolean {
+        if (settingsViewModel.onboardingState.value.isActive) return false
         if (currentFocus is EditText) return false
         if (shellViewModel.isSettingsTextEditing.value) return false
         if (shellViewModel.isCompanionSearchEditing.value) return false
@@ -447,6 +474,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isSettingsNavLocked(): Boolean {
+        if (settingsViewModel.onboardingState.value.isActive) return false
         if (currentFocus is EditText || shellViewModel.isSettingsTextEditing.value) return false
         if (shellViewModel.currentTab.value != KoreTab.SETTINGS || shellViewModel.showEmulatorManager.value) {
             return false
@@ -463,7 +491,8 @@ class MainActivity : ComponentActivity() {
 
     private fun handleTopLevelPageSwitch(delta: Int) {
         val s = settingsViewModel.settings.value
-        if (shellViewModel.isQuickSettingsBladeOpen.value ||
+        if (settingsViewModel.onboardingState.value.isActive ||
+            shellViewModel.isQuickSettingsBladeOpen.value ||
             settingsViewModel.activeWhatsNewSplash.value != null ||
             settingsViewModel.controllerTesterState.value.isCapturing ||
             currentFocus is EditText ||
@@ -522,7 +551,10 @@ class MainActivity : ComponentActivity() {
         shellViewModel.refreshQuickStatus()
         libraryViewModel.recordForegroundPlaytimeOnResume()
         libraryViewModel.pruneUninstalledPinnedAndroidApps()
-        libraryViewModel.rescanEmulators(silent = true, respectCooldown = true)
+        libraryViewModel.rescanEmulators(
+            silent = true,
+            respectCooldown = !libraryViewModel.shouldImmediateRescanOnResume()
+        )
         libraryViewModel.checkForPendingLibraryChanges()
         settingsViewModel.refreshHardwareTelemetry()
         homeHubViewModel.onHostResumed(this)
@@ -547,6 +579,28 @@ class MainActivity : ComponentActivity() {
         if (settingsViewModel.pendingFullBackupRestore.value != null) {
             settingsViewModel.cancelFullBackupRestore()
             UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
+            return true
+        }
+        val obState = settingsViewModel.onboardingState.value
+        if (obState.isActive) {
+            when {
+                obState.activeAccountModal != OnboardingAccountModal.NONE -> {
+                    settingsViewModel.setOnboardingAccountModal(OnboardingAccountModal.NONE)
+                    UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
+                }
+                obState.showSkipConfirmDialog -> {
+                    settingsViewModel.setOnboardingShowSkipConfirm(false)
+                    UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
+                }
+                obState.currentStep.index > 0 -> {
+                    settingsViewModel.stepOnboarding(-1)
+                    UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
+                }
+                obState.isRerunFromSettings -> {
+                    settingsViewModel.exitOnboardingBackToSettings()
+                    UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
+                }
+            }
             return true
         }
         if (settingsViewModel.activeWhatsNewSplash.value != null) {
@@ -678,7 +732,9 @@ class MainActivity : ComponentActivity() {
                         atmosphericBackdrop = secondarySettings.atmosphericBackdropEnabled,
                         reduceMotion = secondarySettings.reduceMotion,
                         activeTab = secondaryTab,
-                        perPageThemesEnabled = secondarySettings.perPageThemesEnabled
+                        perPageThemesEnabled = secondarySettings.perPageThemesEnabled,
+                        backdropStyle = secondarySettings.consoleBackdropStyle,
+                        soundPack = secondarySettings.effectiveSoundPack
                     ) {
                         SecondaryDisplayHost(
                             shellViewModel = shellViewModel,
@@ -708,7 +764,9 @@ class MainActivity : ComponentActivity() {
                         atmosphericBackdrop = overlaySettings.atmosphericBackdropEnabled,
                         reduceMotion = overlaySettings.reduceMotion,
                         activeTab = overlayTab,
-                        perPageThemesEnabled = overlaySettings.perPageThemesEnabled
+                        perPageThemesEnabled = overlaySettings.perPageThemesEnabled,
+                        backdropStyle = overlaySettings.consoleBackdropStyle,
+                        soundPack = overlaySettings.effectiveSoundPack
                     ) {
                         val overlayModalHost = remember { TopScreenModalHostState() }
                         Box(modifier = Modifier.fillMaxSize()) {
@@ -746,16 +804,76 @@ class MainActivity : ComponentActivity() {
             }
         )
 
+        if (!screenWakeReceiverRegistered) {
+            val wakeFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            runCatching {
+                ContextCompat.registerReceiver(
+                    this,
+                    screenWakeReceiver,
+                    wakeFilter,
+                    ContextCompat.RECEIVER_NOT_EXPORTED
+                )
+                screenWakeReceiverRegistered = true
+            }
+        }
+        DualScreenSessionBridge.onSecondaryHomeWoke = {
+            runOnUiThread {
+                if (DualScreenSessionBridge.isMainActivityResumed) {
+                    dualScreenController?.reclaimSecondaryDisplay(
+                        forceReattach = true,
+                        wakeFromSleep = true,
+                        ensureSecondaryHomeTop = false
+                    )
+                }
+            }
+        }
+
         setContent {
             val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
             val hardwareSecondary by shellViewModel.hardwareSecondaryConnected.collectAsStateWithLifecycle()
             val isCompanionSearchEditing by shellViewModel.isCompanionSearchEditing.collectAsStateWithLifecycle()
             val currentTab by shellViewModel.currentTab.collectAsStateWithLifecycle()
             val isQuickBladeOpen by shellViewModel.isQuickSettingsBladeOpen.collectAsStateWithLifecycle()
+            val deviceQuickStatus by shellViewModel.deviceQuickStatus.collectAsStateWithLifecycle()
 
             val isDualScreenActive = settings.isDualScreenModeActive(hardwareSecondary)
             val useHardwareDualScreen = isDualScreenActive && hardwareSecondary
             val swapHardwareScreens = useHardwareDualScreen && settings.swapPrimaryAndSecondaryScreens
+
+            val brightnessPlan = remember(
+                isDualScreenActive,
+                settings.dualScreenBrightnessSplit,
+                deviceQuickStatus.brightnessLevel,
+                settings.topScreenBrightness,
+                settings.bottomScreenBrightness,
+                swapHardwareScreens
+            ) {
+                DualScreenBrightnessMath.compute(
+                    isDualScreenActive = isDualScreenActive,
+                    isSplitEnabled = settings.dualScreenBrightnessSplit,
+                    syncedBrightnessLevel = deviceQuickStatus.brightnessLevel,
+                    topScreenBrightness = settings.topScreenBrightness,
+                    bottomScreenBrightness = settings.bottomScreenBrightness,
+                    swapScreens = swapHardwareScreens
+                )
+            }
+
+            LaunchedEffect(brightnessPlan) {
+                window?.let { win ->
+                    val lp = win.attributes
+                    if (lp.screenBrightness != brightnessPlan.primaryWindowBrightness) {
+                        lp.screenBrightness = brightnessPlan.primaryWindowBrightness
+                        win.attributes = lp
+                    }
+                }
+                dualScreenController?.setSecondaryBrightness(
+                    windowBrightness = brightnessPlan.secondaryWindowBrightness,
+                    oledDimAlpha = brightnessPlan.secondaryOledDimAlpha
+                )
+            }
 
             LaunchedEffect(settings.appRefreshRate) {
                 RefreshRateController.applyToWindow(window, settings.appRefreshRate)
@@ -797,27 +915,43 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            LaunchedEffect(settings.uiSoundsEnabled, settings.consoleSoundPack) {
+                com.example.util.UiSoundEngine.setActiveSoundPack(settings.effectiveSoundPack)
+            }
+
             KoreDSTheme(
                 osAccent = settings.osThemeAccent,
                 atmosphericBackdrop = settings.atmosphericBackdropEnabled,
                 reduceMotion = settings.reduceMotion,
                 activeTab = currentTab,
-                perPageThemesEnabled = settings.perPageThemesEnabled
+                perPageThemesEnabled = settings.perPageThemesEnabled,
+                backdropStyle = settings.consoleBackdropStyle,
+                soundPack = settings.effectiveSoundPack
             ) {
-                PrimaryDisplayHost(
-                    shellViewModel = shellViewModel,
-                    libraryViewModel = libraryViewModel,
-                    cloudViewModel = cloudViewModel,
-                    raViewModel = raViewModel,
-                    settingsViewModel = settingsViewModel,
-                    gameCompanionViewModel = gameCompanionViewModel,
-                    homeHubViewModel = homeHubViewModel,
-                    onPrepareSecondaryDisplay = ::prepareSecondaryForLaunch,
-                    onToggleSecondaryManualSleep = ::toggleSecondaryManualSleep,
-                    getSecondaryDisplayId = { dualScreenController?.getSecondaryDisplayId() },
-                    onReturnToKoreDs = { SecondaryDisplayLauncher.returnToKoreDs(this@MainActivity) },
-                    virtualGamepadSink = virtualGamepadSink
-                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    PrimaryDisplayHost(
+                        shellViewModel = shellViewModel,
+                        libraryViewModel = libraryViewModel,
+                        cloudViewModel = cloudViewModel,
+                        raViewModel = raViewModel,
+                        settingsViewModel = settingsViewModel,
+                        gameCompanionViewModel = gameCompanionViewModel,
+                        homeHubViewModel = homeHubViewModel,
+                        onPrepareSecondaryDisplay = ::prepareSecondaryForLaunch,
+                        onToggleSecondaryManualSleep = ::toggleSecondaryManualSleep,
+                        getSecondaryDisplayId = { dualScreenController?.getSecondaryDisplayId() },
+                        onReturnToKoreDs = { SecondaryDisplayLauncher.returnToKoreDs(this@MainActivity) },
+                        virtualGamepadSink = virtualGamepadSink
+                    )
+                    if (brightnessPlan.primaryOledDimAlpha > 0.005f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .focusProperties { canFocus = false }
+                                .background(Color.Black.copy(alpha = brightnessPlan.primaryOledDimAlpha))
+                        )
+                    }
+                }
             }
         }
     }
@@ -826,15 +960,21 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         val returningFromExternalGame = libraryViewModel.hasActiveExternalGameSession()
+        val fromSecondaryHome = intent.getBooleanExtra(SecondaryHomeActivity.EXTRA_FROM_SECONDARY_HOME, false)
+        val isHomePress = intent.hasCategory(Intent.CATEGORY_HOME)
         gameCompanionViewModel.endLiveSession()
         onHostResumedRefresh()
         val current = settingsViewModel.settings.value
         RefreshRateController.applyToWindow(window, current.appRefreshRate)
         ImmersiveModeController.applyToWindow(window, current.immersiveMode)
-        dualScreenController?.reclaimSecondaryDisplay()
+        dualScreenController?.reclaimSecondaryDisplay(
+            forceReattach = true,
+            wakeFromSleep = isHomePress || fromSecondaryHome,
+            ensureSecondaryHomeTop = !fromSecondaryHome
+        )
         // Pressing physical Home while already inside KoreDS jumps to Home;
         // returning from a launched external emulator preserves the exact console folder & game card!
-        if (!returningFromExternalGame && intent.hasCategory(Intent.CATEGORY_HOME)) {
+        if (!returningFromExternalGame && isHomePress && !fromSecondaryHome) {
             jumpToHomePage()
         }
     }
@@ -851,10 +991,11 @@ class MainActivity : ComponentActivity() {
         dualScreenController?.setDualScreenPresentationAllowed(
             current.displayMode != DisplayMode.SINGLE_SCREEN
         )
-        dualScreenController?.start()
+        dualScreenController?.start(ensureSecondaryHomeTop = true)
     }
 
     override fun onPause() {
+        dualScreenController?.onHostPaused()
         controllerMotionEngine.reset()
         tapHoldTracker.cancelAll()
         settingsViewModel.setControllerTestCapturing(false)
@@ -865,7 +1006,11 @@ class MainActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             ImmersiveModeController.applyToWindow(window, settingsViewModel.settings.value.immersiveMode)
-            dualScreenController?.reclaimSecondaryDisplay()
+            dualScreenController?.reclaimSecondaryDisplay(
+                forceReattach = false,
+                wakeFromSleep = false,
+                ensureSecondaryHomeTop = false
+            )
         } else {
             controllerMotionEngine.reset()
             tapHoldTracker.cancelAll()
@@ -881,6 +1026,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         inputManager?.unregisterInputDeviceListener(inputDeviceListener)
+        if (screenWakeReceiverRegistered) {
+            runCatching { unregisterReceiver(screenWakeReceiver) }
+            screenWakeReceiverRegistered = false
+        }
+        DualScreenSessionBridge.onSecondaryHomeWoke = null
         controllerMotionEngine.reset()
         tapHoldTracker.cancelAll()
         dualScreenController?.stop()
@@ -1171,7 +1321,8 @@ class MainActivity : ComponentActivity() {
         val settingsNavLocked = isSettingsNavLocked()
         val quickBladeOpen = shellViewModel.isQuickSettingsBladeOpen.value
         val whatsNewOpen = settingsViewModel.activeWhatsNewSplash.value != null
-        val pageShortcutsEnabled = !hasActiveModal() && !quickBladeOpen && !whatsNewOpen && currentTab in setOf(
+        val onboardingOpen = settingsViewModel.onboardingState.value.isActive
+        val pageShortcutsEnabled = !onboardingOpen && !hasActiveModal() && !quickBladeOpen && !whatsNewOpen && currentTab in setOf(
             KoreTab.HOME,
             KoreTab.LOCAL_LIBRARY,
             KoreTab.ANDROID_APPS,
@@ -1232,6 +1383,24 @@ class MainActivity : ComponentActivity() {
             onPadTestKey = settingsViewModel::onControllerTestKeyEvent,
             onCycleTab = { delta ->
                 when {
+                    onboardingOpen && !isAnyTextEditing &&
+                        settingsViewModel.onboardingState.value.activeAccountModal == OnboardingAccountModal.NONE &&
+                        !settingsViewModel.onboardingState.value.showSkipConfirmDialog -> {
+                        val obBefore = settingsViewModel.onboardingState.value.currentStep
+                        settingsViewModel.stepOnboarding(delta)
+                        val obAfter = settingsViewModel.onboardingState.value.currentStep
+                        if (obAfter == obBefore) {
+                            HapticHelper.performBoundaryThud(this, s.focusHapticsEnabled)
+                            UiSoundEngine.play(UiSoundEffect.BOUNDARY, s.uiSoundsEnabled)
+                        } else {
+                            HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
+                            UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
+                        }
+                    }
+                    onboardingOpen -> {
+                        HapticHelper.performBoundaryThud(this, s.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.BOUNDARY, s.uiSoundsEnabled)
+                    }
                     isEmulatorPickerTriggerActive() -> {
                         HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
                         UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
@@ -1253,6 +1422,11 @@ class MainActivity : ComponentActivity() {
                             HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
                             UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
                         }
+                    }
+                    settingsTabOpen && !hasActiveModal() -> {
+                        HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
+                        shellViewModel.cycleSettingsCategory(delta)
                     }
                     isGameGridActive() || isAndroidAppsGridActive() -> {
                         HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
@@ -1281,8 +1455,8 @@ class MainActivity : ComponentActivity() {
             isEmulatorManagerOpen = emuManagerOpen,
             isGameGridOpen = gameGridOpen || isAndroidAppsGridActive() || isEmulatorPickerTriggerActive(),
             isSettingsTabOpen = settingsTabOpen,
-            isGridNavLocked = whatsNewOpen || quickBladeOpen || primaryNavLocked || settingsNavLocked,
-            isQuickBladeOpen = quickBladeOpen || whatsNewOpen,
+            isGridNavLocked = onboardingOpen || whatsNewOpen || quickBladeOpen || primaryNavLocked || settingsNavLocked,
+            isQuickBladeOpen = onboardingOpen || quickBladeOpen || whatsNewOpen,
             onGridDpadDown = { dir ->
                 controllerMotionEngine.onDigitalDpadDown(dir, s.smoothRepeatScroll)
             },
@@ -1293,6 +1467,7 @@ class MainActivity : ComponentActivity() {
                 HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
                 UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
                 when {
+                    onboardingOpen -> shellViewModel.emitOnboardingNavEvent(GridNavEvent.CONFIRM)
                     whatsNewOpen -> shellViewModel.emitWhatsNewNavEvent(GridNavEvent.CONFIRM)
                     quickBladeOpen -> shellViewModel.emitBladeNavEvent(GridNavEvent.CONFIRM)
                     settingsNavLocked -> shellViewModel.emitSettingsNavEvent(GridNavEvent.CONFIRM)
@@ -1311,7 +1486,7 @@ class MainActivity : ComponentActivity() {
             onButtonStart = { tapHoldTracker.onButtonDown(TapHoldButton.START) },
             onButtonStartUp = { tapHoldTracker.onButtonUp(TapHoldButton.START) },
             onButtonSelect = {
-                if (!hasActiveModal() && (currentTab == KoreTab.HOME || currentTab == KoreTab.LOCAL_LIBRARY)) {
+                if (!onboardingOpen && !hasActiveModal() && (currentTab == KoreTab.HOME || currentTab == KoreTab.LOCAL_LIBRARY)) {
                     val pick = libraryViewModel.pickRandomGame()
                     if (pick != null) {
                         HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)

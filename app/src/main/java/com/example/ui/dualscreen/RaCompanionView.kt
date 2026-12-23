@@ -47,7 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
+import com.example.ui.components.readClipboardText
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -110,7 +110,6 @@ fun RaCompanionView(
     }
 
     if (!isConfigured) {
-        val clipboardManager = LocalClipboardManager.current
         val keyboardController = LocalSoftwareKeyboardController.current
         val focusManager = LocalFocusManager.current
         var username by rememberSaveable(initialUsername) { mutableStateOf(initialUsername) }
@@ -205,7 +204,7 @@ fun RaCompanionView(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(
                                     onClick = {
-                                        clipboardManager.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                                        readClipboardText(context).takeIf { it.isNotEmpty() }?.let {
                                             apiKey = it
                                         }
                                     },
@@ -307,7 +306,7 @@ fun RaCompanionView(
                                 Text(
                                     text = "HC ${highlightedGame.unlockedHardcore}/$total",
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 9.5.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         fontFeatureSettings = "tnum"
                                     ),
@@ -323,7 +322,7 @@ fun RaCompanionView(
                                 Text(
                                     text = "SC ${highlightedGame.unlockedSoftcore}/$total",
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 9.5.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         fontFeatureSettings = "tnum"
                                     ),

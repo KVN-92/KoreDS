@@ -67,7 +67,6 @@ import com.example.ui.dualscreen.CompanionSectionLabel
 import com.example.ui.theme.AndroidGreen
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
-import com.example.ui.theme.KoreCyan
 import com.example.ui.theme.LuminousIndigo
 import com.example.ui.theme.SoftcoreSky
 import com.example.ui.theme.TextPrimary
@@ -76,6 +75,8 @@ import com.example.ui.theme.consoleAccentColor
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import java.util.Locale
+import androidx.compose.ui.platform.LocalContext
+import coil.request.ImageRequest
 
 /**
  * Atmospheric Game & RetroAchievements Inspector for the 2nd screen.
@@ -137,8 +138,16 @@ fun LocalGameCompanionView(
                         .height(70.dp)
                 ) {
                     if (!artModel.isNullOrBlank()) {
+                        val thumbCtx = LocalContext.current
+                        val thumbRequest = remember(artModel) {
+                            ImageRequest.Builder(thumbCtx)
+                                .data(artModel)
+                                .size(360, 480)
+                                .crossfade(120)
+                                .build()
+                        }
                         AsyncImage(
-                            model = artModel,
+                            model = thumbRequest,
                             contentDescription = game.displayTitle,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -179,7 +188,7 @@ fun LocalGameCompanionView(
                         Text(
                             text = metaLabel,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.5.sp
                             ),
@@ -403,7 +412,7 @@ fun LocalGameCompanionView(
                                                 "Dual-screen native • Releases 2nd display"
                                             else -> "Single-screen output • Companion stays active"
                                         },
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                                         color = TextSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -420,7 +429,7 @@ fun LocalGameCompanionView(
                             }
                             Text(
                                 text = statusText,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                                 color = TextSecondary,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
@@ -446,7 +455,7 @@ private fun GameMicroPill(
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 9.5.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 fontFeatureSettings = "tnum"
             ),

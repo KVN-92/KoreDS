@@ -1,8 +1,7 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,7 +11,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,7 +18,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -74,12 +71,10 @@ import com.example.core.util.KoreFormatters
 import com.example.data.local.FaceButtonLayout
 import com.example.data.local.GameEntity
 import com.example.feature.library.ConsoleFolderItem
-import com.example.model.ConsoleCatalog
 import com.example.model.ConsoleSystem
 import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
-import com.example.ui.theme.ObsidianDeck
 import com.example.ui.theme.SoftcoreSky
 import com.example.ui.theme.consoleAccentColor
 import com.example.util.HapticHelper
@@ -88,11 +83,6 @@ import com.example.util.UiSoundEngine
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-
-private val TightSnapSpring = spring<Float>(
-    dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = 1500f
-)
 
 fun iconForConsole(slug: String): ImageVector = when (slug) {
     "nds", "3ds" -> Icons.Default.StayPrimaryPortrait
@@ -149,8 +139,9 @@ fun ConsoleFolderCard(
             .koreConsoleFocusHalo(
                 focused = active,
                 shape = cardShape,
-                focusedScale = 1.032f,
-                restingBorderColor = Color.White.copy(alpha = 0.12f)
+                accentColor = accent,
+                focusedScale = 1.028f,
+                restingBorderColor = Color.White.copy(alpha = 0.13f)
             )
             .testTag("console_card_${item.system.slug}")
             .onFocusChanged { state ->
@@ -170,7 +161,7 @@ fun ConsoleFolderCard(
             },
         shape = cardShape,
         colors = CardDefaults.cardColors(
-            containerColor = KoreConsoleTokens.GlassTop.copy(alpha = 0.80f)
+            containerColor = KoreConsoleTokens.GlassTop.copy(alpha = 0.84f)
         ),
         border = null
     ) {
@@ -191,7 +182,7 @@ fun ConsoleFolderCard(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                listOf(AmoledBlack.copy(alpha = 0.25f), AmoledBlack.copy(alpha = 0.92f))
+                                listOf(AmoledBlack.copy(alpha = 0.20f), AmoledBlack.copy(alpha = 0.88f))
                             )
                         )
                 )
@@ -202,13 +193,53 @@ fun ConsoleFolderCard(
                         .background(
                             Brush.linearGradient(
                                 colors = listOf(
-                                    accent.copy(alpha = 0.26f),
-                                    ObsidianDeck
+                                    accent.copy(alpha = 0.34f),
+                                    KoreConsoleTokens.GlassTop,
+                                    KoreConsoleTokens.GlassBottom
                                 )
                             )
                         )
                 )
+                // Diagonal metallic foil highlight
+                val sheenPath = remember { androidx.compose.ui.graphics.Path() }
+                androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                    sheenPath.reset()
+                    sheenPath.moveTo(size.width * 0.26f, 0f)
+                    sheenPath.lineTo(size.width * 0.62f, 0f)
+                    sheenPath.lineTo(size.width * 0.16f, size.height)
+                    sheenPath.lineTo(0f, size.height)
+                    sheenPath.close()
+                    drawPath(
+                        path = sheenPath,
+                        brush = Brush.verticalGradient(
+                            listOf(Color.White.copy(alpha = 0.08f), Color.Transparent)
+                        )
+                    )
+                }
+                // Bespoke vector console hardware silhouette anchored cleanly on right side
+                ConsoleHardwareSilhouetteArt(
+                    slug = item.system.slug,
+                    accentColor = accent,
+                    alpha = if (active) 0.96f else 0.72f,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 6.dp, top = 8.dp, bottom = 6.dp)
+                        .size(if (cardHeight < 118.dp) 74.dp else 94.dp)
+                )
             }
+
+            // Crisp top-edge overhead acrylic catch-light
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(Color.Transparent, Color.White.copy(alpha = 0.28f), accent.copy(alpha = 0.30f), Color.Transparent)
+                        )
+                    )
+            )
 
             val isCompactCard = cardHeight < 118.dp
             Column(
@@ -251,17 +282,18 @@ fun ConsoleFolderCard(
 
                     Surface(
                         color = if (item.gameCount > 0) {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
+                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
                         } else {
-                            MaterialTheme.colorScheme.surface
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
                         },
-                        shape = CircleShape
+                        shape = CircleShape,
+                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.14f))
                     ) {
                         Text(
                             text = "${item.gameCount}",
                             style = MaterialTheme.typography.labelMedium,
                             color = if (item.gameCount > 0) {
-                                MaterialTheme.colorScheme.primary
+                                accent
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
@@ -282,7 +314,7 @@ fun ConsoleFolderCard(
                         text = subtitleLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = if (item.system.isDualScreenNative) {
-                            MaterialTheme.colorScheme.primary
+                            accent
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -324,30 +356,31 @@ fun GamePosterCard(
     val cardShape = MaterialTheme.shapes.medium
     val accent = consoleAccentColor(consoleSystem?.accentColorHex ?: 0xFF00E5FF)
     val coverModel = game.boxartUrl ?: game.titleScreenUrl
-    val renderPureArtOnly = pureArtMode && !coverModel.isNullOrBlank()
     val posterRequest = remember(coverModel) {
         coverModel?.takeIf { it.isNotBlank() }?.let { uri ->
             ImageRequest.Builder(context)
                 .data(uri)
-                .size(420, 560)
+                .size(480, 640)
                 .crossfade(120)
                 .build()
         }
     }
+    val compactCover = cardHeight != null && cardHeight < 145.dp
 
     Card(
         modifier = modifier
             .then(if (cardHeight != null) Modifier.fillMaxWidth().height(cardHeight) else Modifier)
             .graphicsLayer {
-                val pressedScale = if (isPressed) 0.97f else 1f
+                val pressedScale = if (isPressed) 0.965f else 1f
                 scaleX = pressedScale
                 scaleY = pressedScale
             }
             .koreConsoleFocusHalo(
                 focused = active,
                 shape = cardShape,
-                focusedScale = 1.03f,
-                restingBorderColor = Color.White.copy(alpha = 0.12f)
+                accentColor = accent,
+                focusedScale = 1.028f,
+                restingBorderColor = Color.White.copy(alpha = 0.14f)
             )
             .testTag("game_card_${game.id.hashCode()}")
             .onFocusChanged { state ->
@@ -363,178 +396,171 @@ fun GamePosterCard(
                 onClick()
             },
         shape = cardShape,
-        colors = CardDefaults.cardColors(containerColor = KoreConsoleTokens.GlassTop.copy(alpha = 0.80f)),
+        colors = CardDefaults.cardColors(containerColor = KoreConsoleTokens.GlassBottom),
         border = null
     ) {
-        Column(modifier = if (cardHeight != null) Modifier.fillMaxSize() else Modifier) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(
-                        if (cardHeight != null) {
-                            Modifier.weight(1f)
-                        } else {
-                            Modifier.aspectRatio((consoleSystem?.posterAspectRatio ?: 1f).coerceIn(0.68f, 1.15f))
-                        }
+        // Full-stage edge-to-edge box art container (zero clunky bottom footer bar)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (cardHeight != null) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier.aspectRatio((consoleSystem?.posterAspectRatio ?: 0.78f).coerceIn(0.68f, 1.08f))
+                    }
+                )
+        ) {
+            if (posterRequest != null) {
+                AsyncImage(
+                    model = posterRequest,
+                    contentDescription = game.displayTitle,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                BespokeConsoleCoverPlaceholder(
+                    title = game.displayTitle,
+                    consoleSlug = game.consoleSlug,
+                    shortBadge = consoleSystem?.shortBadge ?: game.consoleSlug.uppercase(Locale.US),
+                    accentColor = accent,
+                    compact = compactCover
+                )
+            }
+
+            // Subtle top-left diagonal acrylic gloss reflection
+            androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.09f),
+                            Color.White.copy(alpha = 0.02f),
+                            Color.Transparent
+                        ),
+                        start = androidx.compose.ui.geometry.Offset.Zero,
+                        end = androidx.compose.ui.geometry.Offset(size.width * 0.65f, size.height * 0.55f)
                     )
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(accent.copy(alpha = 0.22f), ObsidianDeck)
-                        )
-                    )
-            ) {
-                if (posterRequest != null) {
-                    AsyncImage(
-                        model = posterRequest,
-                        contentDescription = game.displayTitle,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(
-                            imageVector = iconForConsole(game.consoleSlug),
-                            contentDescription = null,
-                            tint = accent.copy(alpha = 0.85f),
-                            modifier = Modifier.size(34.dp)
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = if (pureArtMode) game.displayTitle else game.consoleSlug.uppercase(Locale.US),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (pureArtMode) MaterialTheme.colorScheme.onBackground else accent,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            // Compact corner status badges (shown in ALL modes: Single-Screen + Dual-Screen Pure Art)
+            val showTopLeftBadges = game.isFavorite ||
+                game.hasManualEmulatorOverride ||
+                game.isMultiDisc ||
+                game.isHidden
+            if (showTopLeftBadges) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (game.isFavorite) {
+                        CornerBadgePill(
+                            icon = Icons.Default.Star,
+                            contentDescription = "Favorite",
+                            tint = HardcoreGold
                         )
                     }
-                }
-
-                // Compact corner status badges (shown in ALL modes: Single-Screen + Dual-Screen Pure Art)
-                val showTopLeftBadges = game.isFavorite ||
-                    game.hasManualEmulatorOverride ||
-                    game.isMultiDisc ||
-                    game.isHidden
-                if (showTopLeftBadges) {
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (game.isFavorite) {
-                            CornerBadgePill(
-                                icon = Icons.Default.Star,
-                                contentDescription = "Favorite",
-                                tint = HardcoreGold
-                            )
-                        }
-                        if (game.hasManualEmulatorOverride) {
-                            CornerBadgePill(
-                                icon = Icons.Default.Tune,
-                                contentDescription = "Custom Emulator Override",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        if (game.isMultiDisc) {
-                            CornerBadgePill(
-                                icon = Icons.Default.Album,
-                                contentDescription = "Multi-Disc Playlist",
-                                tint = SoftcoreSky
-                            )
-                        }
-                        if (game.isHidden) {
-                            CornerBadgePill(
-                                icon = Icons.Default.VisibilityOff,
-                                contentDescription = "Hidden Game",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                    if (game.hasManualEmulatorOverride) {
+                        CornerBadgePill(
+                            icon = Icons.Default.Tune,
+                            contentDescription = "Custom Emulator Override",
+                            tint = accent
+                        )
                     }
-                }
-
-                // RetroAchievements Mini Badge (shown in Single-Screen mode; offloaded to Companion in Dual Mode)
-                if (!renderPureArtOnly && game.raTotalAchievements > 0) {
-                    Surface(
-                        color = AmoledBlack.copy(alpha = 0.84f),
-                        shape = RoundedCornerShape(bottomStart = 10.dp),
-                        modifier = Modifier.align(Alignment.TopEnd)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.EmojiEvents,
-                                contentDescription = "Achievements",
-                                tint = if (game.raUnlockedHardcore > 0) HardcoreGold else SoftcoreSky,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Text(
-                                text = "${maxOf(game.raUnlockedHardcore, game.raUnlockedSoftcore)}/${game.raTotalAchievements}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                        }
+                    if (game.isMultiDisc) {
+                        CornerBadgePill(
+                            icon = Icons.Default.Album,
+                            contentDescription = "Multi-Disc Playlist",
+                            tint = SoftcoreSky
+                        )
+                    }
+                    if (game.isHidden) {
+                        CornerBadgePill(
+                            icon = Icons.Default.VisibilityOff,
+                            contentDescription = "Hidden Game",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
 
-            if (!renderPureArtOnly) {
-                val compactFooter = cardHeight != null && cardHeight < 155.dp
-                Column(
+            // RetroAchievements Mini Badge (compact top-right glass tag)
+            if (!pureArtMode && game.raTotalAchievements > 0) {
+                Surface(
+                    color = AmoledBlack.copy(alpha = 0.80f),
+                    shape = RoundedCornerShape(bottomStart = 10.dp),
+                    border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.14f)),
+                    modifier = Modifier.align(Alignment.TopEnd)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.EmojiEvents,
+                            contentDescription = "Achievements",
+                            tint = if (game.raUnlockedHardcore > 0) HardcoreGold else SoftcoreSky,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = "${maxOf(game.raUnlockedHardcore, game.raUnlockedSoftcore)}/${game.raTotalAchievements}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                }
+            }
+
+            // Pure Art Wall + Focused Title Overlay (Single-Screen only; Dual-Screen shows metadata on Screen 2)
+            androidx.compose.animation.AnimatedVisibility(
+                visible = active && !pureArtMode,
+                enter = androidx.compose.animation.fadeIn(tween(150)),
+                exit = androidx.compose.animation.fadeOut(tween(110)),
+                modifier = Modifier.align(Alignment.BottomStart)
+            ) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(
-                            horizontal = if (compactFooter) 7.dp else 10.dp,
-                            vertical = if (compactFooter) 4.dp else 9.dp
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color(0xFF050811).copy(alpha = 0.78f),
+                                    Color(0xFF050811).copy(alpha = 0.94f)
+                                )
+                            )
                         )
+                        .padding(horizontal = 9.dp, vertical = 7.dp)
+                        .testTag("game_card_focus_title_overlay")
                 ) {
-                    Text(
-                        text = game.displayTitle,
-                        style = if (compactFooter) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = if (compactFooter) 1 else 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (!compactFooter) {
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val playTimeLabel = com.example.system.PlaytimeTracker.formatPlayTime(game.totalPlayTimeMs)
-                            val subtitleStat = when {
-                                playTimeLabel.isNotBlank() && game.launchCount > 0 -> "$playTimeLabel • ${game.launchCount}x"
-                                playTimeLabel.isNotBlank() -> playTimeLabel
-                                game.launchCount > 0 -> "${game.launchCount}x played"
-                                else -> formatBytes(game.fileSizeBytes)
-                            }
-                            Text(
-                                text = subtitleStat,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (game.launchCount > 0 || playTimeLabel.isNotBlank()) CloudEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = game.consoleSlug.uppercase(Locale.US),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = accent,
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = game.displayTitle,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                            ),
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val playTimeLabel = com.example.system.PlaytimeTracker.formatPlayTime(game.totalPlayTimeMs)
+                        val subtitleStat = when {
+                            playTimeLabel.isNotBlank() && game.launchCount > 0 -> "$playTimeLabel • ${game.launchCount}x"
+                            playTimeLabel.isNotBlank() -> playTimeLabel
+                            game.launchCount > 0 -> "${game.launchCount}x played"
+                            else -> formatBytes(game.fileSizeBytes)
                         }
+                        Text(
+                            text = "${consoleSystem?.shortBadge ?: game.consoleSlug.uppercase(Locale.US)} • $subtitleStat",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (game.launchCount > 0 || playTimeLabel.isNotBlank()) CloudEmerald else accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -589,7 +615,9 @@ fun FloatingCornerPromptsOverlay(
     val defaultConfirm = stringResource(R.string.legend_confirm)
     val confirmKey = "A"
     val backKey = "B"
-    val osAccent = com.example.ui.theme.LocalKoreOsTheme.current.accent
+    val osTheme = com.example.ui.theme.LocalKoreOsTheme.current
+    val osAccent = osTheme.accent
+    val reduceMotion = osTheme.reduceMotion
 
     val leftHints = remember(extraHints, buttonLayout) {
         extraHints
@@ -646,19 +674,30 @@ fun FloatingCornerPromptsOverlay(
         else -> 1f
     }
 
+    val fadeInMs = if (reduceMotion) 0 else 700
+    val fadeOutMs = if (reduceMotion) 0 else 120
     val barAlpha by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(durationMillis = 160),
+        animationSpec = tween(
+            durationMillis = if (visible) fadeInMs else fadeOutMs,
+            easing = FastOutSlowInEasing
+        ),
         label = "console_prompt_bar_alpha"
     )
     val leftAlpha by animateFloatAsState(
         targetValue = leftTargetAlpha,
-        animationSpec = tween(durationMillis = 160),
+        animationSpec = tween(
+            durationMillis = if (visible) fadeInMs else fadeOutMs,
+            easing = FastOutSlowInEasing
+        ),
         label = "corner_prompt_left_alpha"
     )
     val rightAlpha by animateFloatAsState(
         targetValue = rightTargetAlpha,
-        animationSpec = tween(durationMillis = 160),
+        animationSpec = tween(
+            durationMillis = if (visible) fadeInMs else fadeOutMs,
+            easing = FastOutSlowInEasing
+        ),
         label = "corner_prompt_right_alpha"
     )
 
@@ -673,33 +712,17 @@ fun FloatingCornerPromptsOverlay(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(28.dp)
+                .height(32.dp)
                 .graphicsLayer { alpha = barAlpha }
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xFF0A0E17).copy(alpha = 0.80f),
-                            Color(0xFF070A10).copy(alpha = 0.92f)
+                            Color.Transparent,
+                            Color(0xFF060910).copy(alpha = 0.88f)
                         )
                     )
                 )
         ) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.04f),
-                                osAccent.copy(alpha = 0.24f),
-                                Color.White.copy(alpha = 0.04f)
-                            )
-                        )
-                    )
-            )
-
             Row(
                 modifier = Modifier
                     .fillMaxSize()

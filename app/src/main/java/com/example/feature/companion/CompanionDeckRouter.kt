@@ -47,7 +47,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -101,7 +100,6 @@ import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.AndroidGreen
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
-import com.example.ui.theme.KoreCyan
 import com.example.ui.theme.LocalKoreOsTheme
 import com.example.ui.theme.LuminousIndigo
 import com.example.ui.theme.ScrapeLavender
@@ -187,7 +185,7 @@ fun CompanionDeckHost(
     }
 
     // 100% Pure Full-Screen In-Game Companion bypasses launcher header strip & outer padding completely
-    if (isGameCompanionActive && activeCompanionGame != null && gameCompanionViewModel != null) {
+    if (gameCompanionViewModel != null && activeCompanionGame != null) {
         val profile = gameCompanionState.profileFor(activeCompanionGame.id)
         val effectiveTweaks = gameCompanionState.effectiveTweaksFor(activeCompanionGame.id)
         val pillTweaks = effectiveTweaks.quickApps
@@ -489,6 +487,25 @@ fun CompanionDeckHost(
         allowImeFocus = shellState.isCompanionSearchEditing,
         modifier = modifier
     ) {
+        if (settingsState.onboardingState.isActive && !forceLocalGameOverlay) {
+            com.example.feature.onboarding.OnboardingCompanionView(
+                onboardingState = settingsState.onboardingState,
+                settings = settings,
+                permissionState = settingsState.permissionState,
+                isDualScreenActive = settings.isDualScreenModeActive(effectiveHardwareSecondary),
+                onSelectStep = settingsViewModel::setOnboardingStep,
+                onStepBack = { settingsViewModel.stepOnboarding(-1) },
+                onStepNext = { settingsViewModel.stepOnboarding(1) },
+                onFinish = {
+                    settingsViewModel.completeOnboarding {
+                        libraryViewModel.scanLibrary(silent = false)
+                        libraryViewModel.rescanEmulators(silent = true, respectCooldown = false)
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+            return@TouchOnlyCompanionSurface
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -557,7 +574,8 @@ fun CompanionDeckHost(
                                             game = game,
                                             currentSettings = settings,
                                             onQuickStatusChanged = shellViewModel::refreshQuickStatus,
-                                            onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
+                                            onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
+                                            isDualScreenActive = settings.isDualScreenModeActive(effectiveHardwareSecondary)
                                         )
                                     },
                                     onSurpriseMe = {
@@ -694,7 +712,9 @@ fun CompanionDeckHost(
                                     focusedConsoleSlug = shellState.focusedEmulatorManagerSlug,
                                     allGames = libraryState.allGames,
                                     consoleOverrides = libraryState.consoleOverrides,
-                                    inventory = libraryState.emulatorInventory
+                                    inventory = libraryState.emulatorInventory,
+                                    packSnapshot = libraryState.obtainiumPack,
+                                    isDualScreenActive = settings.isDualScreenModeActive(effectiveHardwareSecondary)
                                 )
                             }
 
@@ -783,7 +803,7 @@ fun CompanionDeckHost(
                         }
                         Text(
                             text = "OLED Saver • Tap or move stick to wake",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                             color = Color.White.copy(alpha = 0.20f)
                         )
                     }
@@ -865,7 +885,7 @@ private fun CompanionDeckHeaderStrip(
             Text(
                 text = headerTitle.uppercase(Locale.US),
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 0.85.sp
                 ),
@@ -882,7 +902,7 @@ private fun CompanionDeckHeaderStrip(
             Text(
                 text = clockText,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFeatureSettings = "tnum"
                 ),
@@ -909,7 +929,7 @@ private fun CompanionDeckHeaderStrip(
                     Text(
                         text = "$batteryPercent%",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 9.5.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             fontFeatureSettings = "tnum"
                         ),
@@ -969,7 +989,7 @@ private fun CompanionLiveTransferStrip(
                     Text(
                         text = "Scraping ${scrapeProgress.currentTitle} (${scrapeProgress.completed}/${scrapeProgress.total} • ${scrapeProgress.hits})",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
+                            fontSize = 11.5.sp,
                             fontFeatureSettings = "tnum"
                         ),
                         color = ScrapeLavender,
@@ -1018,7 +1038,7 @@ private fun CompanionLiveTransferStrip(
                 ) {
                     Text(
                         text = "RomM: ${currentDownload.title}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1027,7 +1047,7 @@ private fun CompanionLiveTransferStrip(
                     Text(
                         text = "${(currentDownload.progressFraction * 100).toInt()}%",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             fontFeatureSettings = "tnum"
                         ),

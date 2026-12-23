@@ -9,6 +9,7 @@ import com.example.data.launcher.EmulatorAssignment
 import com.example.data.launcher.EmulatorConfigJsonCodec
 import com.example.data.launcher.EmulatorInventorySnapshot
 import com.example.data.launcher.LaunchOutcome
+import com.example.data.launcher.ObtainiumPackSnapshot
 import com.example.data.local.CollectionEntity
 import com.example.data.local.CollectionGameCrossRef
 import com.example.data.local.ConsoleOverrideEntity
@@ -36,7 +37,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -85,7 +85,8 @@ data class MissingEmulatorPrompt(
     val game: GameEntity,
     val recommendedPresets: List<EmulatorPreset>,
     val installedApps: List<InstalledAppInfo>,
-    val isMissingAlert: Boolean = true
+    val isMissingAlert: Boolean = true,
+    val missingReason: String = ""
 )
 
 @Immutable
@@ -120,6 +121,8 @@ data class LocalLibraryUiState(
     val isScanningEmulators: Boolean = false,
     val installedApps: List<InstalledAppInfo> = emptyList(),
     val emulatorInventory: EmulatorInventorySnapshot = EmulatorInventorySnapshot(),
+    val obtainiumPack: ObtainiumPackSnapshot = ObtainiumPackSnapshot.empty(),
+    val isRefreshingObtainiumPack: Boolean = false,
     val missingEmulatorPrompt: MissingEmulatorPrompt? = null,
     val scrapeProgress: ScrapeProgress = ScrapeProgress(),
     val pendingChangePrompt: PendingLibraryChangePrompt? = null
@@ -283,6 +286,7 @@ class LocalLibraryViewModel(
     private val preferences = container.preferences
     private val scanner = container.scanner
     private val emulatorScanner = container.emulatorScanner
+    private val obtainiumPackRepository = container.obtainiumPackRepository
     private val launcher = container.launcher
     private val scraper = container.scraper
     private val permissionsManager = container.permissionsManager
@@ -297,6 +301,9 @@ class LocalLibraryViewModel(
 
     @Volatile
     private var lastEmulatorScanMs: Long = 0L
+
+    @Volatile
+    private var pendingExternalInstallReturn: Boolean = false
 
     @Volatile
     private var activeScrapeJob: Job? = null
@@ -326,6 +333,12 @@ class LocalLibraryViewModel(
 
     private val _isScanningEmulators = MutableStateFlow(false)
     val isScanningEmulators: StateFlow<Boolean> = _isScanningEmulators.asStateFlow()
+
+    private val _obtainiumPack = MutableStateFlow(ObtainiumPackSnapshot.empty())
+    val obtainiumPack: StateFlow<ObtainiumPackSnapshot> = _obtainiumPack.asStateFlow()
+
+    private val _isRefreshingObtainiumPack = MutableStateFlow(false)
+    val isRefreshingObtainiumPack: StateFlow<Boolean> = _isRefreshingObtainiumPack.asStateFlow()
 
     private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
     val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps.asStateFlow()
@@ -505,8 +518,15 @@ class LocalLibraryViewModel(
         extraDataSlice,
         selectionSlice,
         toolsSlice,
-        combine(_isScanningEmulators, _emulatorInventory) { scanningEmus, inv -> scanningEmus to inv }
-    ) { data, extra, selection, tools, emuPair ->
+        combine(
+            _isScanningEmulators,
+            _emulatorInventory,
+            _obtainiumPack,
+            _isRefreshingObtainiumPack
+        ) { scanningEmus, inv, pack, refreshingPack ->
+            EmulatorAndPackSlice(scanningEmus, inv, pack, refreshingPack)
+        }
+    ) { data, extra, selection, tools, emuPack ->
         LocalLibraryUiState(
             allGames = data.allGames,
             consoleFolders = data.consoleFolders,
@@ -524,9 +544,11 @@ class LocalLibraryViewModel(
             searchQuery = selection.searchQuery,
             sortOrder = selection.sortOrder,
             isScanning = tools.isScanning,
-            isScanningEmulators = emuPair.first,
+            isScanningEmulators = emuPack.isScanningEmulators,
             installedApps = tools.installedApps,
-            emulatorInventory = emuPair.second,
+            emulatorInventory = emuPack.inventory,
+            obtainiumPack = emuPack.obtainiumPack,
+            isRefreshingObtainiumPack = emuPack.isRefreshingObtainiumPack,
             missingEmulatorPrompt = tools.missingEmulatorPrompt,
             scrapeProgress = tools.scrapeProgress,
             pendingChangePrompt = tools.pendingChangePrompt
@@ -539,6 +561,7 @@ class LocalLibraryViewModel(
 
     init {
         viewModelScope.launch {
+            _obtainiumPack.value = obtainiumPackRepository.loadInitialSnapshot()
             rescanEmulators(silent = true, respectCooldown = false)
             val currentSettings = preferences.settingsFlow.first()
             val existingCount = dao.getAllGamesOnce().size
@@ -551,6 +574,8 @@ class LocalLibraryViewModel(
             } else {
                 checkForPendingLibraryChanges()
             }
+            // Quiet background refresh at most once every 24 hours
+            refreshObtainiumPack(force = false)
         }
         // Auto-return to Home if all visible games inside an open console are hidden or removed
         viewModelScope.launch {
@@ -574,6 +599,56 @@ class LocalLibraryViewModel(
         }
     }
 
+    fun markExternalEmulatorActionLaunched() {
+        pendingExternalInstallReturn = true
+    }
+
+    fun shouldImmediateRescanOnResume(): Boolean {
+        val immediate = pendingExternalInstallReturn || _missingEmulatorPrompt.value != null
+        pendingExternalInstallReturn = false
+        return immediate
+    }
+
+    fun refreshObtainiumPack(force: Boolean = true) {
+        if (_isRefreshingObtainiumPack.value) return
+        viewModelScope.launch {
+            _isRefreshingObtainiumPack.value = true
+            val refreshed = obtainiumPackRepository.refreshIfStale(force = force)
+            _obtainiumPack.value = refreshed
+            _isRefreshingObtainiumPack.value = false
+            if (force) {
+                statusBus.postInline(
+                    "emulators",
+                    "Obtainium Pack ${refreshed.versionTag} ready (${refreshed.emulatorApps.size} emulators) ✓"
+                )
+            }
+        }
+    }
+
+    fun confirmRetroArchCoreInstalled(coreFileName: String) {
+        viewModelScope.launch {
+            preferences.setConfirmedRetroArchCore(coreFileName, confirmed = true)
+            rescanEmulators(silent = true, respectCooldown = false)
+            statusBus.postInline("emulators", "Confirmed RetroArch core locally ✓")
+        }
+    }
+
+    fun revokeConfirmedRetroArchCore(coreFileName: String) {
+        viewModelScope.launch {
+            preferences.setConfirmedRetroArchCore(coreFileName, confirmed = false)
+            rescanEmulators(silent = true, respectCooldown = false)
+            statusBus.postInline("emulators", "Removed confirmed RetroArch core")
+        }
+    }
+
+    fun clearAllConfirmedRetroArchCores() {
+        viewModelScope.launch {
+            preferences.clearAllConfirmedRetroArchCores()
+            rescanEmulators(silent = true, respectCooldown = false)
+            statusBus.postInline("emulators", "Cleared all manually confirmed cores")
+        }
+    }
+
     fun rescanEmulators(silent: Boolean = false, respectCooldown: Boolean = false) {
         if (_isScanningEmulators.value) return
         val now = System.currentTimeMillis()
@@ -582,7 +657,8 @@ class LocalLibraryViewModel(
         }
         viewModelScope.launch {
             _isScanningEmulators.value = true
-            val snapshot = emulatorScanner.scanAll()
+            val confirmedCores = preferences.settingsFlow.first().confirmedRetroArchCores
+            val snapshot = emulatorScanner.scanAll(userConfirmedCores = confirmedCores)
             lastEmulatorScanMs = System.currentTimeMillis()
             _emulatorInventory.value = snapshot
             if (snapshot.allInstalledApps.isNotEmpty()) {
@@ -1089,16 +1165,6 @@ class LocalLibraryViewModel(
         }
     }
 
-    fun createConsoleFoldersInRoot(
-        explicitPath: String? = null,
-        onWorkspaceChanged: () -> Unit = {}
-    ) {
-        createFullWorkspace(
-            workspaceRootPath = explicitPath,
-            onWorkspaceChanged = onWorkspaceChanged
-        )
-    }
-
     fun scanLibrary(
         silent: Boolean = false,
         explicitPath: String? = null,
@@ -1179,14 +1245,6 @@ class LocalLibraryViewModel(
         }
     }
 
-    fun assignEmulatorForConsole(slug: String, presetId: String?, customPackage: String?) {
-        val assignment = EmulatorAssignment(
-            presetId = presetId,
-            customPackage = customPackage
-        )
-        assignConsoleEmulator(slug, assignment)
-    }
-
     fun assignConsoleEmulator(slug: String, assignment: EmulatorAssignment) {
         viewModelScope.launch {
             if (assignment.isAuto) {
@@ -1245,25 +1303,6 @@ class LocalLibraryViewModel(
         setConsoleSecondScreenPolicy(slug, next)
     }
 
-    fun openEmulatorPickerForGame(game: GameEntity, isMissingAlert: Boolean = false) {
-        viewModelScope.launch {
-            if (_emulatorInventory.value.scannedAtMs == 0L) {
-                _emulatorInventory.value = emulatorScanner.scanAll()
-            }
-            if (_installedApps.value.isEmpty()) {
-                _installedApps.value = _emulatorInventory.value.allInstalledApps.ifEmpty {
-                    scanner.queryLaunchableInstalledApps()
-                }
-            }
-            _missingEmulatorPrompt.value = MissingEmulatorPrompt(
-                game = game,
-                recommendedPresets = ConsoleCatalog.presetsForConsole(game.consoleSlug),
-                installedApps = _installedApps.value,
-                isMissingAlert = isMissingAlert
-            )
-        }
-    }
-
     fun dismissMissingEmulatorPrompt() {
         _missingEmulatorPrompt.value = null
     }
@@ -1278,7 +1317,8 @@ class LocalLibraryViewModel(
             consoleSlug: String,
             allowPersistentOverlay: Boolean,
             forceReleaseSecondScreen: Boolean?
-        ) -> Unit
+        ) -> Unit,
+        isDualScreenActive: Boolean = false
     ) {
         viewModelScope.launch {
             val isManual = !assignment.isAuto
@@ -1304,7 +1344,8 @@ class LocalLibraryViewModel(
                     game = updatedGame,
                     currentSettings = currentSettings,
                     onQuickStatusChanged = onQuickStatusChanged,
-                    onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
+                    onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
+                    isDualScreenActive = isDualScreenActive
                 )
             } else {
                 statusBus.post(
@@ -1423,27 +1464,6 @@ class LocalLibraryViewModel(
         }
     }
 
-    fun assignEmulatorForGameAndLaunch(
-        game: GameEntity,
-        packageName: String,
-        currentSettings: UserSettings,
-        onQuickStatusChanged: () -> Unit,
-        onPrepareSecondaryDisplay: (
-            consoleSlug: String,
-            allowPersistentOverlay: Boolean,
-            forceReleaseSecondScreen: Boolean?
-        ) -> Unit
-    ) {
-        assignGameEmulator(
-            game = game,
-            assignment = EmulatorAssignment(customPackage = packageName),
-            launchImmediately = true,
-            currentSettings = currentSettings,
-            onQuickStatusChanged = onQuickStatusChanged,
-            onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
-        )
-    }
-
     fun launchGame(
         game: GameEntity,
         currentSettings: UserSettings,
@@ -1452,12 +1472,13 @@ class LocalLibraryViewModel(
             consoleSlug: String,
             allowPersistentOverlay: Boolean,
             forceReleaseSecondScreen: Boolean?
-        ) -> Unit
+        ) -> Unit,
+        isDualScreenActive: Boolean = false
     ) {
         viewModelScope.launch {
             val consoleOv = consoleOverrides.value[game.consoleSlug]
             val inventory = if (_emulatorInventory.value.scannedAtMs == 0L) {
-                emulatorScanner.scanAll().also { snap ->
+                emulatorScanner.scanAll(userConfirmedCores = currentSettings.confirmedRetroArchCores).also { snap ->
                     _emulatorInventory.value = snap
                     if (snap.allInstalledApps.isNotEmpty()) {
                         _installedApps.value = snap.allInstalledApps
@@ -1470,6 +1491,7 @@ class LocalLibraryViewModel(
                 game = game,
                 consoleOverride = consoleOv,
                 inventory = inventory,
+                isDualScreenActive = isDualScreenActive,
                 onBeforeStartExternalApp = { _, releasesSecondScreen ->
                     if (currentSettings.autoGamingDnd && permissionsManager.hasDndPolicyAccess()) {
                         permissionsManager.engageGamingDnd()
@@ -1504,7 +1526,8 @@ class LocalLibraryViewModel(
                     val resolvedPolicy = com.example.data.launcher.SmartEmulatorResolver.resolveForGame(
                         game = game,
                         consoleOverride = consoleOv,
-                        inventory = inventory
+                        inventory = inventory,
+                        isDualScreenActive = isDualScreenActive
                     )
                     onPrepareSecondaryDisplay(
                         game.consoleSlug,
@@ -1515,7 +1538,8 @@ class LocalLibraryViewModel(
                         game = outcome.game,
                         recommendedPresets = outcome.recommendedPresets,
                         installedApps = outcome.installedApps,
-                        isMissingAlert = true
+                        isMissingAlert = true,
+                        missingReason = outcome.missingReason
                     )
                 }
                 is LaunchOutcome.Error -> {
@@ -1642,5 +1666,12 @@ class LocalLibraryViewModel(
         val missingEmulatorPrompt: MissingEmulatorPrompt?,
         val scrapeProgress: ScrapeProgress,
         val pendingChangePrompt: PendingLibraryChangePrompt?
+    )
+
+    private data class EmulatorAndPackSlice(
+        val isScanningEmulators: Boolean,
+        val inventory: EmulatorInventorySnapshot,
+        val obtainiumPack: ObtainiumPackSnapshot,
+        val isRefreshingObtainiumPack: Boolean
     )
 }

@@ -1155,6 +1155,7 @@ class ModularArchitectureTest {
         )
         val perms = SystemPermissionState()
 
+        assertEquals(10, SettingsCategory.entries.size)
         for (category in SettingsCategory.entries) {
             val overview = SettingsGuideCatalog.resolve(
                 activeCategory = category,
@@ -1168,15 +1169,15 @@ class ModularArchitectureTest {
         }
 
         val keyRows = listOf(
-            SettingsCategory.GENERAL to "immersive_mode",
-            SettingsCategory.GENERAL to "display_mode",
-            SettingsCategory.GENERAL to "swap_screens",
-            SettingsCategory.GENERAL to "show_cloud_page",
+            SettingsCategory.DISPLAY to "immersive_mode",
+            SettingsCategory.DISPLAY to "display_mode",
+            SettingsCategory.DISPLAY to "swap_screens",
+            SettingsCategory.HOME_HUB to "show_cloud_page",
             SettingsCategory.CONTROLLER to "face_layout",
             SettingsCategory.CONTROLLER to "swap_ab_signals",
             SettingsCategory.CONTROLLER to "controller_tester",
             SettingsCategory.EMULATORS to "open_emulator_manager",
-            SettingsCategory.STORAGE_BACKUP to "full_backup_json",
+            SettingsCategory.BACKUP_MAINTENANCE to "full_backup_json",
             SettingsCategory.UPDATES_ABOUT to "check_updates"
         )
         keyRows.forEach { (cat, rowId) ->

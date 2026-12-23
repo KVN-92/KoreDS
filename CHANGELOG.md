@@ -4,17 +4,29 @@ All notable updates to **KoreDS** are documented here, newest first. Every relea
 
 ## [Unreleased]
 
-**Exact-Fit 5×2 Game Cards & 6×3 Android Apps, Zero Hover Clipping, Cloud Electric Magenta Theme, Cleaner Top Bar & No APK Popups.** Refines viewport grid math so game posters and Android apps fit cleanly without vertical or hover cutoff, gives the Cloud page a distinct unified color across both screens, removes global APK install banners, and moves the active console title directly onto the top bar.
+**Next-Gen Tactile Handheld Console Polish, 8-Step Onboarding, Dual-Screen Brightness & Restoration, Local-Only Emulators with Obtainium Emulation Pack v9.0.0, Dead-Code Cleanup & Performance Pass.** Elevates KoreDS into a tactile Obsidian Acrylic handheld console experience with bespoke hardware vector art, living backdrops, layered console audio, a welcoming first-time setup wizard, reliable clamshell second-screen restoration, strict local-only emulator resolution backed by Obtainium Emulation Pack v9.0.0, zero-warning code hygiene, and major rendering/IO optimizations.
+
+### Added
+- **8-Step First-Time Console Onboarding**: Guided, plain-English setup wizard (`feature/onboarding/`) covering welcome, display mode, face-button style, folder permissions, ROM workspace setup, RetroAchievements/RomM accounts, emulator scan, and completion—complete with Companion Screen guidance.
+- **Next-Gen Tactile Handheld Stylization & Soundscape**:
+  - **4 Selectable Live Console Backdrops** (`SILK_WAVES`, `AMBIENT_GLOW`, `DOT_MATRIX`, `PURE_OLED`) with brighter box-art color bloom and synchronized Screen 2 continuity + hinge-edge light hairline.
+  - **28-System Bespoke Vector Hardware Art & Cover Placeholders** (`ConsoleHardwareSilhouetteArt`, `BespokeConsoleCoverPlaceholder`) rendered on coverless console cards and unscraped ROMs.
+  - **3D Tactile Lift & Specular Tilt** focus halos driven by D-pad direction impulse, sculpted physical console toggle switches, recessed acrylic top-tab rail, hardware shoulder keycaps (`L1/R1`, `L2/R2`), and a **~260ms Game Launch Surge** transition.
+  - **4 Selectable Console Sound Packs** (`TACTILE_CONSOLE`, `CLASSIC_CHIME`, `CRISP_MINIMAL`, `OFF`) with layered multi-harmonic synthesis across 8 cues including `PAGE_SWITCH`, `GAME_LAUNCH`, and `BOOT_CHIME` (plus instant Settings preview).
+- **Strict Local-Only Emulators & Obtainium Emulation Pack v9.0.0**: Scans and recommends only locally installed emulators and RetroArch cores; when missing, guides users with the bundled `RJNY/Obtainium-Emulation-Pack` `v9.0.0` catalog, manual RetroArch core confirmation, and one-tap launch recovery.
+- **Independent Dual-Screen Brightness & Reliable Second-Screen Restoration**: Added per-screen or linked brightness sliders in Dual-Screen mode, auto-hiding bottom button glyphs (fade in after 1s controller idle), 1.24× Companion Screen text scaling, 10 evenly balanced Settings categories, and a 6-layer `SecondaryHomeActivity` + `DualScreenSessionBridge` restore flow.
 
 ### Improved
-- **Exact-Fit 6×3 Android Apps Viewport**: Recalculated vertical tile heights to account for the active alphabetical divider and vertical gaps so 3 full rows fit cleanly without bottom cutoff.
-- **Exact-Fit 5×2 Game Cards**: Sized Local Library and Cloud Library game grids to a crisp 5×2 layout with proportional poster height and compact footers so both rows fit completely on screen.
-- **Cloud Electric Magenta Theme Throughout**: Updated the Cloud tab accent to **Electric Magenta (`#F45BA5`)** and unified all Cloud login cards, headers, download queues, badges, platform/ROM cards, and Companion views to match.
-- **Console Title on Top-Left Bar**: Removed the `Page X / Y` badge and placed the active console or Cloud platform name (with back button and accent dot) on the far top-left on the same line as the centered pages bar, trimming the duplicate inner title bar.
+- **Exact-Fit 6×3 Android Apps & 5×2 Game Cards**: Sized Local Library, Cloud Library, and Android Apps grids to fit cleanly without vertical or hover clipping, unified the Cloud **Electric Magenta (`#F45BA5`)** theme throughout, moved the active console title onto the top-left bar, and removed global APK install popups.
+- **Performance & Rendering Optimizations**:
+  - Offloaded `HardwareTelemetryReader` sysfs reads to `Dispatchers.IO` and cached static thermal/CPU/GPU sysfs paths (avoiding repeated directory/file probes on every Device Vitals tick).
+  - Downsampled blurred atmospheric backdrops to `240x240` and memoized bounded Coil `ImageRequest`s across Home shelves, Cloud ROMs, Local Game Companion, Game Companion, and RetroAchievements avatars/badges.
+  - Reused hoisted `Path` instances in `koreConsoleFocusHalo`, `ConsoleLiveCanvasLayer`, `ConsoleFolderCard`, `BespokeConsoleCoverPlaceholder`, `HomeMinimalPosterTile`, and vitals sparklines; batched `DOT_MATRIX` dots into a single `drawPoints` call; and moved `RightEdgeNotificationLight` / `AmbientEdgeProgressLine` animation reads strictly into the `Canvas` draw phase.
+  - Memoized `ConsoleCatalog.presetsForConsole`, `HomeScreen` shelf sorting/lookups, and `CloudLibraryScreen` download/local-match lookups; added `contentType` and missing `key` lambdas on lazy grids/lists.
 
 ### Fixed
-- **Zero Hover & Focus-Halo Cutoff**: Raised focused tile `zIndex` inside `koreConsoleFocusHalo`, clipped shimmer to card corners, inset focus strokes, and added breathing `contentPadding` across Home, Console, Game, Android Apps, and Cloud grids (plus refined 2-row viewport scroll framing).
-- **Removed App-Wide APK Install Popups**: Removed the global `GitHubUpdateBanner` across tabs and disabled the startup `NewUpdateApkDetected` banner; updates remain available anytime in **Settings → Updates**.
+- **Dead-Code Removal & Zero Compiler Warnings**: Deleted obsolete dialogs (`ConsoleEmulatorPresetDialog`, `MissingEmulatorPickerDialog`), legacy unused Companion widgets/template theme, 10 unreferenced ViewModel/scanner methods, 209 unused imports, and 63 unused string resources; eliminated all Kotlin compiler warnings (migrated to `AutoMirrored` icons and Android `ClipboardManager`, removed unnecessary `!!` assertions and redundant null checks).
+- **Zero Hover & Focus-Halo Cutoff**: Raised focused tile `zIndex` inside `koreConsoleFocusHalo`, clipped shimmer to card corners, inset focus strokes, and added breathing `contentPadding` across Home, Console, Game, Android Apps, and Cloud grids.
 
 ## [v1.0-pre.14] - 2026-12-23
 

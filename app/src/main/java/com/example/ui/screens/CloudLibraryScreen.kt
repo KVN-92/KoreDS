@@ -1,9 +1,6 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,7 +27,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Cloud
@@ -81,7 +77,6 @@ import com.example.model.ConsoleCatalog
 import com.example.ui.adaptive.KoreAdaptiveLayout
 import com.example.ui.components.IllustratedServiceLoginCard
 import com.example.ui.components.KoreCompactSearchToggleButton
-import com.example.ui.components.KoreConsoleIconPill
 import com.example.ui.components.KoreConsolePill
 import com.example.ui.components.KoreConsoleProgressBar
 import com.example.ui.components.KoreConsoleTokens
@@ -93,12 +88,9 @@ import com.example.ui.components.iconForConsole
 import com.example.ui.components.koreConsoleFocusHalo
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.AmoledBlack
-import com.example.ui.theme.CloudEmerald
-import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.LocalKoreOsTheme
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.consoleAccentColor
 import com.example.util.HapticHelper
 import com.example.util.TitleNormalizer
 import com.example.util.UiSoundEffect
@@ -107,6 +99,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import java.util.Locale
+import coil.request.ImageRequest
 
 @Composable
 fun CloudLibraryScreen(
@@ -615,7 +608,7 @@ fun CloudLibraryScreen(
                         .fillMaxSize()
                         .testTag("romm_platforms_grid")
                 ) {
-                    itemsIndexed(filteredPlatforms, key = { _, it -> it.id }) { idx, platform ->
+                    itemsIndexed(filteredPlatforms, key = { _, it -> it.id }, contentType = { _, _ -> "cloud_platform" }) { idx, platform ->
                         RommPlatformCard(
                             platform = platform,
                             isHighlighted = idx == safePlatformIdx,
@@ -646,6 +639,7 @@ fun CloudLibraryScreen(
                 if (romCols != cols) {
                     LaunchedEffect(cols) { romCols = cols }
                 }
+                val downloadsByRomId = remember(downloads) { downloads.associateBy { it.romId } }
                 LazyVerticalGrid(
                     state = romGridState,
                     columns = GridCells.Fixed(cols),
@@ -656,11 +650,17 @@ fun CloudLibraryScreen(
                         .fillMaxSize()
                         .testTag("romm_roms_grid")
                 ) {
-                    itemsIndexed(filteredRoms, key = { _, it -> it.id }) { idx, rom ->
-                        val exactKey = "${rom.mappedLocalSlug}::${rom.fileName.lowercase()}"
-                        val titleKey = "${rom.mappedLocalSlug}::${TitleNormalizer.normalizeForMatch(rom.name)}"
-                        val isDownloaded = exactKey in downloadedLookup || titleKey in downloadedTitleLookup
-                        val activeTask = downloads.firstOrNull { it.romId == rom.id }
+                    itemsIndexed(
+                        items = filteredRoms,
+                        key = { _, it -> it.id },
+                        contentType = { _, _ -> "cloud_rom" }
+                    ) { idx, rom ->
+                        val isDownloaded = remember(rom.id, rom.mappedLocalSlug, rom.fileName, rom.name, downloadedLookup, downloadedTitleLookup) {
+                            val exactKey = "${rom.mappedLocalSlug}::${rom.fileName.lowercase()}"
+                            val titleKey = "${rom.mappedLocalSlug}::${TitleNormalizer.normalizeForMatch(rom.name)}"
+                            exactKey in downloadedLookup || titleKey in downloadedTitleLookup
+                        }
+                        val activeTask = downloadsByRomId[rom.id]
 
                         RommGameCard(
                             rom = rom,
@@ -926,8 +926,15 @@ private fun RommGameCard(
                     .background(Brush.verticalGradient(listOf(osAccent.copy(alpha = 0.22f), KoreConsoleTokens.GlassBottom)))
             ) {
                 if (!rom.coverUrl.isNullOrBlank()) {
+                    val coverRequest = remember(rom.coverUrl) {
+                        ImageRequest.Builder(context)
+                            .data(rom.coverUrl)
+                            .size(360, 480)
+                            .crossfade(120)
+                            .build()
+                    }
                     AsyncImage(
-                        model = rom.coverUrl,
+                        model = coverRequest,
                         contentDescription = rom.name,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()

@@ -2,13 +2,11 @@ package com.example.ui.dualscreen
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -54,7 +52,8 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import com.example.ui.components.readClipboardText
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -113,7 +112,7 @@ fun CloudCompanionView(
     val cloudAccent = LocalKoreOsTheme.current.accent
 
     if (!isRommConfigured) {
-        val clipboardManager = LocalClipboardManager.current
+        val context = LocalContext.current
         val keyboardController = LocalSoftwareKeyboardController.current
         val focusManager = LocalFocusManager.current
         var baseUrl by rememberSaveable(initialBaseUrl) { mutableStateOf(initialBaseUrl) }
@@ -236,7 +235,7 @@ fun CloudCompanionView(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(
                                         onClick = {
-                                            clipboardManager.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                                            readClipboardText(context).takeIf { it.isNotEmpty() }?.let {
                                                 password = it
                                             }
                                         },
@@ -274,7 +273,7 @@ fun CloudCompanionView(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(
                                         onClick = {
-                                            clipboardManager.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                                            readClipboardText(context).takeIf { it.isNotEmpty() }?.let {
                                                 apiToken = it
                                             }
                                         },
@@ -359,8 +358,6 @@ fun CloudCompanionView(
                             local.title.equals(rom.name, ignoreCase = true))
                 }
                 val activeTask = downloads.firstOrNull { it.romId == rom.id }
-                val isDownloading = activeTask?.status == DownloadStatus.DOWNLOADING ||
-                    activeTask?.status == DownloadStatus.QUEUED
 
                 // Header + single-line metadata chips
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -375,7 +372,7 @@ fun CloudCompanionView(
                         Text(
                             text = "${rom.mappedLocalSlug.uppercase(Locale.US)}$sizeLabel",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.5.sp
                             ),
@@ -393,15 +390,15 @@ fun CloudCompanionView(
                                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
                                     Icon(Icons.Default.CheckCircle, contentDescription = null, tint = cloudAccent, modifier = Modifier.size(11.dp))
-                                    Text("Saved", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold), color = cloudAccent)
+                                    Text("Saved", style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold), color = cloudAccent)
                                 }
                             }
-                        } else if (isDownloading && activeTask != null) {
+                        } else if (activeTask != null && (activeTask.status == DownloadStatus.DOWNLOADING || activeTask.status == DownloadStatus.QUEUED)) {
                             Text(
                                 text = if (activeTask.status == DownloadStatus.DOWNLOADING) {
                                     "Downloading ${(activeTask.progressFraction * 100).toInt()}%"
                                 } else "Queued",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold),
                                 color = cloudAccent
                             )
                         }
@@ -423,7 +420,7 @@ fun CloudCompanionView(
                     }
                     if (metaChips.isNotEmpty()) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            items(metaChips) { label ->
+                            items(metaChips, key = { it }) { label ->
                                 Surface(
                                     color = romAccent.copy(alpha = 0.14f),
                                     shape = CircleShape,
@@ -431,7 +428,7 @@ fun CloudCompanionView(
                                 ) {
                                     Text(
                                         text = label,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                         color = TextPrimary,
                                         maxLines = 1,
                                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
@@ -448,7 +445,7 @@ fun CloudCompanionView(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        items(rom.screenshotUrls.take(6)) { url ->
+                        items(rom.screenshotUrls.take(6), key = { it }) { url ->
                             Surface(
                                 shape = RoundedCornerShape(9.dp),
                                 color = CompanionGlassTokens.PanelTop.copy(alpha = 0.7f),
@@ -491,7 +488,7 @@ fun CloudCompanionView(
                                 ) {
                                     Text(
                                         text = if (synopsisExpanded) "Tap to collapse" else "Tap to expand",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                         color = TextSecondary
                                     )
                                     Icon(
@@ -630,7 +627,7 @@ fun CloudCompanionView(
                             Icon(Icons.Default.Memory, contentDescription = null, tint = romAccent, modifier = Modifier.size(14.dp))
                             Text(
                                 text = "${ConsoleCatalog.getBySlug(platform.mappedLocalSlug)?.displayName ?: platform.name} • ${ConsoleCatalog.defaultPresetForConsole(platform.mappedLocalSlug)?.displayName ?: "System Intent"}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.5.sp),
                                 color = TextSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis

@@ -1,10 +1,10 @@
 package com.example.feature.home
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,15 +42,12 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,10 +55,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -73,6 +69,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.ui.components.BespokeConsoleCoverPlaceholder
+import com.example.ui.components.koreConsoleFocusHalo
 import com.example.data.local.GameEntity
 import com.example.feature.androidapps.rememberAndroidAppIcon
 import com.example.feature.retroachievements.RetroAchievementsUiState
@@ -169,7 +167,7 @@ internal fun GameShelfWidgetBody(
             LazyRow(
                 state = listState,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
             ) {
                 itemsIndexed(games, key = { _, g -> "${widgetId}_${g.id}" }) { index, game ->
                     val isTileFocused = focusedIndex == index
@@ -206,10 +204,6 @@ fun HomeMinimalPosterTile(
     aspectRatio: Float = 0.74f
 ) {
     val context = LocalContext.current
-    val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.05f else 1f,
-        label = "home_poster_scale"
-    )
     val consoleInfo = remember(game.consoleSlug) { ConsoleCatalog.getBySlug(game.consoleSlug) }
     val consoleAccent = remember(consoleInfo, accent) {
         consoleInfo?.let { consoleAccentColor(it.accentColorHex) } ?: accent
@@ -223,16 +217,17 @@ fun HomeMinimalPosterTile(
         modifier = modifier
             .width(tileWidth)
             .aspectRatio(aspectRatio)
-            .scale(scale)
+            .koreConsoleFocusHalo(
+                focused = isFocused,
+                shape = shape,
+                accentColor = consoleAccent,
+                borderWidth = 2.dp,
+                focusedScale = 1.036f,
+                restingBorderColor = HairlineBorder.copy(alpha = 0.7f),
+                enable3dTilt = true
+            )
             .clip(shape)
             .background(ObsidianDeck)
-            .border(
-                BorderStroke(
-                    width = if (isFocused) 2.2.dp else 1.dp,
-                    color = if (isFocused) consoleAccent else HairlineBorder.copy(alpha = 0.7f)
-                ),
-                shape
-            )
             .clickable(onClick = onClick)
     ) {
         if (game.isAndroidApp) {
@@ -265,33 +260,49 @@ fun HomeMinimalPosterTile(
                 }
             }
         } else if (!artSource.isNullOrBlank()) {
-            AsyncImage(
-                model = ImageRequest.Builder(context)
+            val posterRequest = remember(artSource) {
+                ImageRequest.Builder(context)
                     .data(artSource)
-                    .crossfade(true)
-                    .build(),
+                    .size(280, 380)
+                    .crossfade(120)
+                    .build()
+            }
+            AsyncImage(
+                model = posterRequest,
                 contentDescription = game.displayTitle,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.linearGradient(
-                            listOf(consoleAccent.copy(alpha = 0.30f), ObsidianDeck)
-                        )
+            BespokeConsoleCoverPlaceholder(
+                title = game.displayTitle,
+                consoleSlug = game.consoleSlug,
+                shortBadge = consoleInfo?.shortBadge ?: game.consoleSlug.uppercase(Locale.US),
+                accentColor = consoleAccent,
+                compact = true
+            )
+        }
+
+        // Subtle top-left diagonal acrylic gloss overlay over artwork
+        val glossPath = remember { Path() }
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            glossPath.reset()
+            glossPath.moveTo(0f, 0f)
+            glossPath.lineTo(size.width * 0.52f, 0f)
+            glossPath.lineTo(size.width * 0.14f, size.height * 0.62f)
+            glossPath.lineTo(0f, size.height * 0.42f)
+            glossPath.close()
+            drawPath(
+                path = glossPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (isFocused) 0.14f else 0.08f),
+                        Color.Transparent
                     ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.SportsEsports,
-                    contentDescription = game.displayTitle,
-                    tint = consoleAccent.copy(alpha = 0.85f),
-                    modifier = Modifier.size(30.dp)
+                    startY = 0f,
+                    endY = size.height * 0.62f
                 )
-            }
+            )
         }
 
         AnimatedVisibility(

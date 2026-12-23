@@ -20,30 +20,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -80,9 +73,7 @@ import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -592,8 +583,8 @@ internal fun ColumnScope.GamePosterGrid(
         ) {
             val columns = if (maxWidth >= 500.dp) 5 else 3
             val targetRows = 2
-            val hPadding = 10.dp
-            val vPadding = 8.dp
+            val hPadding = 12.dp
+            val vPadding = 10.dp
             val gridSpacing = 10.dp
             val cardHeight = ((maxHeight - vPadding * 2 - gridSpacing * (targetRows - 1)) / targetRows.toFloat())
                 .coerceIn(92.dp, 220.dp)
@@ -745,7 +736,7 @@ internal fun ColumnScope.GamePosterGrid(
                     .fillMaxSize()
                     .testTag("console_games_grid")
             ) {
-                items(visibleGames, key = { it.id }) { game ->
+                items(visibleGames, key = { it.id }, contentType = { "game_poster" }) { game ->
                     val gameSystem = system ?: ConsoleCatalog.getBySlug(game.consoleSlug)
                     val isSelected = game.id in selectedGameIds
                     Box {

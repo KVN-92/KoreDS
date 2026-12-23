@@ -67,7 +67,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -176,7 +175,6 @@ fun IllustratedServiceLoginCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val clipboardManager = LocalClipboardManager.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val density = LocalDensity.current
@@ -345,7 +343,7 @@ fun IllustratedServiceLoginCard(
                         is LoginCursorRow.FieldRow -> {
                             val f = currentRow.field
                             if (f.isSecret && latestSubCol == 1) {
-                                val clip = clipboardManager.getText()?.text?.trim().orEmpty()
+                                val clip = readClipboardText(context)
                                 if (clip.isNotEmpty()) {
                                     f.onValueChange(clip)
                                 }
@@ -468,7 +466,7 @@ fun IllustratedServiceLoginCard(
                             },
                             onSetTextEditing = onSetTextEditing,
                             onPasteIntoField = { field ->
-                                val clip = clipboardManager.getText()?.text?.trim().orEmpty()
+                                val clip = readClipboardText(context)
                                 if (clip.isNotEmpty()) {
                                     field.onValueChange(clip)
                                 }
@@ -537,7 +535,7 @@ fun IllustratedServiceLoginCard(
                         },
                         onSetTextEditing = onSetTextEditing,
                         onPasteIntoField = { field ->
-                            val clip = clipboardManager.getText()?.text?.trim().orEmpty()
+                            val clip = readClipboardText(context)
                             if (clip.isNotEmpty()) {
                                 field.onValueChange(clip)
                             }
@@ -1202,3 +1200,14 @@ private fun CompactSecretActionIcon(
         }
     }
 }
+
+internal fun readClipboardText(context: android.content.Context): String = runCatching {
+    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+    cm?.primaryClip
+        ?.takeIf { it.itemCount > 0 }
+        ?.getItemAt(0)
+        ?.coerceToText(context)
+        ?.toString()
+        ?.trim()
+        .orEmpty()
+}.getOrDefault("")

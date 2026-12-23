@@ -147,7 +147,7 @@ fun CompanionTweaksSheet(
                                 } else {
                                     "Editing global companion defaults"
                                 },
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                                 color = if (isPerGameOverrideEnabled) HardcoreGold else TextSecondary
                             )
                         }
@@ -192,7 +192,7 @@ fun CompanionTweaksSheet(
                                 } else {
                                     "Changes apply globally across all games"
                                 },
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                                 color = TextSecondary
                             )
                         }

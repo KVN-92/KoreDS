@@ -5,11 +5,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -43,11 +41,9 @@ import com.example.feature.settings.SettingsRowSpec
 import com.example.feature.settings.SettingsStatusBadge
 import com.example.feature.settings.SettingsSubsectionHeader
 import com.example.ui.theme.CloudEmerald
-import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.HardcoreGoldContainer
 import com.example.ui.theme.SlateCard
-import com.example.ui.theme.SlateElevated
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary

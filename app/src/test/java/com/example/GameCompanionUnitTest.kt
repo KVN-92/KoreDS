@@ -137,8 +137,8 @@ class GameCompanionUnitTest {
         assertNull(finished.pendingPbSave)
         assertNotNull(finished.lastAutoSavedPb)
         assertEquals(55_000L, finished.lastAutoSavedPb!!.finalTimeMs)
-        assertEquals(5_000L, finished.lastAutoSavedPb!!.improvedByMs)
-        assertTrue(finished.lastAutoSavedPb!!.isFasterThanPb)
+        assertEquals(5_000L, finished.lastAutoSavedPb.improvedByMs)
+        assertTrue(finished.lastAutoSavedPb.isFasterThanPb)
 
         // Finishing slower than PB (65.0s vs 60.0s) prompts before overwriting PB
         val finishedSlower = SpeedrunEngine.recordSplit(splitsWithPb, afterSplit2Fast, elapsedMs = 65_000L, previousPbMs = previousPbMs)
@@ -146,7 +146,7 @@ class GameCompanionUnitTest {
         assertNull(finishedSlower.lastAutoSavedPb)
         assertNotNull(finishedSlower.pendingPbSave)
         assertFalse(finishedSlower.pendingPbSave!!.isFasterThanPb)
-        assertEquals(65_000L, finishedSlower.pendingPbSave!!.finalTimeMs)
+        assertEquals(65_000L, finishedSlower.pendingPbSave.finalTimeMs)
 
         // Saving PB updates pbSplitTimeMs and bestSegmentMs accurately
         val updatedSplits = SpeedrunEngine.applySavedPbToSplits(

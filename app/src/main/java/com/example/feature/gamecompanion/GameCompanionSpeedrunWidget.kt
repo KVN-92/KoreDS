@@ -32,7 +32,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -486,7 +486,7 @@ private fun SimpleCasualSplitterBody(
                                             Text(
                                                 text = "★ BEST",
                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontSize = 9.5.sp,
+                                                    fontSize = 11.sp,
                                                     fontWeight = FontWeight.ExtraBold
                                                 ),
                                                 color = HardcoreGold
@@ -656,7 +656,7 @@ private fun ProLiveSplitBody(
                     Text(
                         text = "$gameTitle • ${profile.speedrunCategoryName.ifBlank { "Any%" }}",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold
                         ),
                         color = TextSecondary,
@@ -667,7 +667,7 @@ private fun ProLiveSplitBody(
                     Text(
                         text = "Att #${profile.speedrunAttempts}",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
+                            fontSize = 11.5.sp,
                             fontFamily = FontFamily.Monospace,
                             fontFeatureSettings = "tnum"
                         ),
@@ -734,7 +734,7 @@ private fun ProLiveSplitBody(
                 Text(
                     text = "PB ${profile.speedrunPbMs?.let { CompanionProfileRules.formatSpeedrunTime(it, tweaks.showCentiseconds) } ?: "--:--"}",
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.5.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
                         fontFeatureSettings = "tnum"
@@ -752,7 +752,7 @@ private fun ProLiveSplitBody(
                         Text(
                             text = footer,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
+                                fontSize = 11.5.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontFeatureSettings = "tnum"
                             ),
@@ -927,13 +927,13 @@ private fun ProLiveSplitBody(
                             if (isGold) {
                                 Text(
                                     text = "★ GOLD",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.ExtraBold),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.ExtraBold),
                                     color = HardcoreGold
                                 )
                             } else if (isSkipped) {
                                 Text(
                                     text = "SKIP",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
                                     color = TextMuted
                                 )
                             }
@@ -988,7 +988,7 @@ private fun ProLiveSplitBody(
         ) {
             CompanionSlimPill(
                 label = "Undo",
-                icon = Icons.Default.Undo,
+                icon = Icons.AutoMirrored.Filled.Undo,
                 enabled = isActiveForThisGame && liveState.recordedSplits.isNotEmpty(),
                 accentColor = accentColor,
                 height = 36.dp,

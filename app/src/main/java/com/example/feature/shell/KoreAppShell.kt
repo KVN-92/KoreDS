@@ -9,7 +9,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -28,7 +27,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -107,10 +105,10 @@ import com.example.system.VoiceSearchController
 import com.example.system.VoiceSearchState
 import com.example.ui.adaptive.computeAdaptiveLayout
 import com.example.ui.components.FloatingCornerPromptsOverlay
-import com.example.ui.components.GitHubUpdateBanner
 import com.example.ui.components.GitHubUpdateDialog
 import com.example.ui.components.KoreAtmosphericBackdrop
 import com.example.ui.components.KoreConsoleBootOverlay
+import com.example.ui.components.KoreGameLaunchSurgeOverlay
 import com.example.ui.components.LocalTopScreenModalHost
 import com.example.ui.components.TopScreenModalHostState
 import com.example.ui.components.TopScreenModalOverlayHost
@@ -118,9 +116,15 @@ import com.example.ui.screens.CloudLibraryScreen
 import com.example.ui.screens.RetroAchievementsScreen
 import com.example.ui.theme.KoreCyan
 import com.example.ui.theme.LocalKoreOsTheme
+import com.example.ui.theme.LocalNavDirectionImpulse
 import com.example.ui.theme.consoleAccentColor
+import com.example.util.UiSoundEffect
+import com.example.util.UiSoundEngine
+import androidx.compose.runtime.rememberCoroutineScope
 import java.io.File
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
 
 /**
  * Root host for the primary display (MainActivity window).
@@ -567,6 +571,7 @@ fun PrimaryDisplayHost(
             visible = showBootOverlay,
             accent = LocalKoreOsTheme.current.accent,
             reduceMotion = settings.reduceMotion,
+            uiSoundsEnabled = settings.uiSoundsEnabled,
             onFinished = { showBootOverlay = false }
         )
     }
@@ -694,6 +699,9 @@ fun MainAppDeck(
     val isSettingsTextEditing by shellViewModel.isSettingsTextEditing.collectAsStateWithLifecycle()
     val companionMedia by shellViewModel.companionMedia.collectAsStateWithLifecycle()
     val companionNotifications by shellViewModel.companionNotifications.collectAsStateWithLifecycle()
+    val navDirectionImpulse by shellViewModel.lastNavDirectionImpulse.collectAsStateWithLifecycle()
+    val launchSurgeScope = rememberCoroutineScope()
+    var launchingGameSurge by remember { mutableStateOf<GameEntity?>(null) }
     val gameCompanionState = gameCompanionViewModel?.uiState?.collectAsStateWithLifecycle()?.value
         ?: GameCompanionUiState()
     val homeHubState = homeHubViewModel?.uiState?.collectAsStateWithLifecycle()?.value
@@ -719,6 +727,9 @@ fun MainAppDeck(
     }
 
     val selectTabCoordinated: (KoreTab) -> Unit = { tab ->
+        if (shellState.currentTab != tab) {
+            UiSoundEngine.play(UiSoundEffect.PAGE_SWITCH, settings.uiSoundsEnabled)
+        }
         shellViewModel.selectTab(
             tab = tab,
             onLeavingSettings = {
@@ -730,14 +741,31 @@ fun MainAppDeck(
     }
 
     val launchGameCoordinated: (GameEntity) -> Unit = { game ->
-        gameCompanionViewModel?.startLiveSession(game)
-        raViewModel.onLocalGameHighlighted(game, settings)
-        libraryViewModel.launchGame(
-            game = game,
-            currentSettings = settings,
-            onQuickStatusChanged = shellViewModel::refreshQuickStatus,
-            onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
-        )
+        UiSoundEngine.play(UiSoundEffect.GAME_LAUNCH, settings.uiSoundsEnabled)
+        val performLaunch = {
+            gameCompanionViewModel?.startLiveSession(game)
+            raViewModel.onLocalGameHighlighted(game, settings)
+            libraryViewModel.launchGame(
+                game = game,
+                currentSettings = settings,
+                onQuickStatusChanged = shellViewModel::refreshQuickStatus,
+                onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
+                isDualScreenActive = settings.isDualScreenModeActive(
+                    shellState.hardwareSecondaryConnected || simulatedHardwareSecondary
+                )
+            )
+        }
+        if (settings.reduceMotion || launchingGameSurge != null) {
+            performLaunch()
+        } else {
+            launchingGameSurge = game
+            launchSurgeScope.launch {
+                delay(240L)
+                performLaunch()
+                delay(80L)
+                launchingGameSurge = null
+            }
+        }
     }
 
     val focusGameCoordinated: (GameEntity?) -> Unit = { game ->
@@ -916,11 +944,17 @@ fun MainAppDeck(
             }
         }
 
-        val showBottomPromptBar = shellState.activeInputMode == ShellInputMode.CONTROLLER
+        val showBottomPromptBar =
+            shellState.activeInputMode == ShellInputMode.CONTROLLER &&
+                shellState.areCornerPromptsVisible &&
+                !shellState.isQuickSettingsBladeOpen &&
+                !hasInlineModal &&
+                settingsState.activeWhatsNewSplash == null &&
+                !settingsState.onboardingState.isActive
 
         val mainContentBody: @Composable (Modifier) -> Unit = { contentModifier ->
             Column(
-                modifier = contentModifier.padding(bottom = if (showBottomPromptBar) 28.dp else 0.dp)
+                modifier = contentModifier
             ) {
                 val idleStageGridNav = remember { MutableSharedFlow<GridNavEvent>() }
                 val stageGridNav = if (
@@ -1019,7 +1053,7 @@ fun MainAppDeck(
                                 }
                             },
                             onNavigateToStorageSettings = {
-                                shellViewModel.selectSettingsCategory(SettingsCategory.STORAGE_BACKUP)
+                                shellViewModel.selectSettingsCategory(SettingsCategory.STORAGE_ARTWORK)
                                 selectTabCoordinated(KoreTab.SETTINGS)
                             },
                             onCornerOverlapChanged = shellViewModel::updateCornerCursorOverlap,
@@ -1159,6 +1193,11 @@ fun MainAppDeck(
                                     onDismissTop = { topScreenModalHost.dismissTopModal() }
                                 )
                             },
+                            isDualScreenActive = isDualScreenActive,
+                            onConfirmRetroArchCore = libraryViewModel::confirmRetroArchCoreInstalled,
+                            onRevokeConfirmedCore = libraryViewModel::revokeConfirmedRetroArchCore,
+                            onRescanEmulators = { libraryViewModel.rescanEmulators(silent = false, respectCooldown = false) },
+                            onExternalInstallAction = libraryViewModel::markExternalEmulatorActionLaunched,
                             modifier = Modifier.fillMaxSize()
                         )
 
@@ -1345,7 +1384,7 @@ fun MainAppDeck(
                                     onFocusedConsoleChanged = shellViewModel::setFocusedEmulatorManagerSlug,
                                     onFilterSelected = shellViewModel::setEmulatorManagerFilter,
                                     onConsumeShortcut = shellViewModel::consumeEmulatorManagerShortcut,
-                                    onRescanNow = { libraryViewModel.rescanEmulators(silent = false) },
+                                    onRescanNow = { libraryViewModel.rescanEmulators(silent = false, respectCooldown = false) },
                                     onAssignConsoleEmulator = libraryViewModel::assignConsoleEmulator,
                                     onResetConsoleToAuto = libraryViewModel::resetConsoleEmulatorToAuto,
                                     onSetSecondScreenPolicy = libraryViewModel::setConsoleSecondScreenPolicy,
@@ -1357,7 +1396,8 @@ fun MainAppDeck(
                                             launchImmediately = false,
                                             currentSettings = settings,
                                             onQuickStatusChanged = shellViewModel::refreshQuickStatus,
-                                            onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
+                                            onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
+                                            isDualScreenActive = isDualScreenActive
                                         )
                                     },
                                     onResetGameToAuto = libraryViewModel::resetGameEmulatorToAuto,
@@ -1365,6 +1405,13 @@ fun MainAppDeck(
                                     onExportConfigJson = libraryViewModel::exportEmulatorConfigJson,
                                     onImportConfigJson = libraryViewModel::importEmulatorConfigJson,
                                     onClose = shellViewModel::closeEmulatorManager,
+                                    packSnapshot = libraryState.obtainiumPack,
+                                    isRefreshingObtainiumPack = libraryState.isRefreshingObtainiumPack,
+                                    onRefreshObtainiumPack = { libraryViewModel.refreshObtainiumPack(force = true) },
+                                    onConfirmRetroArchCore = libraryViewModel::confirmRetroArchCoreInstalled,
+                                    onRevokeConfirmedCore = libraryViewModel::revokeConfirmedRetroArchCore,
+                                    onClearConfirmedCores = libraryViewModel::clearAllConfirmedRetroArchCores,
+                                    onExternalInstallAction = libraryViewModel::markExternalEmulatorActionLaunched,
                                     uiSoundsEnabled = settings.uiSoundsEnabled,
                                     gridNavEvents = shellViewModel.gridNavEvents,
                                     letterJumpEvents = shellViewModel.letterJumpEvents,
@@ -1393,6 +1440,7 @@ fun MainAppDeck(
                                     onSetPerPageThemesEnabled = settingsViewModel::setPerPageThemesEnabled,
                                     onSetOsThemeAccent = settingsViewModel::setOsThemeAccent,
                                     onSetAtmosphericBackdropEnabled = settingsViewModel::setAtmosphericBackdropEnabled,
+                                    onSetConsoleBackdropStyle = settingsViewModel::setConsoleBackdropStyle,
                                     onSetReduceMotion = settingsViewModel::setReduceMotion,
                                     onSetImmersiveMode = settingsViewModel::setImmersiveMode,
                                     onSetDisplayMode = settingsViewModel::setDisplayMode,
@@ -1409,6 +1457,7 @@ fun MainAppDeck(
                                     onSetSwapPhysicalAbSignals = settingsViewModel::setSwapPhysicalAbSignals,
                                     onSetFocusHaptics = settingsViewModel::setFocusHaptics,
                                     onSetUiSoundsEnabled = settingsViewModel::setUiSoundsEnabled,
+                                    onSetConsoleSoundPack = settingsViewModel::setConsoleSoundPack,
                                     onSetSmoothRepeatScroll = settingsViewModel::setSmoothRepeatScroll,
                                     onSetAnalogDeadzone = settingsViewModel::setAnalogDeadzone,
                                     onSetPersistentSecondaryOverlay = settingsViewModel::setPersistentSecondaryOverlay,
@@ -1469,6 +1518,9 @@ fun MainAppDeck(
                                     onPrepareUpdateInstall = settingsViewModel::cachePendingWhatsNewForRelease,
                                     onSetIncludePreReleases = settingsViewModel::setIncludePreReleases,
                                     onSetAutoCheckUpdates = settingsViewModel::setAutoCheckUpdates,
+                                    onRerunSetupWizard = {
+                                        settingsViewModel.openOnboardingWizard(isRerunFromSettings = true)
+                                    },
                                     onClearCredentials = {
                                         settingsViewModel.clearSavedCredentials {
                                             cloudViewModel.clearSession()
@@ -1686,6 +1738,8 @@ fun MainAppDeck(
                             add(DynamicLegendHint("L2/R2", "Pages"))
                             if (shellState.activeSettingsCategory == SettingsCategory.GAME_COMPANION) {
                                 add(DynamicLegendHint("L1/R1", "Sub-Tabs"))
+                            } else {
+                                add(DynamicLegendHint("L1/R1", "Categories"))
                             }
                         },
                         "Toggle / Edit",
@@ -1694,7 +1748,8 @@ fun MainAppDeck(
                     else -> Triple(
                         listOf(
                             DynamicLegendHint("START", "Blade"),
-                            DynamicLegendHint("L2/R2", "Pages")
+                            DynamicLegendHint("L2/R2", "Pages"),
+                            DynamicLegendHint("L1/R1", "Categories")
                         ),
                         "Enter Pane",
                         null
@@ -1708,7 +1763,10 @@ fun MainAppDeck(
             shellViewModel.onUserActivityForCornerPrompts()
         }
 
-        CompositionLocalProvider(LocalTopScreenModalHost provides topScreenModalHost) {
+        CompositionLocalProvider(
+            LocalTopScreenModalHost provides topScreenModalHost,
+            LocalNavDirectionImpulse provides navDirectionImpulse
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1734,6 +1792,7 @@ fun MainAppDeck(
                     tintColor = backdropArtAndTint.second,
                     enabled = settings.atmosphericBackdropEnabled,
                     reduceMotion = settings.reduceMotion,
+                    backdropStyle = settings.consoleBackdropStyle,
                     modifier = Modifier.fillMaxSize()
                 )
 
@@ -1885,6 +1944,60 @@ fun MainAppDeck(
                     onClose = shellViewModel::closeQuickSettingsBlade,
                     onBrightnessChanged = shellViewModel::setSystemBrightness,
                     onStepBrightness = shellViewModel::stepSystemBrightness,
+                    isBrightnessSplitEnabled = settings.dualScreenBrightnessSplit,
+                    topScreenBrightness = settings.topScreenBrightness,
+                    bottomScreenBrightness = settings.bottomScreenBrightness,
+                    onToggleBrightnessSplit = {
+                        if (settings.dualScreenBrightnessSplit) {
+                            val synced = maxOf(settings.topScreenBrightness, settings.bottomScreenBrightness)
+                                .coerceIn(10, 255)
+                            settingsViewModel.setDualScreenBrightnessSplit(
+                                enabled = false,
+                                syncSeedLevel = synced
+                            )
+                            if (settingsState.permissionState.canWriteSystemSettings) {
+                                shellViewModel.setSystemBrightness(synced)
+                            }
+                        } else {
+                            val seed = shellState.deviceQuickStatus.brightnessLevel.coerceIn(10, 255)
+                            settingsViewModel.setDualScreenBrightnessSplit(
+                                enabled = true,
+                                syncSeedLevel = seed
+                            )
+                        }
+                    },
+                    onTopBrightnessChanged = { next ->
+                        val clamped = next.coerceIn(10, 255)
+                        settingsViewModel.setTopScreenBrightness(clamped)
+                        if (settingsState.permissionState.canWriteSystemSettings) {
+                            shellViewModel.setSystemBrightness(maxOf(clamped, settings.bottomScreenBrightness))
+                        }
+                    },
+                    onBottomBrightnessChanged = { next ->
+                        val clamped = next.coerceIn(10, 255)
+                        settingsViewModel.setBottomScreenBrightness(clamped)
+                        if (settingsState.permissionState.canWriteSystemSettings) {
+                            shellViewModel.setSystemBrightness(maxOf(settings.topScreenBrightness, clamped))
+                        }
+                    },
+                    onStepTopBrightness = { deltaPct ->
+                        val currentPct = ((settings.topScreenBrightness / 255f) * 100f).toInt()
+                        val nextPct = (currentPct + deltaPct).coerceIn(4, 100)
+                        val clamped = ((nextPct / 100f) * 255f).toInt().coerceIn(10, 255)
+                        settingsViewModel.setTopScreenBrightness(clamped)
+                        if (settingsState.permissionState.canWriteSystemSettings) {
+                            shellViewModel.setSystemBrightness(maxOf(clamped, settings.bottomScreenBrightness))
+                        }
+                    },
+                    onStepBottomBrightness = { deltaPct ->
+                        val currentPct = ((settings.bottomScreenBrightness / 255f) * 100f).toInt()
+                        val nextPct = (currentPct + deltaPct).coerceIn(4, 100)
+                        val clamped = ((nextPct / 100f) * 255f).toInt().coerceIn(10, 255)
+                        settingsViewModel.setBottomScreenBrightness(clamped)
+                        if (settingsState.permissionState.canWriteSystemSettings) {
+                            shellViewModel.setSystemBrightness(maxOf(settings.topScreenBrightness, clamped))
+                        }
+                    },
                     onVolumePercentChanged = shellViewModel::setMediaVolumePercent,
                     onStepVolume = shellViewModel::stepMediaVolume,
                     onToggleMute = shellViewModel::toggleMediaMute,
@@ -2100,12 +2213,23 @@ fun MainAppDeck(
                             inventory = libraryState.emulatorInventory,
                             targetGame = promptGame,
                             isMissingAlert = activeMissingPrompt.isMissingAlert,
+                            packSnapshot = libraryState.obtainiumPack,
+                            isDualScreenActive = isDualScreenActive,
                             hapticsEnabled = settings.focusHapticsEnabled,
                             uiSoundsEnabled = settings.uiSoundsEnabled,
                             maxContentHeight = adaptiveLayout.maxDialogListHeight,
                             gridNavEvents = shellViewModel.gridNavEvents,
                             letterJumpEvents = shellViewModel.letterJumpEvents,
                             onSetTextEditing = shellViewModel::setSettingsTextEditing,
+                            onConfirmRetroArchCore = libraryViewModel::confirmRetroArchCoreInstalled,
+                            onRevokeConfirmedCore = libraryViewModel::revokeConfirmedRetroArchCore,
+                            onRescanNow = { libraryViewModel.rescanEmulators(silent = false, respectCooldown = false) },
+                            onExternalInstallAction = libraryViewModel::markExternalEmulatorActionLaunched,
+                            onLaunchResolvedNow = {
+                                shellSingleGameEmulatorPicker = null
+                                libraryViewModel.dismissMissingEmulatorPrompt()
+                                launchGameCoordinated(promptGame)
+                            },
                             onSelectAssignment = { assignment, launchImmediately ->
                                 shellSingleGameEmulatorPicker = null
                                 libraryViewModel.assignGameEmulator(
@@ -2114,7 +2238,8 @@ fun MainAppDeck(
                                     launchImmediately = launchImmediately,
                                     currentSettings = settings,
                                     onQuickStatusChanged = shellViewModel::refreshQuickStatus,
-                                    onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
+                                    onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
+                                    isDualScreenActive = isDualScreenActive
                                 )
                             },
                             onDismiss = {
@@ -2144,12 +2269,104 @@ fun MainAppDeck(
                 )
 
                 val whatsNewContent = settingsState.activeWhatsNewSplash
-                if (whatsNewContent != null) {
+                if (whatsNewContent != null && !settingsState.onboardingState.isActive) {
                     com.example.feature.updates.WhatsNewSplashOverlay(
                         content = whatsNewContent,
                         isControllerMode = shellState.activeInputMode == ShellInputMode.CONTROLLER,
                         onDismiss = settingsViewModel::dismissWhatsNewSplash,
                         navEvents = shellViewModel.whatsNewNavEvents,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                if (settingsState.onboardingState.isActive) {
+                    val finishOnboardingAction: () -> Unit = {
+                        settingsViewModel.completeOnboarding {
+                            libraryViewModel.scanLibrary(silent = false)
+                            libraryViewModel.rescanEmulators(silent = true, respectCooldown = false)
+                        }
+                    }
+                    val onboardingEmuCount = libraryState.emulatorInventory.installedStandalone.size +
+                        libraryState.emulatorInventory.installedRetroArch.size
+                    com.example.feature.onboarding.OnboardingWizardOverlay(
+                        onboardingState = settingsState.onboardingState,
+                        settings = settings,
+                        permissionState = settingsState.permissionState,
+                        workspaceStatus = settingsState.workspaceStatus,
+                        permissionsManager = shellViewModel.permissionsManager,
+                        cloudState = cloudState,
+                        raState = raState,
+                        installedEmulatorCount = onboardingEmuCount,
+                        detectedCoreCount = libraryState.emulatorInventory.detectedCores.size,
+                        isScanningEmulators = libraryState.isScanningEmulators,
+                        isDualScreenActive = isDualScreenActive,
+                        useTransparentCards = homeHubState.config.useTransparentCards,
+                        isControllerMode = shellState.activeInputMode == ShellInputMode.CONTROLLER,
+                        navEvents = shellViewModel.onboardingNavEvents,
+                        onSelectStep = settingsViewModel::setOnboardingStep,
+                        onFocusedItemChanged = settingsViewModel::setOnboardingFocusedItem,
+                        onShowSkipConfirm = settingsViewModel::setOnboardingShowSkipConfirm,
+                        onSetAccountModal = settingsViewModel::setOnboardingAccountModal,
+                        onToggleMorePermissions = settingsViewModel::toggleOnboardingMorePermissions,
+                        onRefreshPermissions = refreshPermissionsAndStatus,
+                        onSetButtonLayout = settingsViewModel::setButtonLayout,
+                        onSetHaptics = settingsViewModel::setFocusHaptics,
+                        onSetUiSounds = settingsViewModel::setUiSoundsEnabled,
+                        onSetDisplayMode = settingsViewModel::setDisplayMode,
+                        onSetRefreshRate = settingsViewModel::setAppRefreshRate,
+                        onSetPerPageThemes = settingsViewModel::setPerPageThemesEnabled,
+                        onSetOsAccent = settingsViewModel::setOsThemeAccent,
+                        onSetBackdrop = settingsViewModel::setAtmosphericBackdropEnabled,
+                        onApplyWorkspaceFolder = { rootPath ->
+                            libraryViewModel.createFullWorkspace(
+                                workspaceRootPath = rootPath,
+                                useCustomRomsPath = false,
+                                customRomsPath = "",
+                                useCustomMediaPath = false,
+                                customMediaPath = "",
+                                onWorkspaceChanged = { settingsViewModel.refreshWorkspaceStatus() }
+                            )
+                        },
+                        onApplyMicroSdFolder = { sdPath ->
+                            libraryViewModel.saveWorkspaceAndScan(
+                                workspaceRootPath = settings.workspaceRootPath,
+                                useCustomRomsPath = settings.useCustomRomsPath,
+                                customRomsPath = settings.rootRomsPath,
+                                useCustomMediaPath = settings.useCustomMediaPath,
+                                customMediaPath = settings.customMediaPath,
+                                useSecondaryRomsPath = true,
+                                secondaryRomsPath = sdPath,
+                                onWorkspaceChanged = { settingsViewModel.refreshWorkspaceStatus() }
+                            )
+                        },
+                        onCreateConsoleFolders = {
+                            libraryViewModel.createFullWorkspace(
+                                onWorkspaceChanged = { settingsViewModel.refreshWorkspaceStatus() }
+                            )
+                        },
+                        onRescanEmulators = { libraryViewModel.rescanEmulators(silent = false, respectCooldown = false) },
+                        onApplyHomePreset = { preset -> homeHubViewModel?.applyPreset(preset) },
+                        onSetTransparentCards = { enabled -> homeHubViewModel?.setTransparentCards(enabled) },
+                        onSetShowAppsPage = settingsViewModel::setShowAppsPage,
+                        onSetShowCloudPage = settingsViewModel::setShowCloudPage,
+                        onSetShowTrophiesPage = settingsViewModel::setShowTrophiesPage,
+                        onSetShowDownloadsPage = settingsViewModel::setShowDownloadsPage,
+                        onRommLogin = { url, mode, user, pass, token ->
+                            cloudViewModel.login(url, mode, user, pass, token)
+                        },
+                        onRaSaveAndSync = { user, key -> raViewModel.saveAndSync(user, key) },
+                        onSetTextEditing = shellViewModel::setSettingsTextEditing,
+                        onFinish = finishOnboardingAction,
+                        onExitBackToSettings = settingsViewModel::exitOnboardingBackToSettings,
+                        obtainiumPackVersionTag = libraryState.obtainiumPack.versionTag,
+                        onOpenObtainiumPack = {
+                            com.example.feature.emulator.launchExternalUrl(
+                                context = context,
+                                url = com.example.data.launcher.ObtainiumEmulationPackCatalog.OBTAINIUM_RELEASES_URL
+                            ) {
+                                libraryViewModel.markExternalEmulatorActionLaunched()
+                            }
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -2300,6 +2517,17 @@ fun MainAppDeck(
                         )
                     }
                 }
+
+                KoreGameLaunchSurgeOverlay(
+                    game = launchingGameSurge,
+                    accentColor = launchingGameSurge
+                        ?.consoleSlug
+                        ?.let { ConsoleCatalog.getBySlug(it)?.accentColorHex }
+                        ?.let(::consoleAccentColor)
+                        ?: osAccent,
+                    reduceMotion = settings.reduceMotion,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
     }

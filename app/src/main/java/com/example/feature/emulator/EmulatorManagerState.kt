@@ -57,7 +57,8 @@ object EmulatorManagerDomain {
     fun buildAllConsoleRows(
         allGames: List<GameEntity>,
         overrides: Map<String, ConsoleOverrideEntity>,
-        inventory: EmulatorInventorySnapshot
+        inventory: EmulatorInventorySnapshot,
+        isDualScreenActive: Boolean = false
     ): List<ConsoleEmulatorRowSummary> {
         val gamesByConsole = allGames
             .filter { !it.isAndroidApp }
@@ -72,7 +73,8 @@ object EmulatorManagerDomain {
                 val resolved = SmartEmulatorResolver.resolveForConsole(
                     consoleSlug = system.slug,
                     consoleOverride = ov,
-                    inventory = inventory
+                    inventory = inventory,
+                    isDualScreenActive = isDualScreenActive
                 )
                 val customGames = consoleGames.filter { it.hasManualEmulatorOverride }
                 ConsoleEmulatorRowSummary(

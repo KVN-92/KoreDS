@@ -10,6 +10,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,23 +27,25 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.DashboardCustomize
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Gamepad
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.StayPrimaryPortrait
 import androidx.compose.material.icons.filled.SystemUpdateAlt
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -112,7 +115,7 @@ private enum class FolderPickTarget {
 fun SettingsScreen(
     uiState: SettingsUiState,
     modifier: Modifier = Modifier,
-    activeCategory: SettingsCategory = SettingsCategory.GENERAL,
+    activeCategory: SettingsCategory = SettingsCategory.DISPLAY,
     focusZone: SettingsFocusZone = SettingsFocusZone.CATEGORY_RAIL,
     isDualScreenModeActive: Boolean,
     permissionsManager: SystemPermissionsManager,
@@ -123,6 +126,7 @@ fun SettingsScreen(
     onSetPerPageThemesEnabled: (Boolean) -> Unit = {},
     onSetOsThemeAccent: (com.example.data.local.OsThemeAccent) -> Unit = {},
     onSetAtmosphericBackdropEnabled: (Boolean) -> Unit = {},
+    onSetConsoleBackdropStyle: (com.example.data.local.ConsoleBackdropStyle) -> Unit = {},
     onSetReduceMotion: (Boolean) -> Unit = {},
     onSetImmersiveMode: (Boolean) -> Unit = {},
     onSetDisplayMode: (DisplayMode) -> Unit,
@@ -143,6 +147,7 @@ fun SettingsScreen(
     onSetSwapPhysicalAbSignals: (Boolean) -> Unit = {},
     onSetFocusHaptics: (Boolean) -> Unit,
     onSetUiSoundsEnabled: (Boolean) -> Unit = {},
+    onSetConsoleSoundPack: (com.example.data.local.ConsoleSoundPack) -> Unit = {},
     onSetSmoothRepeatScroll: (Boolean) -> Unit = {},
     onSetAnalogDeadzone: (Float) -> Unit = {},
     onSetPersistentSecondaryOverlay: (Boolean) -> Unit,
@@ -183,6 +188,7 @@ fun SettingsScreen(
     onPrepareUpdateInstall: (com.example.data.remote.GitHubReleaseInfo) -> Unit = {},
     onSetIncludePreReleases: (Boolean) -> Unit,
     onSetAutoCheckUpdates: (Boolean) -> Unit,
+    onRerunSetupWizard: () -> Unit = {},
     onClearCredentials: () -> Unit,
     onRefreshStoragePermission: () -> Unit,
     installedEmulatorCount: Int = 0,
@@ -331,7 +337,7 @@ fun SettingsScreen(
     // Build deterministic ordered SettingsRowSpecs matching every visible row in the active category
     val categoryRows = buildList {
         when (activeCategory) {
-            SettingsCategory.GENERAL -> {
+            SettingsCategory.DISPLAY -> {
                 add(SettingsRowSpec("immersive_mode", SettingsRowBehavior.Toggle({ settings.immersiveMode }, onSetImmersiveMode)))
                 val displayModes = listOf(DisplayMode.AUTO, DisplayMode.SINGLE_SCREEN, DisplayMode.DUAL_SCREEN)
                 add(
@@ -363,6 +369,20 @@ fun SettingsScreen(
                         )
                     )
                 }
+                val refreshRates = listOf(AppRefreshRate.HZ_30, AppRefreshRate.HZ_60, AppRefreshRate.HZ_120)
+                add(
+                    SettingsRowSpec(
+                        "refresh_rate",
+                        SettingsRowBehavior.Cycle(
+                            optionCount = refreshRates.size,
+                            currentIndex = { refreshRates.indexOf(settings.appRefreshRate).coerceAtLeast(0) },
+                            onSelectIndex = { onSetAppRefreshRate(refreshRates[it]) }
+                        )
+                    )
+                )
+            }
+
+            SettingsCategory.APPEARANCE -> {
                 add(SettingsRowSpec("per_page_themes", SettingsRowBehavior.Toggle({ settings.perPageThemesEnabled }, onSetPerPageThemesEnabled)))
                 val osAccents = com.example.data.local.OsThemeAccent.entries
                 add(
@@ -376,18 +396,18 @@ fun SettingsScreen(
                     )
                 )
                 add(SettingsRowSpec("atmospheric_backdrop", SettingsRowBehavior.Toggle({ settings.atmosphericBackdropEnabled }, onSetAtmosphericBackdropEnabled)))
-                add(SettingsRowSpec("reduce_motion", SettingsRowBehavior.Toggle({ settings.reduceMotion }, onSetReduceMotion)))
-                val refreshRates = listOf(AppRefreshRate.HZ_30, AppRefreshRate.HZ_60, AppRefreshRate.HZ_120)
+                val backdropStyles = com.example.data.local.ConsoleBackdropStyle.entries
                 add(
                     SettingsRowSpec(
-                        "refresh_rate",
+                        "console_backdrop_style",
                         SettingsRowBehavior.Cycle(
-                            optionCount = refreshRates.size,
-                            currentIndex = { refreshRates.indexOf(settings.appRefreshRate).coerceAtLeast(0) },
-                            onSelectIndex = { onSetAppRefreshRate(refreshRates[it]) }
+                            optionCount = backdropStyles.size,
+                            currentIndex = { backdropStyles.indexOf(settings.consoleBackdropStyle).coerceAtLeast(0) },
+                            onSelectIndex = { onSetConsoleBackdropStyle(backdropStyles[it]) }
                         )
                     )
                 )
+                add(SettingsRowSpec("reduce_motion", SettingsRowBehavior.Toggle({ settings.reduceMotion }, onSetReduceMotion)))
                 val densities = listOf(GridDensity.COMPACT, GridDensity.COZY, GridDensity.SPACIOUS)
                 add(
                     SettingsRowSpec(
@@ -399,13 +419,135 @@ fun SettingsScreen(
                         )
                     )
                 )
+            }
+
+            SettingsCategory.HOME_HUB -> {
+                add(SettingsRowSpec("home_hub_presets", SettingsRowBehavior.ActionGroup(subActionCount = com.example.feature.home.HomeHubPreset.entries.size)))
+                add(SettingsRowSpec("home_hub_transparent_cards", SettingsRowBehavior.RegisteredToggle))
+                add(SettingsRowSpec("home_hub_actions", SettingsRowBehavior.ActionGroup(subActionCount = 2)))
                 add(SettingsRowSpec("show_hidden_games", SettingsRowBehavior.Toggle({ settings.showHiddenGames }, onSetShowHiddenGames)))
                 add(SettingsRowSpec("show_apps_page", SettingsRowBehavior.Toggle({ settings.showAppsPage }, onSetShowAppsPage)))
                 add(SettingsRowSpec("show_cloud_page", SettingsRowBehavior.Toggle({ settings.showCloudPage }, onSetShowCloudPage)))
                 add(SettingsRowSpec("show_trophies_page", SettingsRowBehavior.Toggle({ settings.showTrophiesPage }, onSetShowTrophiesPage)))
                 add(SettingsRowSpec("show_downloads_page", SettingsRowBehavior.Toggle({ settings.showDownloadsPage }, onSetShowDownloadsPage)))
+            }
 
-                // Permissions Hub rows
+            SettingsCategory.CONTROLLER -> {
+                val buttonLayouts = listOf(FaceButtonLayout.NINTENDO, FaceButtonLayout.AYN, FaceButtonLayout.XBOX)
+                add(
+                    SettingsRowSpec(
+                        "button_layout",
+                        SettingsRowBehavior.Cycle(
+                            optionCount = buttonLayouts.size,
+                            currentIndex = { buttonLayouts.indexOf(settings.buttonLayout).coerceAtLeast(0) },
+                            onSelectIndex = { onSetButtonLayout(buttonLayouts[it]) }
+                        )
+                    )
+                )
+                add(
+                    SettingsRowSpec(
+                        "swap_ab_signals",
+                        SettingsRowBehavior.Toggle({ settings.swapPhysicalAbSignals }, onSetSwapPhysicalAbSignals)
+                    )
+                )
+                add(
+                    SettingsRowSpec(
+                        "analog_deadzone",
+                        SettingsRowBehavior.Stepper(
+                            onStepLeft = {
+                                if (settings.analogDeadzone > 0.11f) {
+                                    val next = ((settings.analogDeadzone - 0.05f) * 20f).roundToInt() / 20f
+                                    onSetAnalogDeadzone(next.coerceIn(0.10f, 0.45f))
+                                    true
+                                } else {
+                                    false
+                                }
+                            },
+                            onStepRight = {
+                                if (settings.analogDeadzone < 0.44f) {
+                                    val next = ((settings.analogDeadzone + 0.05f) * 20f).roundToInt() / 20f
+                                    onSetAnalogDeadzone(next.coerceIn(0.10f, 0.45f))
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                        )
+                    )
+                )
+                add(SettingsRowSpec("smooth_repeat", SettingsRowBehavior.Toggle({ settings.smoothRepeatScroll }, onSetSmoothRepeatScroll)))
+                add(SettingsRowSpec("focus_haptics", SettingsRowBehavior.Toggle({ settings.focusHapticsEnabled }, onSetFocusHaptics)))
+                add(SettingsRowSpec("ui_sounds", SettingsRowBehavior.Toggle({ settings.uiSoundsEnabled }, onSetUiSoundsEnabled)))
+                val soundPacks = com.example.data.local.ConsoleSoundPack.entries
+                add(
+                    SettingsRowSpec(
+                        "console_sound_pack",
+                        SettingsRowBehavior.Cycle(
+                            optionCount = soundPacks.size,
+                            currentIndex = { soundPacks.indexOf(settings.effectiveSoundPack).coerceAtLeast(0) },
+                            onSelectIndex = { onSetConsoleSoundPack(soundPacks[it]) }
+                        )
+                    )
+                )
+                add(SettingsRowSpec("controller_tester", SettingsRowBehavior.ActionGroup()))
+            }
+
+            SettingsCategory.GAME_COMPANION -> {
+                // Dynamically registered by GameCompanionSettingsCard across all 8 sub-tabs
+            }
+
+            SettingsCategory.EMULATORS -> {
+                add(
+                    SettingsRowSpec(
+                        "emulator_actions",
+                        SettingsRowBehavior.ActionGroup(subActionCount = if (isScanningEmulators) 1 else 2)
+                    )
+                )
+            }
+
+            SettingsCategory.STORAGE_ARTWORK -> {
+                add(SettingsRowSpec("browse_workspace_root", SettingsRowBehavior.ActionGroup()))
+                add(SettingsRowSpec("create_esde_folders", SettingsRowBehavior.ActionGroup(subActionCount = 3)))
+                add(SettingsRowSpec("use_custom_roms", SettingsRowBehavior.Toggle({ useCustomRomsInput }, handleToggleCustomRoms)))
+                if (useCustomRomsInput) {
+                    add(SettingsRowSpec("browse_custom_roms", SettingsRowBehavior.ActionGroup()))
+                }
+                add(SettingsRowSpec("use_secondary_roms", SettingsRowBehavior.Toggle({ useSecondaryRomsInput }, handleToggleSecondaryRoms)))
+                if (useSecondaryRomsInput) {
+                    add(
+                        SettingsRowSpec(
+                            "browse_secondary_roms",
+                            SettingsRowBehavior.ActionGroup(subActionCount = 1 + uiState.removableVolumes.size)
+                        )
+                    )
+                }
+                add(SettingsRowSpec("use_custom_media", SettingsRowBehavior.Toggle({ useCustomMediaInput }, handleToggleCustomMedia)))
+                if (useCustomMediaInput) {
+                    add(SettingsRowSpec("browse_custom_media", SettingsRowBehavior.ActionGroup()))
+                }
+                add(SettingsRowSpec("save_and_scan", SettingsRowBehavior.ActionGroup()))
+                add(
+                    SettingsRowSpec(
+                        "scraper_actions",
+                        SettingsRowBehavior.ActionGroup(subActionCount = if (scrapeProgress.isScraping) 1 else 2)
+                    )
+                )
+            }
+
+            SettingsCategory.BACKUP_MAINTENANCE -> {
+                add(SettingsRowSpec("full_backup_actions", SettingsRowBehavior.ActionGroup(subActionCount = 2)))
+                add(SettingsRowSpec("emulator_json_actions", SettingsRowBehavior.ActionGroup(subActionCount = 2)))
+                add(
+                    SettingsRowSpec(
+                        "storage_maintenance_actions",
+                        SettingsRowBehavior.ActionGroup(
+                            subActionCount = if (uiState.storageMaintenance.updateApksCount > 0) 2 else 1
+                        )
+                    )
+                )
+            }
+
+            SettingsCategory.PERMISSIONS -> {
                 add(SettingsRowSpec("perm_default_home", SettingsRowBehavior.ActionGroup(subActionCount = 2)))
                 add(SettingsRowSpec("perm_storage", SettingsRowBehavior.ActionGroup()))
                 add(SettingsRowSpec("perm_install_apk", SettingsRowBehavior.ActionGroup()))
@@ -482,112 +624,6 @@ fun SettingsScreen(
                         )
                     )
                 )
-
-                // Home Hub rows
-                add(SettingsRowSpec("home_hub_presets", SettingsRowBehavior.ActionGroup(subActionCount = com.example.feature.home.HomeHubPreset.entries.size)))
-                add(SettingsRowSpec("home_hub_transparent_cards", SettingsRowBehavior.RegisteredToggle))
-                add(SettingsRowSpec("home_hub_actions", SettingsRowBehavior.ActionGroup(subActionCount = 2)))
-            }
-
-            SettingsCategory.CONTROLLER -> {
-                val buttonLayouts = listOf(FaceButtonLayout.NINTENDO, FaceButtonLayout.AYN, FaceButtonLayout.XBOX)
-                add(
-                    SettingsRowSpec(
-                        "button_layout",
-                        SettingsRowBehavior.Cycle(
-                            optionCount = buttonLayouts.size,
-                            currentIndex = { buttonLayouts.indexOf(settings.buttonLayout).coerceAtLeast(0) },
-                            onSelectIndex = { onSetButtonLayout(buttonLayouts[it]) }
-                        )
-                    )
-                )
-                add(
-                    SettingsRowSpec(
-                        "swap_ab_signals",
-                        SettingsRowBehavior.Toggle({ settings.swapPhysicalAbSignals }, onSetSwapPhysicalAbSignals)
-                    )
-                )
-                add(
-                    SettingsRowSpec(
-                        "analog_deadzone",
-                        SettingsRowBehavior.Stepper(
-                            onStepLeft = {
-                                if (settings.analogDeadzone > 0.11f) {
-                                    val next = ((settings.analogDeadzone - 0.05f) * 20f).roundToInt() / 20f
-                                    onSetAnalogDeadzone(next.coerceIn(0.10f, 0.45f))
-                                    true
-                                } else {
-                                    false
-                                }
-                            },
-                            onStepRight = {
-                                if (settings.analogDeadzone < 0.44f) {
-                                    val next = ((settings.analogDeadzone + 0.05f) * 20f).roundToInt() / 20f
-                                    onSetAnalogDeadzone(next.coerceIn(0.10f, 0.45f))
-                                    true
-                                } else {
-                                    false
-                                }
-                            }
-                        )
-                    )
-                )
-                add(SettingsRowSpec("smooth_repeat", SettingsRowBehavior.Toggle({ settings.smoothRepeatScroll }, onSetSmoothRepeatScroll)))
-                add(SettingsRowSpec("focus_haptics", SettingsRowBehavior.Toggle({ settings.focusHapticsEnabled }, onSetFocusHaptics)))
-                add(SettingsRowSpec("ui_sounds", SettingsRowBehavior.Toggle({ settings.uiSoundsEnabled }, onSetUiSoundsEnabled)))
-                add(SettingsRowSpec("controller_tester", SettingsRowBehavior.ActionGroup()))
-            }
-
-            SettingsCategory.GAME_COMPANION -> {
-                // Dynamically registered by GameCompanionSettingsCard across all 8 sub-tabs
-            }
-
-            SettingsCategory.EMULATORS -> {
-                add(
-                    SettingsRowSpec(
-                        "emulator_actions",
-                        SettingsRowBehavior.ActionGroup(subActionCount = if (isScanningEmulators) 1 else 2)
-                    )
-                )
-            }
-
-            SettingsCategory.STORAGE_BACKUP -> {
-                add(SettingsRowSpec("browse_workspace_root", SettingsRowBehavior.ActionGroup()))
-                add(SettingsRowSpec("create_esde_folders", SettingsRowBehavior.ActionGroup(subActionCount = 3)))
-                add(SettingsRowSpec("use_custom_roms", SettingsRowBehavior.Toggle({ useCustomRomsInput }, handleToggleCustomRoms)))
-                if (useCustomRomsInput) {
-                    add(SettingsRowSpec("browse_custom_roms", SettingsRowBehavior.ActionGroup()))
-                }
-                add(SettingsRowSpec("use_secondary_roms", SettingsRowBehavior.Toggle({ useSecondaryRomsInput }, handleToggleSecondaryRoms)))
-                if (useSecondaryRomsInput) {
-                    add(
-                        SettingsRowSpec(
-                            "browse_secondary_roms",
-                            SettingsRowBehavior.ActionGroup(subActionCount = 1 + uiState.removableVolumes.size)
-                        )
-                    )
-                }
-                add(SettingsRowSpec("use_custom_media", SettingsRowBehavior.Toggle({ useCustomMediaInput }, handleToggleCustomMedia)))
-                if (useCustomMediaInput) {
-                    add(SettingsRowSpec("browse_custom_media", SettingsRowBehavior.ActionGroup()))
-                }
-                add(SettingsRowSpec("save_and_scan", SettingsRowBehavior.ActionGroup()))
-                add(
-                    SettingsRowSpec(
-                        "scraper_actions",
-                        SettingsRowBehavior.ActionGroup(subActionCount = if (scrapeProgress.isScraping) 1 else 2)
-                    )
-                )
-                add(SettingsRowSpec("full_backup_actions", SettingsRowBehavior.ActionGroup(subActionCount = 2)))
-                add(SettingsRowSpec("emulator_json_actions", SettingsRowBehavior.ActionGroup(subActionCount = 2)))
-                add(
-                    SettingsRowSpec(
-                        "storage_maintenance_actions",
-                        SettingsRowBehavior.ActionGroup(
-                            subActionCount = if (uiState.storageMaintenance.updateApksCount > 0) 2 else 1
-                        )
-                    )
-                )
             }
 
             SettingsCategory.UPDATES_ABOUT -> {
@@ -608,6 +644,7 @@ fun SettingsScreen(
                         )
                     )
                 )
+                add(SettingsRowSpec("rerun_setup_wizard", SettingsRowBehavior.ActionGroup()))
                 add(SettingsRowSpec("clear_credentials", SettingsRowBehavior.ActionGroup()))
             }
         }
@@ -743,26 +780,39 @@ fun SettingsScreen(
         RefreshRateController.readSupportedRefreshRatesSummary(context)
     }
 
-    val displayAndControlsCard: @Composable () -> Unit = {
-        DisplayInputSettingsCard(
+    val displayCard: @Composable () -> Unit = {
+        DisplaySettingsCard(
             settings = settings,
             isDualScreenModeActive = isDualScreenModeActive,
             supportedRefreshRatesLabel = supportedRefreshRatesLabel,
-            onSetPerPageThemesEnabled = onSetPerPageThemesEnabled,
-            onSetOsThemeAccent = onSetOsThemeAccent,
-            onSetAtmosphericBackdropEnabled = onSetAtmosphericBackdropEnabled,
-            onSetReduceMotion = onSetReduceMotion,
             onSetImmersiveMode = onSetImmersiveMode,
             onSetDisplayMode = onSetDisplayMode,
             onSetSwapPrimaryAndSecondaryScreens = onSetSwapPrimaryAndSecondaryScreens,
             onSetAppRefreshRate = onSetAppRefreshRate,
-            onSetGridDensity = onSetGridDensity,
+            onSetCompanionOledDimSeconds = onSetCompanionOledDimSeconds
+        )
+    }
+
+    val appearanceCard: @Composable () -> Unit = {
+        AppearanceSettingsCard(
+            settings = settings,
+            onSetPerPageThemesEnabled = onSetPerPageThemesEnabled,
+            onSetOsThemeAccent = onSetOsThemeAccent,
+            onSetAtmosphericBackdropEnabled = onSetAtmosphericBackdropEnabled,
+            onSetConsoleBackdropStyle = onSetConsoleBackdropStyle,
+            onSetReduceMotion = onSetReduceMotion,
+            onSetGridDensity = onSetGridDensity
+        )
+    }
+
+    val libraryPagesCard: @Composable () -> Unit = {
+        LibraryPagesSettingsCard(
+            settings = settings,
             onSetShowHiddenGames = onSetShowHiddenGames,
             onSetShowAppsPage = onSetShowAppsPage,
             onSetShowCloudPage = onSetShowCloudPage,
             onSetShowTrophiesPage = onSetShowTrophiesPage,
-            onSetShowDownloadsPage = onSetShowDownloadsPage,
-            onSetCompanionOledDimSeconds = onSetCompanionOledDimSeconds
+            onSetShowDownloadsPage = onSetShowDownloadsPage
         )
     }
 
@@ -788,6 +838,7 @@ fun SettingsScreen(
             onSetSwapPhysicalAbSignals = onSetSwapPhysicalAbSignals,
             onSetFocusHaptics = onSetFocusHaptics,
             onSetUiSoundsEnabled = onSetUiSoundsEnabled,
+            onSetConsoleSoundPack = onSetConsoleSoundPack,
             onSetSmoothRepeatScroll = onSetSmoothRepeatScroll,
             onSetAnalogDeadzone = onSetAnalogDeadzone
         )
@@ -919,6 +970,7 @@ fun SettingsScreen(
         AboutKoreDsSettingsCard(
             settings = settings,
             isDualScreenModeActive = isDualScreenModeActive,
+            onRerunSetupWizard = onRerunSetupWizard,
             onClearAllCredentials = onClearCredentials,
             inlineFeedback = uiState.inlineFeedback["about"]
         )
@@ -984,10 +1036,17 @@ fun SettingsScreen(
                         horizontalAlignment = Alignment.Start
                     ) {
                         when (activeCategory) {
-                            SettingsCategory.GENERAL -> {
-                                Box(modifier = Modifier.fillMaxWidth()) { displayAndControlsCard() }
-                                Box(modifier = Modifier.fillMaxWidth()) { permissionsHubCard() }
+                            SettingsCategory.DISPLAY -> {
+                                Box(modifier = Modifier.fillMaxWidth()) { displayCard() }
+                            }
+
+                            SettingsCategory.APPEARANCE -> {
+                                Box(modifier = Modifier.fillMaxWidth()) { appearanceCard() }
+                            }
+
+                            SettingsCategory.HOME_HUB -> {
                                 Box(modifier = Modifier.fillMaxWidth()) { homeHubSettingsContent() }
+                                Box(modifier = Modifier.fillMaxWidth()) { libraryPagesCard() }
                             }
 
                             SettingsCategory.CONTROLLER -> {
@@ -1002,11 +1061,18 @@ fun SettingsScreen(
                                 Box(modifier = Modifier.fillMaxWidth()) { emulatorManagerCard() }
                             }
 
-                            SettingsCategory.STORAGE_BACKUP -> {
+                            SettingsCategory.STORAGE_ARTWORK -> {
                                 Box(modifier = Modifier.fillMaxWidth()) { storageCard() }
                                 Box(modifier = Modifier.fillMaxWidth()) { scraperCard() }
+                            }
+
+                            SettingsCategory.BACKUP_MAINTENANCE -> {
                                 Box(modifier = Modifier.fillMaxWidth()) { backupHubCard() }
                                 Box(modifier = Modifier.fillMaxWidth()) { maintenanceCard() }
+                            }
+
+                            SettingsCategory.PERMISSIONS -> {
+                                Box(modifier = Modifier.fillMaxWidth()) { permissionsHubCard() }
                             }
 
                             SettingsCategory.UPDATES_ABOUT -> {
@@ -1088,6 +1154,7 @@ fun SettingsScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SettingsBorderlessCategoryRail(
     activeCategory: SettingsCategory,
@@ -1101,13 +1168,13 @@ private fun SettingsBorderlessCategoryRail(
             .fillMaxHeight()
             .verticalScroll(rememberScrollState())
             .padding(
-                top = 10.dp,
+                top = 8.dp,
                 bottom = 12.dp,
                 start = if (isExpanded) 2.dp else 4.dp,
                 end = if (isExpanded) 10.dp else 6.dp
             )
             .testTag("settings_category_rail"),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
         horizontalAlignment = if (isExpanded) Alignment.Start else Alignment.CenterHorizontally
     ) {
         if (isExpanded) {
@@ -1116,13 +1183,19 @@ private fun SettingsBorderlessCategoryRail(
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                 maxLines = 1,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
             )
         }
 
         SettingsCategory.entries.forEach { category ->
             val isSelected = category == activeCategory
             val icon = categoryIcon(category)
+            val bringIntoViewRequester = remember { BringIntoViewRequester() }
+            LaunchedEffect(isSelected) {
+                if (isSelected) {
+                    runCatching { bringIntoViewRequester.bringIntoView() }
+                }
+            }
 
             val tintBg by animateColorAsState(
                 targetValue = if (isSelected) {
@@ -1165,7 +1238,8 @@ private fun SettingsBorderlessCategoryRail(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 48.dp)
+                        .heightIn(min = 40.dp)
+                        .bringIntoViewRequester(bringIntoViewRequester)
                         .clip(RoundedCornerShape(10.dp))
                         .background(tintBg)
                         .semantics { selected = isSelected }
@@ -1179,7 +1253,7 @@ private fun SettingsBorderlessCategoryRail(
                             modifier = Modifier
                                 .align(Alignment.CenterStart)
                                 .width(3.dp)
-                                .height(24.dp)
+                                .height(22.dp)
                                 .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
                                 .background(SettingsAccent.copy(alpha = accentBarAlpha))
                         )
@@ -1189,7 +1263,7 @@ private fun SettingsBorderlessCategoryRail(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
                             .onSizeChanged { containerWidthPx = it.width },
                         contentAlignment = Alignment.CenterStart
                     ) {
@@ -1198,7 +1272,7 @@ private fun SettingsBorderlessCategoryRail(
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
                             modifier = Modifier
                                 .onSizeChanged { contentWidthPx = it.width }
                                 .graphicsLayer {
@@ -1211,7 +1285,7 @@ private fun SettingsBorderlessCategoryRail(
                                 imageVector = icon,
                                 contentDescription = category.label,
                                 tint = iconTint,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = category.label,
@@ -1230,7 +1304,8 @@ private fun SettingsBorderlessCategoryRail(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 48.dp)
+                        .heightIn(min = 40.dp)
+                        .bringIntoViewRequester(bringIntoViewRequester)
                         .clip(RoundedCornerShape(10.dp))
                         .background(tintBg)
                         .semantics { selected = isSelected }
@@ -1243,7 +1318,7 @@ private fun SettingsBorderlessCategoryRail(
                             modifier = Modifier
                                 .align(Alignment.CenterStart)
                                 .width(3.dp)
-                                .height(22.dp)
+                                .height(20.dp)
                                 .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
                                 .background(SettingsAccent.copy(alpha = accentBarAlpha))
                         )
@@ -1252,7 +1327,7 @@ private fun SettingsBorderlessCategoryRail(
                         imageVector = icon,
                         contentDescription = category.label,
                         tint = iconTint,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
@@ -1262,11 +1337,15 @@ private fun SettingsBorderlessCategoryRail(
 }
 
 private fun categoryIcon(category: SettingsCategory): ImageVector = when (category) {
-    SettingsCategory.GENERAL -> Icons.Default.Tune
+    SettingsCategory.DISPLAY -> Icons.Default.StayPrimaryPortrait
+    SettingsCategory.APPEARANCE -> Icons.Default.Palette
+    SettingsCategory.HOME_HUB -> Icons.Default.Home
     SettingsCategory.CONTROLLER -> Icons.Default.Gamepad
     SettingsCategory.GAME_COMPANION -> Icons.Default.DashboardCustomize
     SettingsCategory.EMULATORS -> Icons.Default.Memory
-    SettingsCategory.STORAGE_BACKUP -> Icons.Default.FolderOpen
+    SettingsCategory.STORAGE_ARTWORK -> Icons.Default.FolderOpen
+    SettingsCategory.BACKUP_MAINTENANCE -> Icons.Default.Backup
+    SettingsCategory.PERMISSIONS -> Icons.Default.Security
     SettingsCategory.UPDATES_ABOUT -> Icons.Default.SystemUpdateAlt
 }
 

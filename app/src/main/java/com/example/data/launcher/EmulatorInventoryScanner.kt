@@ -41,7 +41,8 @@ data class DetectedRetroArchCore(
     val presetId: String?,
     val consoleSlugs: Set<String>,
     val source: String,
-    val retroArchPackage: String
+    val retroArchPackage: String,
+    val isUserConfirmed: Boolean = false
 )
 
 @Immutable
@@ -64,6 +65,9 @@ data class EmulatorInventorySnapshot(
 
     val hasAnyRetroArch: Boolean
         get() = installedRetroArch.isNotEmpty()
+
+    val isObtainiumInstalled: Boolean
+        get() = ObtainiumEmulationPackCatalog.OBTAINIUM_PACKAGES.any { it in installedPackageSet }
 
     val installedPackageSet: Set<String>
         get() = buildSet {
@@ -102,12 +106,7 @@ data class EmulatorInventorySnapshot(
 
     fun installedCountForConsole(slug: String): Int {
         val standaloneCount = installedStandaloneForConsole(slug).size
-        val raCount = if (hasAnyRetroArch) {
-            val detected = detectedCoresForConsole(slug).size
-            if (detected > 0) detected else 1
-        } else {
-            0
-        }
+        val raCount = if (hasAnyRetroArch) detectedCoresForConsole(slug).size else 0
         return standaloneCount + raCount
     }
 }
@@ -115,72 +114,92 @@ data class EmulatorInventorySnapshot(
 /**
  * Discovers installed standalone Android emulators, all installed RetroArch builds
  * (64-bit, Play Store, 32-bit), and downloaded RetroArch cores using non-root-safe signals
- * (`retroarch.cfg`, readable `cores/` `.so` files, `playlists/` `.lpl` files, `config/<Core>/`, and `info/` `.info` files).
+ * (`retroarch.cfg`, readable `cores/` `.so` files, `playlists/` `.lpl`, history/favorites `.lpl`,
+ * `config/<Core>/`, `saves/<Core>/`, `states/<Core>/`, `retroarch-core-options.cfg`,
+ * and user-confirmed cores when RetroArch is installed).
  */
 class EmulatorInventoryScanner(private val context: Context) {
 
-    suspend fun scanAll(): EmulatorInventorySnapshot = withContext(Dispatchers.IO) {
-        val allApps = queryLaunchableApps()
-        val appByPkg = allApps.associateBy { it.packageName }
+    suspend fun scanAll(userConfirmedCores: Set<String> = emptySet()): EmulatorInventorySnapshot =
+        withContext(Dispatchers.IO) {
+            val allApps = queryLaunchableApps()
 
-        // Check known packages directly too (in case a launcher activity isn't exposed uniformly)
-        val installedPkgMap = mutableMapOf<String, String>()
-        allApps.forEach { installedPkgMap[it.packageName] = it.label }
+            // Check known packages directly too (in case a launcher activity isn't exposed uniformly)
+            val installedPkgMap = mutableMapOf<String, String>()
+            allApps.forEach { installedPkgMap[it.packageName] = it.label }
 
-        val knownPackages = buildSet {
-            ConsoleCatalog.retroArchVariants.forEach { add(it.packageName) }
-            ConsoleCatalog.allStandalonePresets.forEach { addAll(it.allCandidatePackages) }
-        }
-        knownPackages.forEach { pkg ->
-            if (pkg !in installedPkgMap && isPackageDirectlyInstalled(pkg)) {
-                val label = resolvePackageLabel(pkg) ?: pkg
-                installedPkgMap[pkg] = label
+            val knownPackages = buildSet {
+                ConsoleCatalog.retroArchVariants.forEach { add(it.packageName) }
+                ConsoleCatalog.allStandalonePresets.forEach { addAll(it.allCandidatePackages) }
+                addAll(ObtainiumEmulationPackCatalog.OBTAINIUM_PACKAGES)
             }
-        }
+            knownPackages.forEach { pkg ->
+                if (pkg !in installedPkgMap && isPackageDirectlyInstalled(pkg)) {
+                    val label = resolvePackageLabel(pkg) ?: pkg
+                    installedPkgMap[pkg] = label
+                }
+            }
 
-        // 1. Standalone emulators
-        val detectedStandalone = ConsoleCatalog.allStandalonePresets.mapNotNull { preset ->
-            val matchedPkg = preset.allCandidatePackages.firstOrNull { it in installedPkgMap }
-                ?: return@mapNotNull null
-            DetectedStandaloneEmulator(
-                preset = preset,
-                installedPackageName = matchedPkg,
-                appLabel = installedPkgMap[matchedPkg] ?: preset.displayName
-            )
-        }
+            // Include Obtainium in allInstalledApps snapshot if directly installed but missing from launcher query
+            val enrichedApps = if (ObtainiumEmulationPackCatalog.OBTAINIUM_PACKAGES.any {
+                    it in installedPkgMap && allApps.none { app -> app.packageName == it }
+                }
+            ) {
+                val extras = ObtainiumEmulationPackCatalog.OBTAINIUM_PACKAGES
+                    .filter { it in installedPkgMap && allApps.none { app -> app.packageName == it } }
+                    .map { pkg -> InstalledAppInfo(pkg, installedPkgMap[pkg] ?: "Obtainium", isGame = false) }
+                (allApps + extras).sortedBy { it.label.lowercase() }
+            } else {
+                allApps
+            }
 
-        // 2. RetroArch builds + non-root multi-signal core discovery
-        val extRoot = runCatching { Environment.getExternalStorageDirectory() }
-            .getOrDefault(File("/storage/emulated/0"))
-
-        val detectedRaInstalls = mutableListOf<DetectedRetroArchInstall>()
-        val discoveredCoresByFile = linkedMapOf<String, DetectedRetroArchCore>()
-
-        ConsoleCatalog.retroArchVariants.forEach { variant ->
-            if (variant.packageName in installedPkgMap) {
-                val searchRoots = listOf(
-                    File(extRoot, "Android/data/${variant.packageName}/files"),
-                    File(extRoot, "RetroArch")
+            // 1. Standalone emulators
+            val detectedStandalone = ConsoleCatalog.allStandalonePresets.mapNotNull { preset ->
+                val matchedPkg = preset.allCandidatePackages.firstOrNull { it in installedPkgMap }
+                    ?: return@mapNotNull null
+                DetectedStandaloneEmulator(
+                    preset = preset,
+                    installedPackageName = matchedPkg,
+                    appLabel = installedPkgMap[matchedPkg] ?: preset.displayName
                 )
-                val scanResult = scanRetroArchDirectories(variant, searchRoots)
-                detectedRaInstalls.add(scanResult.install)
-                scanResult.cores.forEach { core ->
-                    val key = core.coreFileName.lowercase()
-                    if (key !in discoveredCoresByFile) {
-                        discoveredCoresByFile[key] = core
+            }
+
+            // 2. RetroArch builds + non-root multi-signal core discovery
+            val extRoot = runCatching { Environment.getExternalStorageDirectory() }
+                .getOrDefault(File("/storage/emulated/0"))
+
+            val detectedRaInstalls = mutableListOf<DetectedRetroArchInstall>()
+            val discoveredCoresByFile = linkedMapOf<String, DetectedRetroArchCore>()
+
+            ConsoleCatalog.retroArchVariants.forEach { variant ->
+                if (variant.packageName in installedPkgMap) {
+                    val searchRoots = listOf(
+                        File(extRoot, "Android/data/${variant.packageName}/files"),
+                        File(extRoot, "RetroArch")
+                    )
+                    val scanResult = scanRetroArchDirectories(
+                        variant = variant,
+                        searchRoots = searchRoots,
+                        userConfirmedCores = userConfirmedCores
+                    )
+                    detectedRaInstalls.add(scanResult.install)
+                    scanResult.cores.forEach { core ->
+                        val key = core.coreFileName.lowercase()
+                        if (key !in discoveredCoresByFile) {
+                            discoveredCoresByFile[key] = core
+                        }
                     }
                 }
             }
-        }
 
-        EmulatorInventorySnapshot(
-            installedRetroArch = detectedRaInstalls.sortedByDescending { it.variant.priorityRank },
-            detectedCores = discoveredCoresByFile.values.toList(),
-            installedStandalone = detectedStandalone,
-            allInstalledApps = allApps,
-            scannedAtMs = System.currentTimeMillis()
-        )
-    }
+            EmulatorInventorySnapshot(
+                installedRetroArch = detectedRaInstalls.sortedByDescending { it.variant.priorityRank },
+                detectedCores = discoveredCoresByFile.values.toList(),
+                installedStandalone = detectedStandalone,
+                allInstalledApps = enrichedApps,
+                scannedAtMs = System.currentTimeMillis()
+            )
+        }
 
     private fun queryLaunchableApps(): List<InstalledAppInfo> {
         val pm = context.packageManager
@@ -227,7 +246,9 @@ class EmulatorInventoryScanner(private val context: Context) {
             "pizza", "mgba", "myboy", "gba", "gbc", "snes", "nes", "mupen", "m64",
             "dolphin", "eden", "citron", "sudachi", "yuzu", "ryujinx", "duckstation",
             "aethersx", "nethersx", "ppsspp", "flycast", "redream", "yaba", "saturn",
-            "mame", "fbneo", "scumm", "dosbox", "vita3k", "cemu", "lemuroid", "explusalpha"
+            "mame", "fbneo", "scumm", "dosbox", "vita3k", "cemu", "lemuroid", "explusalpha",
+            "armsx", "watermelonds", "gopher64", "joey64", "aps3e", "rpcsx",
+            "x1box", "xemu", "hakux", "xendroid", "x360", "peanuts", "pico8", "swiff", "kirikiri"
         )
 
         private val CORE_CONFIG_FOLDER_TO_SO: Map<String, String> = mapOf(
@@ -265,7 +286,44 @@ class EmulatorInventoryScanner(private val context: Context) {
             "finalburn neo" to "fbneo_libretro_android.so",
             "fbneo" to "fbneo_libretro_android.so",
             "mame" to "mame_libretro_android.so",
-            "mame 2003-plus" to "mame2003_plus_libretro_android.so"
+            "mame 2003-plus" to "mame2003_plus_libretro_android.so",
+            "fake-08" to "fake08_libretro_android.so",
+            "fake08" to "fake08_libretro_android.so",
+            "scummvm" to "scummvm_libretro_android.so"
+        )
+
+        private val CORE_OPTION_PREFIX_TO_SO: List<Pair<String, String>> = listOf(
+            "mgba_" to "mgba_libretro_android.so",
+            "gpsp_" to "gpsp_libretro_android.so",
+            "vbam_" to "vbam_libretro_android.so",
+            "gambatte_" to "gambatte_libretro_android.so",
+            "sameboy_" to "sameboy_libretro_android.so",
+            "melonds_" to "melondsds_libretro_android.so",
+            "desmume_" to "desmume_libretro_android.so",
+            "citra_" to "citra_libretro_android.so",
+            "snes9x_" to "snes9x_libretro_android.so",
+            "bsnes_" to "bsnes_libretro_android.so",
+            "mesen_" to "mesen_libretro_android.so",
+            "nestopia_" to "nestopia_libretro_android.so",
+            "fceumm_" to "fceumm_libretro_android.so",
+            "mupen64plus-" to "mupen64plus_next_gles3_libretro_android.so",
+            "parallel-n64-" to "parallel_n64_libretro_android.so",
+            "dolphin_" to "dolphin_libretro_android.so",
+            "swanstation_" to "swanstation_libretro_android.so",
+            "beetle_psx_" to "mednafen_psx_hw_libretro_android.so",
+            "pcsx_rearmed_" to "pcsx_rearmed_libretro_android.so",
+            "pcsx2_" to "pcsx2_libretro_android.so",
+            "ppsspp_" to "ppsspp_libretro_android.so",
+            "reicast_" to "flycast_libretro_android.so",
+            "flycast_" to "flycast_libretro_android.so",
+            "genesis_plus_gx_" to "genesis_plus_gx_libretro_android.so",
+            "picodrive_" to "picodrive_libretro_android.so",
+            "beetle_saturn_" to "mednafen_saturn_libretro_android.so",
+            "kronos_" to "kronos_libretro_android.so",
+            "fbneo-" to "fbneo_libretro_android.so",
+            "mame2003-plus_" to "mame2003_plus_libretro_android.so",
+            "fake08_" to "fake08_libretro_android.so",
+            "scummvm_" to "scummvm_libretro_android.so"
         )
 
         fun isLikelyEmulatorApp(app: InstalledAppInfo): Boolean {
@@ -275,18 +333,22 @@ class EmulatorInventoryScanner(private val context: Context) {
 
         /**
          * Pure, unit-testable multi-signal RetroArch filesystem scanner.
-         * Inspects `retroarch.cfg`, readable `cores/` `.so` binaries, `playlists/` `.lpl` files, and
-         * `config/<CoreName>/` user config folders without requiring root access.
+         * Inspects `retroarch.cfg`, readable `cores/` `.so` binaries, `playlists/` `.lpl` files,
+         * `content_history.lpl` / `content_favorites.lpl`, `config/<Core>/`, `saves/<Core>/`,
+         * `states/<Core>/`, `retroarch-core-options.cfg`, and user-confirmed cores without root access.
          */
         fun scanRetroArchDirectories(
             variant: RetroArchVariant,
-            searchRoots: List<File>
+            searchRoots: List<File>,
+            userConfirmedCores: Set<String> = emptySet()
         ): RetroArchDirectoryScanResult {
             var configFile: File? = null
             var cfgLibretroDir: String? = null
             var cfgInfoDir: String? = null
             var cfgPlaylistDir: String? = null
             var cfgConfigDir: String? = null
+            var cfgSaveDir: String? = null
+            var cfgStateDir: String? = null
 
             for (root in searchRoots) {
                 val candidate = File(root, "retroarch.cfg")
@@ -297,6 +359,8 @@ class EmulatorInventoryScanner(private val context: Context) {
                     cfgInfoDir = parsed["libretro_info_path"]
                     cfgPlaylistDir = parsed["playlist_directory"]
                     cfgConfigDir = parsed["rgui_config_directory"]
+                    cfgSaveDir = parsed["savefile_directory"]
+                    cfgStateDir = parsed["savestate_directory"]
                     break
                 }
             }
@@ -322,7 +386,7 @@ class EmulatorInventoryScanner(private val context: Context) {
 
             val discovered = linkedMapOf<String, DetectedRetroArchCore>()
 
-            fun registerCore(rawCoreRef: String, sourceLabel: String) {
+            fun registerCore(rawCoreRef: String, sourceLabel: String, userConfirmed: Boolean = false) {
                 val soFile = normalizeToAndroidCoreFilename(rawCoreRef)
                 if (!soFile.endsWith(".so", ignoreCase = true) || soFile.length < 6) return
                 val key = soFile.lowercase()
@@ -339,7 +403,8 @@ class EmulatorInventoryScanner(private val context: Context) {
                     presetId = knownPreset?.id,
                     consoleSlugs = knownPreset?.consoleSlugs ?: emptySet(),
                     source = sourceLabel,
-                    retroArchPackage = variant.packageName
+                    retroArchPackage = variant.packageName,
+                    isUserConfirmed = userConfirmed
                 )
             }
 
@@ -359,7 +424,7 @@ class EmulatorInventoryScanner(private val context: Context) {
                 }
             }
 
-            // Signal 2: RetroArch playlists/*.lpl (JSON or legacy 6-line format)
+            // Signal 2: RetroArch playlists/*.lpl + root content_history.lpl & content_favorites.lpl
             val playlistDirs = buildList {
                 cfgPlaylistDir?.let { add(File(it)) }
                 searchRoots.forEach { add(File(it, "playlists")) }
@@ -373,6 +438,17 @@ class EmulatorInventoryScanner(private val context: Context) {
                             }
                         }
                 }
+            }
+            searchRoots.forEach { root ->
+                listOf("content_history.lpl" to "history", "content_favorites.lpl" to "favorites")
+                    .forEach { (fileName, label) ->
+                        val lpl = File(root, fileName)
+                        if (lpl.isFile && lpl.canRead()) {
+                            extractCoreRefsFromPlaylist(lpl).forEach { ref ->
+                                registerCore(ref, label)
+                            }
+                        }
+                    }
             }
 
             // Signal 3: Per-core config folders (config/<CoreName>/*.opt or *.cfg)
@@ -388,6 +464,65 @@ class EmulatorInventoryScanner(private val context: Context) {
                             registerCore(mapped, "core config")
                         }
                     }
+                }
+            }
+
+            // Signal 4: Per-core saves/<CoreName>/ and states/<CoreName>/ directories
+            val saveDirs = buildList {
+                cfgSaveDir?.let { add(File(it)) }
+                searchRoots.forEach { add(File(it, "saves")) }
+            }
+            saveDirs.forEach { dir ->
+                if (dir.isDirectory && dir.canRead()) {
+                    dir.listFiles { f -> f.isDirectory }?.forEach { sub ->
+                        val mapped = CORE_CONFIG_FOLDER_TO_SO[sub.name.trim().lowercase()]
+                        if (mapped != null) {
+                            registerCore(mapped, "saves/")
+                        }
+                    }
+                }
+            }
+            val stateDirs = buildList {
+                cfgStateDir?.let { add(File(it)) }
+                searchRoots.forEach { add(File(it, "states")) }
+            }
+            stateDirs.forEach { dir ->
+                if (dir.isDirectory && dir.canRead()) {
+                    dir.listFiles { f -> f.isDirectory }?.forEach { sub ->
+                        val mapped = CORE_CONFIG_FOLDER_TO_SO[sub.name.trim().lowercase()]
+                        if (mapped != null) {
+                            registerCore(mapped, "states/")
+                        }
+                    }
+                }
+            }
+
+            // Signal 5: retroarch-core-options.cfg key prefixes
+            searchRoots.forEach { root ->
+                val optsFile = File(root, "retroarch-core-options.cfg")
+                if (optsFile.isFile && optsFile.canRead()) {
+                    runCatching {
+                        optsFile.forEachLine { rawLine ->
+                            val line = rawLine.trim().lowercase()
+                            if (line.isEmpty() || line.startsWith("#")) return@forEachLine
+                            val eqIdx = line.indexOf('=')
+                            if (eqIdx <= 0) return@forEachLine
+                            val key = line.substring(0, eqIdx).trim()
+                            CORE_OPTION_PREFIX_TO_SO.forEach { (prefix, coreSo) ->
+                                if (key.startsWith(prefix)) {
+                                    registerCore(coreSo, "core options")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Signal 6: Explicitly user-confirmed cores (only registered for an installed RetroArch build)
+            userConfirmedCores.forEach { rawCore ->
+                val trimmed = rawCore.trim()
+                if (trimmed.isNotBlank()) {
+                    registerCore(trimmed, "Confirmed by you", userConfirmed = true)
                 }
             }
 

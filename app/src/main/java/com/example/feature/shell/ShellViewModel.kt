@@ -39,15 +39,19 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
- * 6 collapsible left-rail Settings categories keeping D-pad navigation short and ergonomic.
- * GENERAL is the default first category containing Display, Page Visibility, and Permissions.
+ * 10 balanced left-rail Settings categories keeping each pane focused, readable, and fast to scan
+ * with D-pad navigation or L1/R1 category stepping.
  */
 enum class SettingsCategory(val label: String) {
-    GENERAL("General"),
-    CONTROLLER("Controller"),
+    DISPLAY("Display"),
+    APPEARANCE("Appearance"),
+    HOME_HUB("Home Hub"),
+    CONTROLLER("Controller & Audio"),
     GAME_COMPANION("Game Companion"),
     EMULATORS("Emulators"),
-    STORAGE_BACKUP("Storage & Backup"),
+    STORAGE_ARTWORK("Storage & Artwork"),
+    BACKUP_MAINTENANCE("Backup & Tools"),
+    PERMISSIONS("Permissions & Home"),
     UPDATES_ABOUT("Updates & About")
 }
 
@@ -231,7 +235,7 @@ object LandscapeTopBarStateMachine {
 data class ShellUiState(
     val currentTab: KoreTab = KoreTab.HOME,
     val tabs: List<KoreTabDescriptor> = emptyList(),
-    val activeSettingsCategory: SettingsCategory = SettingsCategory.GENERAL,
+    val activeSettingsCategory: SettingsCategory = SettingsCategory.DISPLAY,
     val settingsFocusZone: SettingsFocusZone = SettingsFocusZone.CATEGORY_RAIL,
     val activeCompanionSettingsCategory: CompanionSettingsCategory = CompanionSettingsCategory.STUDIO,
     val highlightedAndroidPackage: String? = null,
@@ -280,7 +284,7 @@ class ShellViewModel(
     private val _currentTab = MutableStateFlow(KoreTab.HOME)
     val currentTab: StateFlow<KoreTab> = _currentTab.asStateFlow()
 
-    private val _activeSettingsCategory = MutableStateFlow(SettingsCategory.GENERAL)
+    private val _activeSettingsCategory = MutableStateFlow(SettingsCategory.DISPLAY)
     val activeSettingsCategory: StateFlow<SettingsCategory> = _activeSettingsCategory.asStateFlow()
 
     private val _settingsFocusZone = MutableStateFlow(SettingsFocusZone.CATEGORY_RAIL)
@@ -371,11 +375,18 @@ class ShellViewModel(
     private val _gridNavEvents = MutableSharedFlow<GridNavEvent>(extraBufferCapacity = 24)
     val gridNavEvents: SharedFlow<GridNavEvent> = _gridNavEvents.asSharedFlow()
 
+    private val _lastNavDirectionImpulse = MutableStateFlow(com.example.ui.theme.NavDirectionImpulse())
+    val lastNavDirectionImpulse: StateFlow<com.example.ui.theme.NavDirectionImpulse> =
+        _lastNavDirectionImpulse.asStateFlow()
+
     private val _settingsNavEvents = MutableSharedFlow<GridNavEvent>(extraBufferCapacity = 24)
     val settingsNavEvents: SharedFlow<GridNavEvent> = _settingsNavEvents.asSharedFlow()
 
     private val _whatsNewNavEvents = MutableSharedFlow<GridNavEvent>(extraBufferCapacity = 16)
     val whatsNewNavEvents: SharedFlow<GridNavEvent> = _whatsNewNavEvents.asSharedFlow()
+
+    private val _onboardingNavEvents = MutableSharedFlow<GridNavEvent>(extraBufferCapacity = 32)
+    val onboardingNavEvents: SharedFlow<GridNavEvent> = _onboardingNavEvents.asSharedFlow()
 
     private val _pageShortcutEvents = MutableSharedFlow<PageShortcutAction>(extraBufferCapacity = 12)
     val pageShortcutEvents: SharedFlow<PageShortcutAction> = _pageShortcutEvents.asSharedFlow()
@@ -699,12 +710,6 @@ class ShellViewModel(
         }
     }
 
-    fun clearAllTextEditing() {
-        _isSettingsTextEditing.value = false
-        _isCompanionSearchEditing.value = false
-        onUserActivityForCornerPrompts()
-    }
-
     fun selectSettingsCategory(category: SettingsCategory) {
         _isSettingsTextEditing.value = false
         _cornerCursorOverlap.value = CornerCursorOverlap()
@@ -806,6 +811,20 @@ class ShellViewModel(
     }
 
     fun emitGridNavEvent(event: GridNavEvent) {
+        val dir = when (event) {
+            GridNavEvent.MOVE_LEFT -> com.example.ui.theme.NavDirection.LEFT
+            GridNavEvent.MOVE_RIGHT -> com.example.ui.theme.NavDirection.RIGHT
+            GridNavEvent.MOVE_UP, GridNavEvent.PAGE_UP -> com.example.ui.theme.NavDirection.UP
+            GridNavEvent.MOVE_DOWN, GridNavEvent.PAGE_DOWN -> com.example.ui.theme.NavDirection.DOWN
+            GridNavEvent.CONFIRM -> null
+        }
+        if (dir != null) {
+            val prev = _lastNavDirectionImpulse.value
+            _lastNavDirectionImpulse.value = com.example.ui.theme.NavDirectionImpulse(
+                direction = dir,
+                seq = prev.seq + 1L
+            )
+        }
         notifyCompanionActivity()
         onUserActivityForCornerPrompts()
         _gridNavEvents.tryEmit(event)
@@ -821,6 +840,11 @@ class ShellViewModel(
         notifyCompanionActivity()
         onUserActivityForCornerPrompts()
         _whatsNewNavEvents.tryEmit(event)
+    }
+
+    fun emitOnboardingNavEvent(event: GridNavEvent) {
+        onUserActivityForCornerPrompts()
+        _onboardingNavEvents.tryEmit(event)
     }
 
     fun emitPageShortcut(action: PageShortcutAction) {
@@ -922,13 +946,6 @@ class ShellViewModel(
         )
     }
 
-    fun onLandscapeTopBarModeChanged(mode: LandscapeTopBarMode) {
-        applyLandscapeTopBarState(
-            next = LandscapeTopBarStateMachine.onModeChanged(_landscapeTopBarState.value, mode),
-            mode = mode
-        )
-    }
-
     fun onPrimaryScreenTouched(mode: LandscapeTopBarMode) {
         applyLandscapeTopBarState(
             next = LandscapeTopBarStateMachine.onPrimaryScreenTouched(mode),
@@ -945,6 +962,7 @@ class ShellViewModel(
             next = LandscapeTopBarStateMachine.onControllerDirectionalInput(mode),
             mode = mode
         )
+        onUserActivityForCornerPrompts()
     }
 
     fun onControllerOtherButtonInput(mode: LandscapeTopBarMode) {
@@ -955,6 +973,7 @@ class ShellViewModel(
             ),
             mode = mode
         )
+        onUserActivityForCornerPrompts()
     }
 
     /**
@@ -1137,19 +1156,8 @@ class ShellViewModel(
         )
     }
 
-    fun clearStatusBanner() = statusBus.clear()
-
-    fun openAllAppsSheet(onEnsureAppsLoaded: () -> Unit) {
-        onEnsureAppsLoaded()
-        _currentTab.value = KoreTab.ANDROID_APPS
-    }
-
     fun closeAllAppsSheet() {
         _dialogs.value = _dialogs.value.copy(showAllAppsSheet = false)
-    }
-
-    fun openAndroidPickerDialog() {
-        _currentTab.value = KoreTab.ANDROID_APPS
     }
 
     fun closeAndroidPickerDialog() {
@@ -1198,11 +1206,6 @@ class ShellViewModel(
 
     fun closeSurpriseMeDialog() {
         _dialogs.value = _dialogs.value.copy(surpriseMeGameId = null)
-    }
-
-    fun requestCustomCoverPicker(slug: String) {
-        _currentTab.value = KoreTab.LOCAL_LIBRARY
-        _dialogs.value = _dialogs.value.copy(customCoverPickerRequestSlug = slug)
     }
 
     fun consumeCustomCoverPickerRequest() {
@@ -1345,7 +1348,7 @@ class ShellViewModel(
     }
 
     companion object {
-        const val CORNER_PROMPTS_IDLE_DELAY_MS: Long = 600L
+        const val CORNER_PROMPTS_IDLE_DELAY_MS: Long = 1_000L
     }
 
     private data class SecondaryFlagsSlice(

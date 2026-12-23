@@ -25,23 +25,18 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DashboardCustomize
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,9 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.GameEntity
@@ -90,8 +83,6 @@ import com.example.ui.components.KoreExpandableSearchField
 import com.example.ui.theme.LocalKoreOsTheme
 import com.example.ui.theme.LuminousIndigo
 import com.example.ui.theme.ObsidianDeck
-import com.example.ui.theme.SlateCard
-import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextSecondary
 import com.example.util.HapticHelper
 import com.example.util.UiSoundEffect
@@ -304,22 +295,31 @@ fun HomeScreen(
         visibleGames.filter { it.isAndroidApp }.map { it.filePath }.toSet()
     }
 
-    fun shelfGamesFor(widget: HomeWidgetItem): List<GameEntity> = when (widget.type) {
-        HomeWidgetType.RECENT_GAMES -> uiState.libraryStats.recentGames
-        HomeWidgetType.FAVORITE_GAMES -> visibleGames
+    val favoriteGames = remember(visibleGames) {
+        visibleGames
             .filter { it.isFavorite }
             .sortedBy { it.displayTitle.lowercase(Locale.US) }
-        HomeWidgetType.FAVORITE_APPS -> visibleGames
+    }
+    val pinnedAppGames = remember(visibleGames) {
+        visibleGames
             .filter { it.isAndroidApp }
             .sortedBy { it.displayTitle.lowercase(Locale.US) }
+    }
+    val visibleGamesById = remember(visibleGames) {
+        visibleGames.associateBy { it.id }
+    }
+
+    fun shelfGamesFor(widget: HomeWidgetItem): List<GameEntity> = when (widget.type) {
+        HomeWidgetType.RECENT_GAMES -> uiState.libraryStats.recentGames
+        HomeWidgetType.FAVORITE_GAMES -> favoriteGames
+        HomeWidgetType.FAVORITE_APPS -> pinnedAppGames
         HomeWidgetType.PINNED_COLLECTION -> {
             val collId = widget.collectionId ?: uiState.collections.firstOrNull()?.id
             if (collId == null) emptyList()
             else {
-                val byId = visibleGames.associateBy { it.id }
                 uiState.collectionGameRefs
                     .filter { it.collectionId == collId }
-                    .mapNotNull { byId[it.gameId] }
+                    .mapNotNull { visibleGamesById[it.gameId] }
                     .sortedBy { it.displayTitle.lowercase(Locale.US) }
             }
         }

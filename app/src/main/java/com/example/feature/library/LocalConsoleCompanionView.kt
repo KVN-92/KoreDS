@@ -230,7 +230,7 @@ fun LocalConsoleCompanionView(
                             Text(
                                 text = "${sys.manufacturer.uppercase(Locale.US)} • ${sys.generationLabel.uppercase(Locale.US)}",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
+                                    fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.7.sp
                                 ),
@@ -249,7 +249,7 @@ fun LocalConsoleCompanionView(
                                 text = if (sys.isDualScreenNative) "Dual-Screen • ${sys.manufacturer}" else sys.manufacturer,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.5.sp
+                                    fontSize = 12.sp
                                 ),
                                 color = TextSecondary,
                                 maxLines = 1,
@@ -335,7 +335,7 @@ fun LocalConsoleCompanionView(
                             Text(
                                 text = modeLabel,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 9.5.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
                                 ),
                                 color = modeAccent,

@@ -44,7 +44,7 @@ import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MonitorHeart
-import androidx.compose.material.icons.filled.Reply
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
@@ -94,10 +94,8 @@ import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.KoreCyan
-import com.example.ui.theme.ObsidianDeck
 import com.example.ui.theme.ScrapeLavender
 import com.example.ui.theme.SlateElevated
-import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.HapticHelper
@@ -106,8 +104,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import coil.request.ImageRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-const val COMPANION_PAGE_BANNER_DURATION_MS = 2_000L
 const val COMPANION_TWO_FINGER_SWIPE_FRACTION = 0.30f
 
 fun companionWidgetIcon(widget: GameCompanionWidget): ImageVector = when (widget) {
@@ -280,6 +280,7 @@ fun GameCompanionDeck(
     val edgeZonePx = with(density) { 36.dp.toPx() }
     val backdropModel = game.boxartUrl ?: game.titleScreenUrl
 
+    com.example.ui.dualscreen.ProvideCompanionTextScale {
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -721,6 +722,7 @@ fun GameCompanionDeck(
             )
         }
     }
+    }
 }
 
 @Composable
@@ -742,7 +744,7 @@ private fun CompanionOledSleepOverlay(
         while (true) {
             clockText = SimpleDateFormat("h:mm a", Locale.US).format(Date())
             if (style == CompanionOledDimStyle.MINIMAL_TIMER_BATTERY) {
-                val snap = HardwareTelemetryReader.readSnapshot(context, effectiveRomsPath)
+                val snap = withContext(Dispatchers.IO) { HardwareTelemetryReader.readSnapshot(context, effectiveRomsPath) }
                 batteryPct = snap.batteryPercent
                 isCharging = snap.isCharging
             }
@@ -823,7 +825,7 @@ private fun CompanionOledSleepOverlay(
             }
             Text(
                 text = "2nd Screen Sleeping • Tap anywhere to wake",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                 color = Color.White.copy(alpha = 0.18f)
             )
         }
@@ -915,8 +917,16 @@ private fun CompanionHomeTab(
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         if (!game.boxartUrl.isNullOrBlank()) {
+                            val coverCtx = LocalContext.current
+                            val coverRequest = remember(game.boxartUrl) {
+                                ImageRequest.Builder(coverCtx)
+                                    .data(game.boxartUrl)
+                                    .size(360, 480)
+                                    .crossfade(120)
+                                    .build()
+                            }
                             AsyncImage(
-                                model = game.boxartUrl,
+                                model = coverRequest,
                                 contentDescription = "${game.displayTitle} boxart",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
@@ -985,7 +995,7 @@ private fun CompanionHomeTab(
                             Text(
                                 text = consoleName.uppercase(Locale.US),
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 9.5.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.7.sp
                                 ),
@@ -1057,7 +1067,7 @@ private fun CompanionHomeTab(
                             Text(
                                 text = "SESSION CLOCK",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 9.5.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.7.sp
                                 ),
@@ -1067,7 +1077,7 @@ private fun CompanionHomeTab(
                                 Text(
                                     text = if (goalReached) "Goal Hit!" else "${(goalProgress * 100).toInt()}% of ${deckTweaks.sessionGoalMinutes}m",
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 9.5.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         fontFeatureSettings = "tnum"
                                     ),
@@ -1166,7 +1176,7 @@ private fun CompanionHomeTab(
             )
             CompanionSlimPill(
                 label = if (isPreviewMode) "Exit Preview" else "Return",
-                icon = if (isPreviewMode) Icons.Default.Close else Icons.Default.Reply,
+                icon = if (isPreviewMode) Icons.Default.Close else Icons.AutoMirrored.Filled.Reply,
                 accentColor = accentColor,
                 contentColor = accentColor,
                 height = 36.dp,

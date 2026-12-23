@@ -148,7 +148,12 @@ fun LocalLibraryScreen(
     onConsolePageInfoChanged: (Int, Int) -> Unit = { _, _ -> },
     onCornerOverlapChanged: (Boolean, Boolean) -> Unit = { _, _ -> },
     onSetTextEditing: (Boolean) -> Unit = {},
-    onInlineModalChanged: (Boolean) -> Unit = {}
+    onInlineModalChanged: (Boolean) -> Unit = {},
+    isDualScreenActive: Boolean = isDualCompanionVisible,
+    onConfirmRetroArchCore: (String) -> Unit = {},
+    onRevokeConfirmedCore: (String) -> Unit = {},
+    onRescanEmulators: () -> Unit = {},
+    onExternalInstallAction: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var singleGameEmulatorPicker by remember { mutableStateOf<GameEntity?>(null) }
@@ -490,12 +495,18 @@ fun LocalLibraryScreen(
             inventory = uiState.emulatorInventory,
             targetGame = null,
             isMissingAlert = false,
+            packSnapshot = uiState.obtainiumPack,
+            isDualScreenActive = isDualScreenActive,
             hapticsEnabled = hapticsEnabled,
             uiSoundsEnabled = uiSoundsEnabled,
             maxContentHeight = adaptiveLayout.maxDialogListHeight,
             gridNavEvents = gridNavEvents,
             letterJumpEvents = letterJumpEvents,
             onSetTextEditing = onSetTextEditing,
+            onConfirmRetroArchCore = onConfirmRetroArchCore,
+            onRevokeConfirmedCore = onRevokeConfirmedCore,
+            onRescanNow = onRescanEmulators,
+            onExternalInstallAction = onExternalInstallAction,
             onSelectAssignment = { assignment, _ ->
                 onAssignConsoleEmulator(slug, assignment)
                 onDismissConsoleEmulatorDialog()
@@ -522,12 +533,23 @@ fun LocalLibraryScreen(
             inventory = uiState.emulatorInventory,
             targetGame = promptGame,
             isMissingAlert = activeMissingPrompt.isMissingAlert,
+            packSnapshot = uiState.obtainiumPack,
+            isDualScreenActive = isDualScreenActive,
             hapticsEnabled = hapticsEnabled,
             uiSoundsEnabled = uiSoundsEnabled,
             maxContentHeight = adaptiveLayout.maxDialogListHeight,
             gridNavEvents = gridNavEvents,
             letterJumpEvents = letterJumpEvents,
             onSetTextEditing = onSetTextEditing,
+            onConfirmRetroArchCore = onConfirmRetroArchCore,
+            onRevokeConfirmedCore = onRevokeConfirmedCore,
+            onRescanNow = onRescanEmulators,
+            onExternalInstallAction = onExternalInstallAction,
+            onLaunchResolvedNow = {
+                singleGameEmulatorPicker = null
+                onDismissMissingEmulator()
+                onLaunchGame(promptGame)
+            },
             onSelectAssignment = { assignment, launchImmediately ->
                 singleGameEmulatorPicker = null
                 onAssignGameEmulator(promptGame, assignment, launchImmediately)

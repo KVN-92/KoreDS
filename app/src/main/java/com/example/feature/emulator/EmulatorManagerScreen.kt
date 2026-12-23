@@ -66,6 +66,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.launcher.EmulatorAssignment
 import com.example.data.launcher.EmulatorInventorySnapshot
+import com.example.data.launcher.EmulatorRecommendationEngine
+import com.example.data.launcher.ObtainiumEmulationPackCatalog
+import com.example.data.launcher.ObtainiumPackSnapshot
+import com.example.data.launcher.RecommendedEmulatorOption
 import com.example.data.launcher.ResolutionSource
 import com.example.data.launcher.SmartEmulatorResolver
 import com.example.data.local.ConsoleOverrideEntity
@@ -73,6 +77,7 @@ import com.example.data.local.GameEntity
 import com.example.feature.settings.SettingsActionButton
 import com.example.feature.settings.SettingsActionButtonStyle
 import com.example.feature.shell.GridNavEvent
+import com.example.model.ConsoleCatalog
 import com.example.model.SecondScreenLaunchPolicy
 import com.example.ui.adaptive.KoreAdaptiveLayout
 import com.example.ui.components.KoreConsoleIconPill
@@ -118,7 +123,7 @@ private sealed class ManagerListItem(val key: String) {
  * - `DETAIL_PANE`: D-pad navigates Change / Reset Auto, 2nd-screen policy pills, and per-game
  *   override Edit / Auto buttons; D-pad Left from col 0 returns to `CONSOLE_LIST`.
  * - `TOP_ACTION_BAR`: D-pad Left/Right steps Back, Auto-Scan, Inspector, Reset All, Export JSON,
- *   and Import JSON; D-pad Down returns to `CONSOLE_LIST`.
+ *   Import JSON, and Pack Sync; D-pad Down returns to `CONSOLE_LIST`.
  */
 @Composable
 fun EmulatorManagerScreen(
@@ -147,6 +152,13 @@ fun EmulatorManagerScreen(
     onImportConfigJson: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    packSnapshot: ObtainiumPackSnapshot = ObtainiumPackSnapshot.empty(),
+    isRefreshingObtainiumPack: Boolean = false,
+    onRefreshObtainiumPack: () -> Unit = {},
+    onConfirmRetroArchCore: (String) -> Unit = {},
+    onRevokeConfirmedCore: (String) -> Unit = {},
+    onClearConfirmedCores: () -> Unit = {},
+    onExternalInstallAction: () -> Unit = {},
     uiSoundsEnabled: Boolean = true,
     gridNavEvents: SharedFlow<GridNavEvent> = remember { MutableSharedFlow() },
     letterJumpEvents: SharedFlow<Int> = remember { MutableSharedFlow() },
@@ -158,8 +170,13 @@ fun EmulatorManagerScreen(
     val listState = rememberLazyListState()
     val topBarScrollState = rememberScrollState()
 
-    val allRows = remember(allGames, consoleOverrides, inventory) {
-        EmulatorManagerDomain.buildAllConsoleRows(allGames, consoleOverrides, inventory)
+    val allRows = remember(allGames, consoleOverrides, inventory, isDualScreenModeActive) {
+        EmulatorManagerDomain.buildAllConsoleRows(
+            allGames = allGames,
+            overrides = consoleOverrides,
+            inventory = inventory,
+            isDualScreenActive = isDualScreenModeActive
+        )
     }
     val filteredRows = remember(allRows, activeFilter) {
         EmulatorManagerDomain.filterRows(allRows, activeFilter)
@@ -405,6 +422,7 @@ fun EmulatorManagerScreen(
             3 -> showConfirmResetAll = true
             4 -> onExportConfigJson()
             5 -> showConfirmImportJson = true
+            6 -> if (!isRefreshingObtainiumPack) onRefreshObtainiumPack()
         }
     }
 
@@ -441,7 +459,7 @@ fun EmulatorManagerScreen(
                             }
                         }
                         GridNavEvent.MOVE_RIGHT -> {
-                            if (topBarCol < 5) {
+                            if (topBarCol < 6) {
                                 topBarCol += 1
                                 if (topBarCol >= 4) {
                                     scope.launch {
@@ -765,6 +783,21 @@ fun EmulatorManagerScreen(
                         height = 32.dp,
                         modifier = Modifier.testTag("manager_import_json_button")
                     )
+                    KoreConsolePill(
+                        label = if (isRefreshingObtainiumPack) "Syncing…" else "Pack ${packSnapshot.versionTag}",
+                        icon = Icons.Default.Refresh,
+                        selected = isTopBarActive && topBarCol == 6,
+                        enabled = !isRefreshingObtainiumPack,
+                        accentColor = osAccent,
+                        onClick = {
+                            activeZone = EmulatorManagerZone.TOP_ACTION_BAR
+                            topBarCol = 6
+                            HapticHelper.performFocusTick(context, hapticsEnabled)
+                            onRefreshObtainiumPack()
+                        },
+                        height = 32.dp,
+                        modifier = Modifier.testTag("manager_refresh_pack_button")
+                    )
                 }
             }
         }
@@ -907,6 +940,7 @@ fun EmulatorManagerScreen(
                         ConsoleEmulatorDetailPane(
                             summary = focusedSummary,
                             inventory = inventory,
+                            packSnapshot = packSnapshot,
                             isDualScreenModeActive = isDualScreenModeActive,
                             hapticsEnabled = hapticsEnabled,
                             highlightedRowCol = if (activeZone == EmulatorManagerZone.DETAIL_PANE) {
@@ -938,6 +972,8 @@ fun EmulatorManagerScreen(
                                 pickerConsoleSlug = game.consoleSlug
                             },
                             onResetGameToAuto = onResetGameToAuto,
+                            onConfirmRetroArchCore = onConfirmRetroArchCore,
+                            onExternalInstallAction = onExternalInstallAction,
                             modifier = Modifier
                                 .weight(0.48f)
                                 .fillMaxHeight()
@@ -987,12 +1023,18 @@ fun EmulatorManagerScreen(
             inventory = inventory,
             targetGame = activeGame,
             isMissingAlert = false,
+            packSnapshot = packSnapshot,
+            isDualScreenActive = isDualScreenModeActive,
             hapticsEnabled = hapticsEnabled,
             uiSoundsEnabled = uiSoundsEnabled,
             maxContentHeight = adaptiveLayout.maxDialogListHeight,
             gridNavEvents = gridNavEvents,
             letterJumpEvents = letterJumpEvents,
             onSetTextEditing = onSetTextEditing,
+            onConfirmRetroArchCore = onConfirmRetroArchCore,
+            onRevokeConfirmedCore = onRevokeConfirmedCore,
+            onRescanNow = onRescanNow,
+            onExternalInstallAction = onExternalInstallAction,
             onSelectAssignment = { assignment, _ ->
                 if (activeGame != null) {
                     onAssignGameEmulator(activeGame, assignment)
@@ -1013,9 +1055,13 @@ fun EmulatorManagerScreen(
         EmulatorInspectorDialog(
             inventory = inventory,
             isScanning = isScanningEmulators,
+            packSnapshot = packSnapshot,
             maxContentHeight = adaptiveLayout.maxDialogListHeight,
             hapticsEnabled = hapticsEnabled,
             gridNavEvents = gridNavEvents,
+            onRevokeConfirmedCore = onRevokeConfirmedCore,
+            onClearConfirmedCores = onClearConfirmedCores,
+            onExternalInstallAction = onExternalInstallAction,
             onRescanNow = onRescanNow,
             onDismiss = {
                 showInspectorDialog = false
@@ -1026,7 +1072,7 @@ fun EmulatorManagerScreen(
     if (showConfirmResetAll) {
         SafeConfirmActionDialog(
             title = "Reset All Emulator Overrides?",
-            message = "This clears every manual per-console and per-game override so all 18 systems return to Smart Auto-Match.",
+            message = "This clears every manual per-console and per-game override so all ${ConsoleCatalog.supportedRomSystems.size} systems return to Smart Auto-Match.",
             confirmLabel = "Reset All",
             testTagPrefix = "confirm_reset_all",
             hapticsEnabled = hapticsEnabled,
@@ -1219,6 +1265,7 @@ private fun ConsoleEmulatorManagerRow(
 private fun ConsoleEmulatorDetailPane(
     summary: ConsoleEmulatorRowSummary,
     inventory: EmulatorInventorySnapshot,
+    packSnapshot: ObtainiumPackSnapshot = ObtainiumPackSnapshot.empty(),
     isDualScreenModeActive: Boolean,
     hapticsEnabled: Boolean,
     highlightedRowCol: Pair<Int, Int>?,
@@ -1227,12 +1274,26 @@ private fun ConsoleEmulatorDetailPane(
     onSetSecondScreenPolicy: (SecondScreenLaunchPolicy) -> Unit,
     onOpenGamePicker: (GameEntity) -> Unit,
     onResetGameToAuto: (GameEntity) -> Unit,
+    onConfirmRetroArchCore: (String) -> Unit = {},
+    onExternalInstallAction: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val osAccent = LocalKoreOsTheme.current.accent
     val accent = remember(summary.system.accentColorHex) { Color(summary.system.accentColorHex) }
     val resolved = summary.resolved
+    val recPlan = remember(summary.system.slug, inventory, packSnapshot, isDualScreenModeActive) {
+        if (!resolved.isInstalled) {
+            EmulatorRecommendationEngine.buildRecommendations(
+                consoleSlug = summary.system.slug,
+                inventory = inventory,
+                packSnapshot = packSnapshot,
+                isDualScreenActive = isDualScreenModeActive
+            )
+        } else {
+            null
+        }
+    }
     val isDetailFocused = highlightedRowCol != null
     val paneShape = RoundedCornerShape(16.dp)
 
@@ -1339,6 +1400,100 @@ private fun ConsoleEmulatorDetailPane(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+            }
+
+            if (recPlan != null && recPlan.hasAnyRecommendation) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("detail_recommended_to_install"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "RECOMMENDED TO INSTALL",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = KoreAmber
+                    )
+                    recPlan.orderedTopOptions.forEach { option ->
+                        when (option) {
+                            is RecommendedEmulatorOption.StandaloneObtainium -> {
+                                RecommendedStandaloneCard(
+                                    option = option,
+                                    isObtainiumInstalled = inventory.isObtainiumInstalled,
+                                    accent = accent,
+                                    compact = true,
+                                    onAddInObtainium = {
+                                        launchObtainiumAppInstall(
+                                            context = context,
+                                            entry = option.entry,
+                                            isObtainiumInstalled = inventory.isObtainiumInstalled,
+                                            onExternalAction = onExternalInstallAction
+                                        )
+                                    },
+                                    onOpenOfficialRelease = {
+                                        launchExternalUrl(
+                                            context = context,
+                                            url = option.entry.url,
+                                            onExternalAction = onExternalInstallAction
+                                        )
+                                    }
+                                )
+                            }
+                            is RecommendedEmulatorOption.RetroArchCoreOption -> {
+                                RecommendedRetroArchCoreCard(
+                                    option = option,
+                                    isObtainiumInstalled = inventory.isObtainiumInstalled,
+                                    accent = accent,
+                                    compact = true,
+                                    onOpenRetroArch = {
+                                        launchRetroArchApp(
+                                            context = context,
+                                            retroArchPackage = inventory.preferredRetroArch?.variant?.packageName,
+                                            onExternalAction = onExternalInstallAction
+                                        )
+                                    },
+                                    onConfirmInstalled = { onConfirmRetroArchCore(option.coreFileName) },
+                                    onGetRetroArch = {
+                                        val entry = option.retroArchObtainiumEntry
+                                        if (entry != null) {
+                                            launchObtainiumAppInstall(
+                                                context = context,
+                                                entry = entry,
+                                                isObtainiumInstalled = inventory.isObtainiumInstalled,
+                                                onExternalAction = onExternalInstallAction
+                                            )
+                                        } else {
+                                            launchExternalUrl(
+                                                context = context,
+                                                url = ObtainiumEmulationPackCatalog.OBTAINIUM_RELEASES_URL,
+                                                onExternalAction = onExternalInstallAction
+                                            )
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    ObtainiumPackAttributionFooter(
+                        packVersionTag = packSnapshot.versionTag,
+                        isObtainiumInstalled = inventory.isObtainiumInstalled,
+                        onOpenFullPack = {
+                            launchExternalUrl(
+                                context = context,
+                                url = ObtainiumEmulationPackCatalog.OBTAINIUM_RELEASES_URL,
+                                onExternalAction = onExternalInstallAction
+                            )
+                        },
+                        onGetObtainium = {
+                            launchExternalUrl(
+                                context = context,
+                                url = ObtainiumEmulationPackCatalog.OBTAINIUM_APP_URL,
+                                onExternalAction = onExternalInstallAction
+                            )
+                        }
+                    )
                 }
             }
 
@@ -1474,8 +1629,13 @@ private fun ConsoleEmulatorDetailPane(
                     val isEditHighlighted = highlightedRowCol == (rowIndex to 0)
                     val isAutoHighlighted = highlightedRowCol == (rowIndex to 1)
                     val isRowHighlighted = isEditHighlighted || isAutoHighlighted
-                    val gameResolved = remember(game, summary.consoleOverride, inventory) {
-                        SmartEmulatorResolver.resolveForGame(game, summary.consoleOverride, inventory)
+                    val gameResolved = remember(game, summary.consoleOverride, inventory, isDualScreenModeActive) {
+                        SmartEmulatorResolver.resolveForGame(
+                            game = game,
+                            consoleOverride = summary.consoleOverride,
+                            inventory = inventory,
+                            isDualScreenActive = isDualScreenModeActive
+                        )
                     }
                     Surface(
                         shape = RoundedCornerShape(10.dp),

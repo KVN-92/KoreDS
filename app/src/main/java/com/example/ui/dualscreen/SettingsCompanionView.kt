@@ -158,7 +158,7 @@ fun SettingsCompanionView(
                         Text(
                             text = entry.categoryLabel.uppercase(),
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.8.sp
                             ),
@@ -177,7 +177,7 @@ fun SettingsCompanionView(
                             Text(
                                 text = entry.currentValue,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
+                                    fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold
                                 ),
                                 color = Color.White,
@@ -234,7 +234,7 @@ fun SettingsCompanionView(
                             Text(
                                 text = entry.tip,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.5.sp,
+                                    fontSize = 12.sp,
                                     lineHeight = 15.sp
                                 ),
                                 color = TextPrimary.copy(alpha = 0.85f),
@@ -289,7 +289,7 @@ private fun ActiveControllerTesterCompanion(
                     Text(
                         text = "CONTROLLER TESTER",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.7.sp
                         ),
@@ -303,7 +303,7 @@ private fun ActiveControllerTesterCompanion(
                         Text(
                             text = controllerTesterState.lastButtonLabel ?: "Press any button",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.5.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             ),
                             color = CloudEmerald,
@@ -387,7 +387,7 @@ private fun ActiveControllerTesterCompanion(
 
                 Text(
                     text = stringResource(R.string.companion_pad_test_active),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                     color = TextMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -432,7 +432,7 @@ private fun PadKeyChip(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
+                    fontSize = 11.5.sp,
                     fontWeight = if (pressed) FontWeight.ExtraBold else FontWeight.SemiBold
                 ),
                 color = if (pressed) Color.Black else TextPrimary,
@@ -478,7 +478,7 @@ private fun PadStickGauge(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 10.sp,
+                fontSize = 11.5.sp,
                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
             ),
             color = if (active) accent else TextSecondary,
@@ -506,7 +506,7 @@ private fun PadKeyDot(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
+                    fontSize = 11.5.sp,
                     fontWeight = if (pressed) FontWeight.ExtraBold else FontWeight.SemiBold
                 ),
                 color = if (pressed) Color.Black else TextPrimary

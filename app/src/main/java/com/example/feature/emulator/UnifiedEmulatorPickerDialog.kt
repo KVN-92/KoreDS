@@ -3,7 +3,6 @@ package com.example.feature.emulator
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.view.KeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
@@ -39,6 +38,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.foundation.background
@@ -47,6 +47,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -68,7 +69,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -79,10 +79,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import com.example.data.launcher.DetectedRetroArchCore
 import com.example.data.launcher.EmulatorAssignment
 import com.example.data.launcher.EmulatorInventoryScanner
 import com.example.data.launcher.EmulatorInventorySnapshot
+import com.example.data.launcher.EmulatorRecommendationEngine
+import com.example.data.launcher.ObtainiumEmulationPackCatalog
+import com.example.data.launcher.ObtainiumPackSnapshot
+import com.example.data.launcher.RecommendedEmulatorOption
 import com.example.data.launcher.SmartEmulatorResolver
 import com.example.data.local.ConsoleOverrideEntity
 import com.example.data.local.GameEntity
@@ -91,7 +94,6 @@ import com.example.feature.settings.SettingsActionButton
 import com.example.feature.settings.SettingsActionButtonStyle
 import com.example.feature.shell.GridNavEvent
 import com.example.model.ConsoleCatalog
-import com.example.model.EmulatorPreset
 import com.example.model.SecondScreenLaunchPolicy
 import com.example.ui.components.KoreConsoleIconPill
 import com.example.ui.components.KoreConsolePill
@@ -101,6 +103,7 @@ import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.KoreAmber
 import com.example.ui.theme.LocalKoreOsTheme
+import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.HapticHelper
@@ -140,12 +143,19 @@ fun UnifiedEmulatorPickerDialog(
     inventory: EmulatorInventorySnapshot,
     targetGame: GameEntity? = null,
     isMissingAlert: Boolean = false,
+    packSnapshot: ObtainiumPackSnapshot = ObtainiumPackSnapshot.empty(),
+    isDualScreenActive: Boolean = false,
     hapticsEnabled: Boolean = true,
     uiSoundsEnabled: Boolean = true,
     maxContentHeight: Dp = 440.dp,
     gridNavEvents: SharedFlow<GridNavEvent> = remember { MutableSharedFlow() },
     letterJumpEvents: SharedFlow<Int> = remember { MutableSharedFlow() },
     onSetTextEditing: (Boolean) -> Unit = {},
+    onConfirmRetroArchCore: (String) -> Unit = {},
+    onRevokeConfirmedCore: (String) -> Unit = {},
+    onRescanNow: () -> Unit = {},
+    onExternalInstallAction: () -> Unit = {},
+    onLaunchResolvedNow: (() -> Unit)? = null,
     onSelectAssignment: (assignment: EmulatorAssignment, launchImmediately: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -158,23 +168,43 @@ fun UnifiedEmulatorPickerDialog(
     val system = remember(consoleSlug) { ConsoleCatalog.getBySlug(consoleSlug) }
     val accent = remember(system, osAccentFallback) { system?.let { Color(it.accentColorHex) } ?: osAccentFallback }
 
-    val smartAutoMatch = remember(consoleSlug, targetGame, consoleOverride, inventory) {
+    val smartAutoMatch = remember(consoleSlug, targetGame, consoleOverride, inventory, isDualScreenActive) {
         val inspection = targetGame?.let { SmartEmulatorResolver.inspectRomFile(it.fileName, it.filePath) }
         val policy = SecondScreenLaunchPolicy.fromStorageKey(consoleOverride?.secondScreenMode)
         SmartEmulatorResolver.resolveSmartAuto(
             consoleSlug = consoleSlug,
             inspection = inspection,
             policy = policy,
-            inventory = inventory
+            inventory = inventory,
+            isDualScreenActive = isDualScreenActive
         )
     }
 
-    val currentResolved = remember(consoleSlug, targetGame, consoleOverride, inventory) {
+    val currentResolved = remember(consoleSlug, targetGame, consoleOverride, inventory, isDualScreenActive) {
         if (targetGame != null) {
-            SmartEmulatorResolver.resolveForGame(targetGame, consoleOverride, inventory)
+            SmartEmulatorResolver.resolveForGame(
+                game = targetGame,
+                consoleOverride = consoleOverride,
+                inventory = inventory,
+                isDualScreenActive = isDualScreenActive
+            )
         } else {
-            SmartEmulatorResolver.resolveForConsole(consoleSlug, consoleOverride, inventory)
+            SmartEmulatorResolver.resolveForConsole(
+                consoleSlug = consoleSlug,
+                consoleOverride = consoleOverride,
+                inventory = inventory,
+                isDualScreenActive = isDualScreenActive
+            )
         }
+    }
+
+    val recommendationPlan = remember(consoleSlug, inventory, packSnapshot, isDualScreenActive) {
+        EmulatorRecommendationEngine.buildRecommendations(
+            consoleSlug = consoleSlug,
+            inventory = inventory,
+            packSnapshot = packSnapshot,
+            isDualScreenActive = isDualScreenActive
+        )
     }
 
     var selectedTab by remember(consoleSlug, targetGame?.id, isMissingAlert) {
@@ -182,7 +212,7 @@ fun UnifiedEmulatorPickerDialog(
             when {
                 isMissingAlert && inventory.installedStandaloneForConsole(consoleSlug).isNotEmpty() ->
                     UnifiedPickerTab.STANDALONE
-                isMissingAlert && inventory.hasAnyRetroArch ->
+                isMissingAlert && inventory.hasAnyRetroArch && inventory.detectedCoresForConsole(consoleSlug).isNotEmpty() ->
                     UnifiedPickerTab.RA_CORES
                 else -> UnifiedPickerTab.AUTO
             }
@@ -241,13 +271,8 @@ fun UnifiedEmulatorPickerDialog(
         }
     }
 
-    val standalonePresets = remember(consoleSlug, inventory) {
-        val all = ConsoleCatalog.standalonePresetsForConsole(consoleSlug)
-        val installedIds = inventory.installedStandalone.map { it.preset.id }.toSet()
-        all.sortedWith(
-            compareByDescending<EmulatorPreset> { it.id in installedIds }
-                .thenByDescending { it.priorityFor(consoleSlug) }
-        )
+    val installedStandaloneMatches = remember(consoleSlug, inventory) {
+        inventory.installedStandaloneForConsole(consoleSlug)
     }
 
     val detectedCoresForConsole = remember(consoleSlug, inventory) {
@@ -257,27 +282,6 @@ fun UnifiedEmulatorPickerDialog(
     val otherDetectedCores = remember(consoleSlug, inventory) {
         val consoleCoreSet = detectedCoresForConsole.map { it.coreFileName.lowercase() }.toSet()
         inventory.detectedCores.filter { it.coreFileName.lowercase() !in consoleCoreSet }
-    }
-
-    val knownConsoleRaPresets = remember(consoleSlug) {
-        ConsoleCatalog.retroArchPresetsForConsole(consoleSlug)
-    }
-
-    val remainingConsolePresets = remember(knownConsoleRaPresets, detectedCoresForConsole) {
-        val detectedFileSet = detectedCoresForConsole.map { it.coreFileName.lowercase() }.toSet()
-        knownConsoleRaPresets.filter {
-            val coreName = it.retroArchCoreName
-            coreName != null && coreName.lowercase() !in detectedFileSet
-        }
-    }
-
-    val allKnownRaPresets = remember {
-        ConsoleCatalog.allRetroArchCorePresets
-    }
-
-    val extraKnownRaPresets = remember(allKnownRaPresets, knownConsoleRaPresets) {
-        val shownIds = knownConsoleRaPresets.map { it.id }.toSet()
-        allKnownRaPresets.filter { it.id !in shownIds && it.retroArchCoreName != null }
     }
 
     val filteredOtherApps = remember(inventory, showAllAndroidApps, otherAppsSearch) {
@@ -294,7 +298,7 @@ fun UnifiedEmulatorPickerDialog(
         }
     }
 
-    // Build deterministic cursor rows mapped to their LazyColumn item index
+    // Build deterministic cursor rows mapped to their LazyColumn item index (strictly installed items)
     val cursorTargets: List<PickerCursorTarget> = when (selectedTab) {
         UnifiedPickerTab.AUTO -> listOf(
             PickerCursorTarget(
@@ -307,22 +311,30 @@ fun UnifiedEmulatorPickerDialog(
             )
         )
 
-        UnifiedPickerTab.STANDALONE -> standalonePresets.mapIndexed { idx, preset ->
-            val installedMatch = inventory.installedStandalone.firstOrNull { it.preset.id == preset.id }
-            PickerCursorTarget(
-                key = "standalone_${preset.id}",
-                lazyIndex = idx,
-                colCount = 1,
-                onActivateCol = {
-                    onSelectAssignment(
-                        EmulatorAssignment(
-                            presetId = preset.id,
-                            customPackage = installedMatch?.installedPackageName ?: preset.packageName
-                        ),
-                        isMissingAlert
+        UnifiedPickerTab.STANDALONE -> buildList {
+            var lazyIdx = 0
+            if (installedStandaloneMatches.isNotEmpty()) {
+                lazyIdx++ // installed_standalone_label
+                installedStandaloneMatches.forEach { match ->
+                    val itemIdx = lazyIdx++
+                    add(
+                        PickerCursorTarget(
+                            key = "standalone_${match.preset.id}",
+                            lazyIndex = itemIdx,
+                            colCount = 1,
+                            onActivateCol = {
+                                onSelectAssignment(
+                                    EmulatorAssignment(
+                                        presetId = match.preset.id,
+                                        customPackage = match.installedPackageName
+                                    ),
+                                    isMissingAlert
+                                )
+                            }
+                        )
                     )
                 }
-            )
+            }
         }
 
         UnifiedPickerTab.RA_CORES -> buildList {
@@ -369,29 +381,9 @@ fun UnifiedEmulatorPickerDialog(
                 lazyIdx++ // no_detected_ra_note
             }
 
-            if (remainingConsolePresets.isNotEmpty()) {
+            if (recommendationPlan.allRetroArchCoreOptions.isNotEmpty()) {
                 lazyIdx++ // recommended_ra_label
-                remainingConsolePresets.forEach { preset ->
-                    val coreFile = preset.retroArchCoreName ?: return@forEach
-                    val itemIdx = lazyIdx++
-                    add(
-                        PickerCursorTarget(
-                            key = "rec_${preset.id}",
-                            lazyIndex = itemIdx,
-                            colCount = 1,
-                            onActivateCol = {
-                                onSelectAssignment(
-                                    EmulatorAssignment(
-                                        presetId = preset.id,
-                                        retroArchCoreName = coreFile,
-                                        retroArchPackage = selectedRetroArchPkg
-                                    ),
-                                    isMissingAlert
-                                )
-                            }
-                        )
-                    )
-                }
+                lazyIdx += recommendationPlan.allRetroArchCoreOptions.size
             }
 
             val controlsLazyIdx = lazyIdx++
@@ -410,53 +402,27 @@ fun UnifiedEmulatorPickerDialog(
                 )
             )
 
-            if (showAllKnownCores) {
-                if (otherDetectedCores.isNotEmpty()) {
-                    lazyIdx++ // other_detected_label
-                    otherDetectedCores.forEach { core ->
-                        val itemIdx = lazyIdx++
-                        add(
-                            PickerCursorTarget(
-                                key = "other_det_${core.coreFileName}",
-                                lazyIndex = itemIdx,
-                                colCount = 1,
-                                onActivateCol = {
-                                    onSelectAssignment(
-                                        EmulatorAssignment(
-                                            presetId = core.presetId,
-                                            retroArchCoreName = core.coreFileName,
-                                            retroArchPackage = selectedRetroArchPkg
-                                        ),
-                                        isMissingAlert
-                                    )
-                                }
-                            )
+            if (showAllKnownCores && otherDetectedCores.isNotEmpty()) {
+                lazyIdx++ // other_detected_label
+                otherDetectedCores.forEach { core ->
+                    val itemIdx = lazyIdx++
+                    add(
+                        PickerCursorTarget(
+                            key = "other_det_${core.coreFileName}",
+                            lazyIndex = itemIdx,
+                            colCount = 1,
+                            onActivateCol = {
+                                onSelectAssignment(
+                                    EmulatorAssignment(
+                                        presetId = core.presetId,
+                                        retroArchCoreName = core.coreFileName,
+                                        retroArchPackage = selectedRetroArchPkg
+                                    ),
+                                    isMissingAlert
+                                )
+                            }
                         )
-                    }
-                }
-                if (extraKnownRaPresets.isNotEmpty()) {
-                    lazyIdx++ // all_catalog_cores_label
-                    extraKnownRaPresets.forEach { preset ->
-                        val coreFile = preset.retroArchCoreName ?: return@forEach
-                        val itemIdx = lazyIdx++
-                        add(
-                            PickerCursorTarget(
-                                key = "all_cat_${preset.id}",
-                                lazyIndex = itemIdx,
-                                colCount = 1,
-                                onActivateCol = {
-                                    onSelectAssignment(
-                                        EmulatorAssignment(
-                                            presetId = preset.id,
-                                            retroArchCoreName = coreFile,
-                                            retroArchPackage = selectedRetroArchPkg
-                                        ),
-                                        isMissingAlert
-                                    )
-                                }
-                            )
-                        )
-                    }
+                    )
                 }
             }
         }
@@ -757,28 +723,101 @@ fun UnifiedEmulatorPickerDialog(
 
                 if (isMissingAlert && targetGame != null) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = KoreAmber.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, KoreAmber.copy(alpha = 0.45f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    if (currentResolved.isInstalled) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = CloudEmerald.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, CloudEmerald.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("picker_installed_ready_banner")
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Warning,
-                                contentDescription = null,
-                                tint = KoreAmber,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Assigned emulator or RetroArch build isn't installed. Choose a replacement below to save & launch immediately.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextPrimary
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = CloudEmerald,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Installed ✓ — Ready to launch with ${currentResolved.displayName}",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = TextPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(
+                                    onClick = {
+                                        onLaunchResolvedNow?.invoke()
+                                            ?: onSelectAssignment(EmulatorAssignment.Auto, true)
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = CloudEmerald,
+                                        contentColor = Color(0xFF060910)
+                                    ),
+                                    modifier = Modifier.testTag("picker_installed_launch_now_button")
+                                ) {
+                                    Text(
+                                        text = "Launch Now",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = KoreAmber.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, KoreAmber.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("picker_missing_emulator_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = null,
+                                    tint = KoreAmber,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = currentResolved.matchReason.ifBlank {
+                                        "No installed emulator or RetroArch core was detected for ${system?.displayName ?: consoleSlug}."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedButton(
+                                    onClick = onRescanNow,
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    border = BorderStroke(1.dp, KoreAmber.copy(alpha = 0.55f)),
+                                    modifier = Modifier.testTag("picker_rescan_now_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = null,
+                                        tint = KoreAmber,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Rescan",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = KoreAmber
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -841,14 +880,18 @@ fun UnifiedEmulatorPickerDialog(
                                             Icon(
                                                 imageVector = Icons.Default.AutoAwesome,
                                                 contentDescription = null,
-                                                tint = osAccent,
+                                                tint = if (smartAutoMatch.isInstalled) osAccent else KoreAmber,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                             Text(
-                                                text = "Smart Auto-Match Recommendation",
+                                                text = if (smartAutoMatch.isInstalled) {
+                                                    "Smart Auto-Match Recommendation"
+                                                } else {
+                                                    "No Installed Emulator Detected"
+                                                },
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.Bold,
-                                                color = osAccent
+                                                color = if (smartAutoMatch.isInstalled) osAccent else KoreAmber
                                             )
                                         }
                                         Spacer(modifier = Modifier.height(8.dp))
@@ -875,17 +918,25 @@ fun UnifiedEmulatorPickerDialog(
                                         Spacer(modifier = Modifier.height(12.dp))
                                         SettingsActionButton(
                                             label = if (targetGame != null) {
-                                                if (isMissingAlert) "Use Smart Auto & Launch" else "Reset Game to Console / Auto Default"
+                                                if (isMissingAlert && smartAutoMatch.isInstalled) {
+                                                    "Use Smart Auto & Launch"
+                                                } else {
+                                                    "Reset Game to Console / Auto Default"
+                                                }
                                             } else {
                                                 "Use Smart Auto-Match (Unlock Override)"
                                             },
-                                            icon = if (isMissingAlert) Icons.Default.PlayArrow else Icons.Default.AutoAwesome,
+                                            icon = if (isMissingAlert && smartAutoMatch.isInstalled) {
+                                                Icons.Default.PlayArrow
+                                            } else {
+                                                Icons.Default.AutoAwesome
+                                            },
                                             style = SettingsActionButtonStyle.PRIMARY,
                                             isSubFocused = isAutoButtonHighlighted,
                                             accentColor = osAccent,
                                             onClick = {
                                                 HapticHelper.performFocusTick(context, hapticsEnabled)
-                                                onSelectAssignment(EmulatorAssignment.Auto, isMissingAlert)
+                                                onSelectAssignment(EmulatorAssignment.Auto, isMissingAlert && smartAutoMatch.isInstalled)
                                             },
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -896,11 +947,114 @@ fun UnifiedEmulatorPickerDialog(
                                 }
                             }
 
+                            if (!smartAutoMatch.isInstalled && recommendationPlan.orderedTopOptions.isNotEmpty()) {
+                                item(key = "auto_recommended_header") {
+                                    Text(
+                                        text = "RECOMMENDED TO INSTALL (NOT ASSIGNED YET)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = HardcoreGold,
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    )
+                                }
+                                items(
+                                    items = recommendationPlan.orderedTopOptions,
+                                    key = { opt ->
+                                        when (opt) {
+                                            is RecommendedEmulatorOption.StandaloneObtainium -> "auto_rec_sa_${opt.entry.id}"
+                                            is RecommendedEmulatorOption.RetroArchCoreOption -> "auto_rec_ra_${opt.coreFileName}"
+                                        }
+                                    }
+                                ) { option ->
+                                    when (option) {
+                                        is RecommendedEmulatorOption.StandaloneObtainium -> {
+                                            RecommendedStandaloneCard(
+                                                option = option,
+                                                isObtainiumInstalled = inventory.isObtainiumInstalled,
+                                                accent = accent,
+                                                onAddInObtainium = {
+                                                    launchObtainiumAppInstall(
+                                                        context = context,
+                                                        entry = option.entry,
+                                                        isObtainiumInstalled = inventory.isObtainiumInstalled,
+                                                        onExternalAction = onExternalInstallAction
+                                                    )
+                                                },
+                                                onOpenOfficialRelease = {
+                                                    launchExternalUrl(
+                                                        context = context,
+                                                        url = option.entry.url,
+                                                        onExternalAction = onExternalInstallAction
+                                                    )
+                                                },
+                                                compact = true
+                                            )
+                                        }
+                                        is RecommendedEmulatorOption.RetroArchCoreOption -> {
+                                            RecommendedRetroArchCoreCard(
+                                                option = option,
+                                                isObtainiumInstalled = inventory.isObtainiumInstalled,
+                                                accent = accent,
+                                                onOpenRetroArch = {
+                                                    launchRetroArchApp(
+                                                        context = context,
+                                                        retroArchPackage = selectedRetroArchPkg,
+                                                        onExternalAction = onExternalInstallAction
+                                                    )
+                                                },
+                                                onConfirmInstalled = {
+                                                    onConfirmRetroArchCore(option.coreFileName)
+                                                },
+                                                onGetRetroArch = {
+                                                    val raEntry = option.retroArchObtainiumEntry
+                                                    if (raEntry != null) {
+                                                        launchObtainiumAppInstall(
+                                                            context = context,
+                                                            entry = raEntry,
+                                                            isObtainiumInstalled = inventory.isObtainiumInstalled,
+                                                            onExternalAction = onExternalInstallAction
+                                                        )
+                                                    } else {
+                                                        launchExternalUrl(
+                                                            context = context,
+                                                            url = ObtainiumEmulationPackCatalog.OBTAINIUM_RELEASES_URL,
+                                                            onExternalAction = onExternalInstallAction
+                                                        )
+                                                    }
+                                                },
+                                                compact = true
+                                            )
+                                        }
+                                    }
+                                }
+                                item(key = "auto_attribution") {
+                                    ObtainiumPackAttributionFooter(
+                                        packVersionTag = packSnapshot.versionTag,
+                                        isObtainiumInstalled = inventory.isObtainiumInstalled,
+                                        onOpenFullPack = {
+                                            launchExternalUrl(
+                                                context = context,
+                                                url = ObtainiumEmulationPackCatalog.OBTAINIUM_RELEASES_URL,
+                                                onExternalAction = onExternalInstallAction
+                                            )
+                                        },
+                                        onGetObtainium = {
+                                            launchExternalUrl(
+                                                context = context,
+                                                url = ObtainiumEmulationPackCatalog.OBTAINIUM_APP_URL,
+                                                onExternalAction = onExternalInstallAction
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+
                             if (targetGame != null && consoleOverride?.hasManualEmulatorOverride == true) {
                                 val consoleTarget = SmartEmulatorResolver.resolveForConsole(
                                     consoleSlug = consoleSlug,
                                     consoleOverride = consoleOverride,
-                                    inventory = inventory
+                                    inventory = inventory,
+                                    isDualScreenActive = isDualScreenActive
                                 )
                                 item(key = "inherited_console_info") {
                                     Surface(
@@ -929,31 +1083,28 @@ fun UnifiedEmulatorPickerDialog(
                         }
 
                         UnifiedPickerTab.STANDALONE -> {
-                            if (standalonePresets.isEmpty()) {
-                                item(key = "no_standalone") {
+                            if (installedStandaloneMatches.isNotEmpty()) {
+                                item(key = "installed_standalone_label") {
                                     Text(
-                                        text = "No curated standalone Android emulators cataloged for ${system?.displayName ?: consoleSlug}. Use RA Cores or Other Apps.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(8.dp)
+                                        text = "INSTALLED ON THIS DEVICE (${installedStandaloneMatches.size})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = CloudEmerald
                                     )
                                 }
-                            } else {
-                                items(standalonePresets, key = { it.id }) { preset ->
-                                    val installedMatch = inventory.installedStandalone.firstOrNull {
-                                        it.preset.id == preset.id
-                                    }
+                                items(installedStandaloneMatches, key = { "inst_${it.preset.id}" }) { match ->
+                                    val preset = match.preset
                                     val isSelected = currentResolved.preset?.id == preset.id &&
                                         !currentResolved.isRetroArch
                                     PickerChoiceRow(
                                         title = preset.displayName,
                                         subtitle = buildString {
-                                            append(installedMatch?.installedPackageName ?: preset.packageName)
+                                            append(match.installedPackageName)
                                             if (preset.supportsMultiDiscM3u) append(" • .m3u")
                                             if (preset.supportsChd) append(" • .chd")
                                         },
-                                        badgeText = if (installedMatch != null) "INSTALLED" else "NOT INSTALLED",
-                                        badgeColor = if (installedMatch != null) CloudEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        badgeText = if (isDualScreenActive && preset.isDualScreenFork) "DUAL-SCREEN" else "INSTALLED",
+                                        badgeColor = if (isDualScreenActive && preset.isDualScreenFork) HardcoreGold else CloudEmerald,
                                         isActiveSelection = isSelected,
                                         isControllerHighlighted = activeTargetKey == "standalone_${preset.id}",
                                         accent = accent,
@@ -963,13 +1114,107 @@ fun UnifiedEmulatorPickerDialog(
                                             onSelectAssignment(
                                                 EmulatorAssignment(
                                                     presetId = preset.id,
-                                                    customPackage = installedMatch?.installedPackageName ?: preset.packageName
+                                                    customPackage = match.installedPackageName
                                                 ),
                                                 isMissingAlert
                                             )
                                         }
                                     )
                                 }
+                            } else {
+                                item(key = "no_installed_standalone") {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = KoreConsoleTokens.GlassTop.copy(alpha = 0.72f),
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "No standalone ${system?.shortBadge ?: consoleSlug.uppercase()} emulator is installed locally yet. Install one from the recommendations below — KoreDS only lets you assign apps already on your device.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondary,
+                                            modifier = Modifier.padding(10.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            item(key = "recommended_standalone_section_header") {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp)
+                                        .testTag("picker_recommended_standalone_section"),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "RECOMMENDED TO INSTALL (OBTAINIUM PACK)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = HardcoreGold
+                                    )
+                                    Text(
+                                        text = "Install one of these safe, community-curated apps, then return to KoreDS — it will auto-detect immediately.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextMuted
+                                    )
+                                }
+                            }
+
+                            if (recommendationPlan.allStandaloneOptions.isEmpty()) {
+                                item(key = "no_more_standalone_recs") {
+                                    Text(
+                                        text = "No additional Obtainium Pack standalone emulators are needed for ${system?.displayName ?: consoleSlug}.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary,
+                                        modifier = Modifier.padding(horizontal = 4.dp)
+                                    )
+                                }
+                            } else {
+                                items(recommendationPlan.allStandaloneOptions, key = { "rec_sa_${it.entry.id}" }) { opt ->
+                                    RecommendedStandaloneCard(
+                                        option = opt,
+                                        isObtainiumInstalled = inventory.isObtainiumInstalled,
+                                        accent = accent,
+                                        onAddInObtainium = {
+                                            launchObtainiumAppInstall(
+                                                context = context,
+                                                entry = opt.entry,
+                                                isObtainiumInstalled = inventory.isObtainiumInstalled,
+                                                onExternalAction = onExternalInstallAction
+                                            )
+                                        },
+                                        onOpenOfficialRelease = {
+                                            launchExternalUrl(
+                                                context = context,
+                                                url = opt.entry.url,
+                                                onExternalAction = onExternalInstallAction
+                                            )
+                                        },
+                                        compact = true
+                                    )
+                                }
+                            }
+
+                            item(key = "standalone_attribution") {
+                                ObtainiumPackAttributionFooter(
+                                    packVersionTag = packSnapshot.versionTag,
+                                    isObtainiumInstalled = inventory.isObtainiumInstalled,
+                                    onOpenFullPack = {
+                                        launchExternalUrl(
+                                            context = context,
+                                            url = ObtainiumEmulationPackCatalog.OBTAINIUM_RELEASES_URL,
+                                            onExternalAction = onExternalInstallAction
+                                        )
+                                    },
+                                    onGetObtainium = {
+                                        launchExternalUrl(
+                                            context = context,
+                                            url = ObtainiumEmulationPackCatalog.OBTAINIUM_APP_URL,
+                                            onExternalAction = onExternalInstallAction
+                                        )
+                                    }
+                                )
                             }
                         }
 
@@ -988,7 +1233,7 @@ fun UnifiedEmulatorPickerDialog(
                             if (detectedCoresForConsole.isNotEmpty()) {
                                 item(key = "detected_cores_label") {
                                     Text(
-                                        text = "DETECTED DOWNLOADED CORES (${detectedCoresForConsole.size})",
+                                        text = "INSTALLED / DETECTED CORES (${detectedCoresForConsole.size})",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = CloudEmerald,
@@ -1002,13 +1247,19 @@ fun UnifiedEmulatorPickerDialog(
                                     )
                                     PickerChoiceRow(
                                         title = core.displayName,
-                                        subtitle = "${core.coreFileName} • Found in ${core.source}",
-                                        badgeText = "DOWNLOADED",
-                                        badgeColor = CloudEmerald,
+                                        subtitle = "${core.coreFileName} • ${core.source}",
+                                        badgeText = if (core.isUserConfirmed) "CONFIRMED BY YOU" else "DOWNLOADED",
+                                        badgeColor = if (core.isUserConfirmed) HardcoreGold else CloudEmerald,
                                         isActiveSelection = isSelected,
                                         isControllerHighlighted = activeTargetKey == "det_${core.coreFileName}",
                                         accent = accent,
                                         hapticsEnabled = hapticsEnabled,
+                                        trailingActionLabel = if (core.isUserConfirmed) "Revoke" else null,
+                                        onTrailingAction = if (core.isUserConfirmed) {
+                                            { onRevokeConfirmedCore(core.coreFileName) }
+                                        } else {
+                                            null
+                                        },
                                         testTag = "picker_ra_detected_${core.coreFileName}",
                                         onClick = {
                                             onSelectAssignment(
@@ -1032,9 +1283,9 @@ fun UnifiedEmulatorPickerDialog(
                                     ) {
                                         Text(
                                             text = if (inventory.hasAnyRetroArch) {
-                                                "No downloaded ${system?.shortBadge ?: consoleSlug.uppercase()} cores were readable in RetroArch config/playlists yet. Pick a recommended core below or browse a .so/.info file."
+                                                "No downloaded ${system?.shortBadge ?: consoleSlug.uppercase()} cores were detected in RetroArch yet. Download one in RetroArch below — or if you already downloaded it, tap \"I Already Installed This Core\"."
                                             } else {
-                                                "RetroArch is not currently installed. You can still pre-select a core or install RetroArch 64-bit."
+                                                "RetroArch is not installed on this device yet. Install RetroArch (AArch64) below first."
                                             },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = TextSecondary,
@@ -1044,51 +1295,56 @@ fun UnifiedEmulatorPickerDialog(
                                 }
                             }
 
-                            if (remainingConsolePresets.isNotEmpty()) {
+                            if (recommendationPlan.allRetroArchCoreOptions.isNotEmpty()) {
                                 item(key = "recommended_ra_label") {
                                     Text(
-                                        text = "RECOMMENDED ${system?.shortBadge ?: consoleSlug.uppercase()} CORES",
+                                        text = "RECOMMENDED CORES TO DOWNLOAD IN RETROARCH",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = osAccent,
-                                        modifier = Modifier.padding(top = 6.dp)
+                                        modifier = Modifier
+                                            .padding(top = 6.dp)
+                                            .testTag("picker_recommended_ra_cores_section")
                                     )
                                 }
-                                items(remainingConsolePresets, key = { "rec_${it.id}" }) { preset ->
-                                    val coreFile = preset.retroArchCoreName ?: return@items
-                                    val isSelected = currentResolved.retroArchCoreName.equals(
-                                        coreFile,
-                                        ignoreCase = true
-                                    )
-                                    PickerChoiceRow(
-                                        title = preset.displayName,
-                                        subtitle = buildString {
-                                            append(coreFile)
-                                            if (preset.supportsMultiDiscM3u) append(" • .m3u")
-                                            if (preset.supportsChd) append(" • .chd")
-                                        },
-                                        badgeText = "CORE",
-                                        badgeColor = osAccent,
-                                        isActiveSelection = isSelected,
-                                        isControllerHighlighted = activeTargetKey == "rec_${preset.id}",
+                                items(recommendationPlan.allRetroArchCoreOptions, key = { "rec_${it.coreFileName}" }) { opt ->
+                                    RecommendedRetroArchCoreCard(
+                                        option = opt,
+                                        isObtainiumInstalled = inventory.isObtainiumInstalled,
                                         accent = accent,
-                                        hapticsEnabled = hapticsEnabled,
-                                        testTag = "picker_ra_preset_${preset.id}",
-                                        onClick = {
-                                            onSelectAssignment(
-                                                EmulatorAssignment(
-                                                    presetId = preset.id,
-                                                    retroArchCoreName = coreFile,
-                                                    retroArchPackage = selectedRetroArchPkg
-                                                ),
-                                                isMissingAlert
+                                        onOpenRetroArch = {
+                                            launchRetroArchApp(
+                                                context = context,
+                                                retroArchPackage = selectedRetroArchPkg,
+                                                onExternalAction = onExternalInstallAction
                                             )
-                                        }
+                                        },
+                                        onConfirmInstalled = {
+                                            onConfirmRetroArchCore(opt.coreFileName)
+                                        },
+                                        onGetRetroArch = {
+                                            val raEntry = opt.retroArchObtainiumEntry
+                                            if (raEntry != null) {
+                                                launchObtainiumAppInstall(
+                                                    context = context,
+                                                    entry = raEntry,
+                                                    isObtainiumInstalled = inventory.isObtainiumInstalled,
+                                                    onExternalAction = onExternalInstallAction
+                                                )
+                                            } else {
+                                                launchExternalUrl(
+                                                    context = context,
+                                                    url = ObtainiumEmulationPackCatalog.OBTAINIUM_RELEASES_URL,
+                                                    onExternalAction = onExternalInstallAction
+                                                )
+                                            }
+                                        },
+                                        compact = true
                                     )
                                 }
                             }
 
-                            // Expandable "Show All Known Cores" + Browse .so/.info File
+                            // Expandable "Other Detected Cores" + Browse .so/.info File
                             item(key = "expand_all_cores_controls") {
                                 val isToggleAllHighlighted = activeTargetKey == "ra_controls_top" && cursorCol == 0
                                 val isBrowseHighlighted = activeTargetKey == "ra_controls_top" && cursorCol == 1
@@ -1098,7 +1354,7 @@ fun UnifiedEmulatorPickerDialog(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     SettingsActionButton(
-                                        label = if (showAllKnownCores) "Hide All Cores" else "All Known Cores",
+                                        label = if (showAllKnownCores) "Hide Other Cores" else "Other Detected (${otherDetectedCores.size})",
                                         icon = if (showAllKnownCores) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                                         style = SettingsActionButtonStyle.SECONDARY,
                                         isSubFocused = isToggleAllHighlighted,
@@ -1132,80 +1388,46 @@ fun UnifiedEmulatorPickerDialog(
                                 }
                             }
 
-                            if (showAllKnownCores) {
-                                if (otherDetectedCores.isNotEmpty()) {
-                                    item(key = "other_detected_label") {
-                                        Text(
-                                            text = "OTHER DETECTED DOWNLOADED CORES",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = CloudEmerald,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                    items(otherDetectedCores, key = { "other_det_${it.coreFileName}" }) { core ->
-                                        PickerChoiceRow(
-                                            title = core.displayName,
-                                            subtitle = "${core.coreFileName} • ${core.source}",
-                                            badgeText = "DOWNLOADED",
-                                            badgeColor = CloudEmerald,
-                                            isActiveSelection = currentResolved.retroArchCoreName.equals(
-                                                core.coreFileName,
-                                                ignoreCase = true
-                                            ),
-                                            isControllerHighlighted = activeTargetKey == "other_det_${core.coreFileName}",
-                                            accent = accent,
-                                            hapticsEnabled = hapticsEnabled,
-                                            testTag = "picker_other_det_${core.coreFileName}",
-                                            onClick = {
-                                                onSelectAssignment(
-                                                    EmulatorAssignment(
-                                                        presetId = core.presetId,
-                                                        retroArchCoreName = core.coreFileName,
-                                                        retroArchPackage = selectedRetroArchPkg
-                                                    ),
-                                                    isMissingAlert
-                                                )
-                                            }
-                                        )
-                                    }
+                            if (showAllKnownCores && otherDetectedCores.isNotEmpty()) {
+                                item(key = "other_detected_label") {
+                                    Text(
+                                        text = "OTHER DETECTED DOWNLOADED CORES",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = CloudEmerald,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
-
-                                if (extraKnownRaPresets.isNotEmpty()) {
-                                    item(key = "all_catalog_cores_label") {
-                                        Text(
-                                            text = "ALL CATALOG RETROARCH CORES",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                    items(extraKnownRaPresets, key = { "all_${it.id}" }) { preset ->
-                                        val coreFile = preset.retroArchCoreName ?: return@items
-                                        PickerChoiceRow(
-                                            title = preset.displayName,
-                                            subtitle = coreFile,
-                                            badgeText = if (inventory.isCoreDetected(coreFile)) "DOWNLOADED" else "KNOWN",
-                                            badgeColor = if (inventory.isCoreDetected(coreFile)) CloudEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            isActiveSelection = currentResolved.retroArchCoreName.equals(
-                                                coreFile,
-                                                ignoreCase = true
-                                            ),
-                                            isControllerHighlighted = activeTargetKey == "all_cat_${preset.id}",
-                                            accent = accent,
-                                            hapticsEnabled = hapticsEnabled,
-                                            testTag = "picker_catalog_ra_${preset.id}",
-                                            onClick = {
-                                                onSelectAssignment(
-                                                    EmulatorAssignment(
-                                                        presetId = preset.id,
-                                                        retroArchCoreName = coreFile,
-                                                        retroArchPackage = selectedRetroArchPkg
-                                                    ),
-                                                    isMissingAlert
-                                                )
-                                            }
-                                        )
-                                    }
+                                items(otherDetectedCores, key = { "other_det_${it.coreFileName}" }) { core ->
+                                    PickerChoiceRow(
+                                        title = core.displayName,
+                                        subtitle = "${core.coreFileName} • ${core.source}",
+                                        badgeText = if (core.isUserConfirmed) "CONFIRMED BY YOU" else "DOWNLOADED",
+                                        badgeColor = if (core.isUserConfirmed) HardcoreGold else CloudEmerald,
+                                        isActiveSelection = currentResolved.retroArchCoreName.equals(
+                                            core.coreFileName,
+                                            ignoreCase = true
+                                        ),
+                                        isControllerHighlighted = activeTargetKey == "other_det_${core.coreFileName}",
+                                        accent = accent,
+                                        hapticsEnabled = hapticsEnabled,
+                                        trailingActionLabel = if (core.isUserConfirmed) "Revoke" else null,
+                                        onTrailingAction = if (core.isUserConfirmed) {
+                                            { onRevokeConfirmedCore(core.coreFileName) }
+                                        } else {
+                                            null
+                                        },
+                                        testTag = "picker_other_det_${core.coreFileName}",
+                                        onClick = {
+                                            onSelectAssignment(
+                                                EmulatorAssignment(
+                                                    presetId = core.presetId,
+                                                    retroArchCoreName = core.coreFileName,
+                                                    retroArchPackage = selectedRetroArchPkg
+                                                ),
+                                                isMissingAlert
+                                            )
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -1477,6 +1699,8 @@ private fun PickerChoiceRow(
     isControllerHighlighted: Boolean = false,
     accent: Color,
     hapticsEnabled: Boolean,
+    trailingActionLabel: String? = null,
+    onTrailingAction: (() -> Unit)? = null,
     testTag: String,
     onClick: () -> Unit
 ) {
@@ -1571,18 +1795,42 @@ private fun PickerChoiceRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = badgeColor.copy(alpha = 0.16f),
-                border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.45f))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = badgeText,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = badgeColor,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                )
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = badgeColor.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.45f))
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = badgeColor,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                    )
+                }
+                if (trailingActionLabel != null && onTrailingAction != null) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color.White.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onTrailingAction)
+                            .testTag("${testTag}_trailing_action")
+                    ) {
+                        Text(
+                            text = trailingActionLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    }
+                }
             }
         }
     }

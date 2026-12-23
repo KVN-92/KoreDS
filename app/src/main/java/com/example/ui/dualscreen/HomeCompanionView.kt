@@ -31,7 +31,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DashboardCustomize
-import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.SportsEsports
@@ -69,7 +69,6 @@ import com.example.system.HardwareTelemetrySnapshot
 import com.example.ui.theme.AndroidGreen
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
-import com.example.ui.theme.KoreCyan
 import com.example.ui.theme.LocalKoreOsTheme
 import com.example.ui.theme.LuminousIndigo
 import com.example.ui.theme.ScrapeLavender
@@ -309,7 +308,7 @@ fun HomeCompanionView(
                 }
 
                 CompanionIconPillButton(
-                    icon = Icons.Default.HelpOutline,
+                    icon = Icons.AutoMirrored.Filled.HelpOutline,
                     contentDescription = "Controller shortcuts",
                     selected = showControlsGuide,
                     accentColor = osAccent,
@@ -440,7 +439,7 @@ private fun ShortcutReferenceChip(
                 Text(
                     text = keyBadge,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold
                     ),
                     color = accent,
@@ -451,7 +450,7 @@ private fun ShortcutReferenceChip(
         }
         Text(
             text = action,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
             color = TextPrimary.copy(alpha = 0.90f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

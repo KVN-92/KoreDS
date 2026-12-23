@@ -13,6 +13,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -50,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -213,10 +215,29 @@ fun KoreUnifiedSlimTopBar(
                         )
                     }
 
+                    val railShape = RoundedCornerShape(999.dp)
                     Box(
                         modifier = Modifier
                             .weight(1f, fill = false)
-                            .horizontalScroll(tabScrollState),
+                            .clip(railShape)
+                            .background(Color(0xFF0A0F1A).copy(alpha = 0.72f))
+                            .border(BorderStroke(0.75.dp, Color.White.copy(alpha = 0.10f)), railShape)
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            Color.White.copy(alpha = 0.16f),
+                                            Color.Transparent
+                                        )
+                                    ),
+                                    topLeft = Offset.Zero,
+                                    size = Size(size.width, 0.85.dp.toPx())
+                                )
+                            }
+                            .horizontalScroll(tabScrollState)
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
@@ -597,11 +618,42 @@ private fun ShoulderCapBadge(
     accent: Color,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        color = Color(0xFF101624).copy(alpha = 0.78f),
-        shape = RoundedCornerShape(7.dp),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.48f)),
+    val shape = RoundedCornerShape(7.dp)
+    Box(
         modifier = modifier
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF1F293D).copy(alpha = 0.94f),
+                        Color(0xFF0E1422).copy(alpha = 0.94f)
+                    )
+                )
+            )
+            .border(BorderStroke(1.dp, accent.copy(alpha = 0.56f)), shape)
+            .drawWithContent {
+                drawContent()
+                // Crisp top specular keycap edge
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = 0.34f),
+                            Color.Transparent
+                        )
+                    ),
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, 1.dp.toPx())
+                )
+                // Tactile recessed bottom bevel shadow
+                val bevelH = 1.6.dp.toPx()
+                drawRect(
+                    color = Color.Black.copy(alpha = 0.55f),
+                    topLeft = Offset(0f, size.height - bevelH),
+                    size = Size(size.width, bevelH)
+                )
+            },
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
@@ -612,7 +664,7 @@ private fun ShoulderCapBadge(
             color = accent,
             maxLines = 1,
             softWrap = false,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 3.dp)
         )
     }
 }

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
@@ -91,6 +89,7 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import coil.request.ImageRequest
 
 private enum class TrophyFilter(val label: String) {
     ALL("All"),
@@ -305,7 +304,7 @@ fun CompanionTrophiesWidget(
                 Text(
                     text = "$unlockedCount/${achievements.size}",
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         fontFeatureSettings = "tnum"
                     ),
@@ -320,7 +319,7 @@ fun CompanionTrophiesWidget(
                 Text(
                     text = "${(pct * 100).toInt()}%",
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         fontFeatureSettings = "tnum"
                     ),
@@ -436,8 +435,15 @@ fun CompanionTrophiesWidget(
                                     border = BorderStroke(1.dp, cardBorder.copy(alpha = 0.7f)),
                                     modifier = Modifier.size(if (tweaks.compactCards) 30.dp else 34.dp)
                                 ) {
+                                    val badgeRequest = remember(item.badgeUrl) {
+                                        ImageRequest.Builder(context)
+                                            .data(item.badgeUrl)
+                                            .size(128, 128)
+                                            .crossfade(120)
+                                            .build()
+                                    }
                                     AsyncImage(
-                                        model = item.badgeUrl,
+                                        model = badgeRequest,
                                         contentDescription = item.title,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
@@ -463,7 +469,7 @@ fun CompanionTrophiesWidget(
                                             Text(
                                                 text = "${item.points}p",
                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontSize = 9.5.sp,
+                                                    fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     fontFeatureSettings = "tnum"
                                                 ),
@@ -479,14 +485,14 @@ fun CompanionTrophiesWidget(
                                             Icon(Icons.Default.VisibilityOff, contentDescription = "Spoiler hidden", tint = TextMuted, modifier = Modifier.size(12.dp))
                                             Text(
                                                 text = "Spoiler hidden — tap to reveal",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                                                 color = TextMuted
                                             )
                                         }
                                     } else {
                                         Text(
                                             text = item.description,
-                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
+                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                                             color = TextSecondary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -776,7 +782,7 @@ fun CompanionNotesWidget(
                     Text(
                         text = "$done/${checklist.size}",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             fontFeatureSettings = "tnum"
                         ),

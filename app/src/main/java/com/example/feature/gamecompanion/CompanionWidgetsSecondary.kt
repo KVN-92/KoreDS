@@ -40,7 +40,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Storage
@@ -102,6 +102,8 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 private fun QuickAppIconBadge(
@@ -200,7 +202,7 @@ fun CompanionQuickAppsWidget(
             Text(
                 text = if (showAppPicker) "Pick Installed App" else "QUICK APPS (${pinnedInfos.size})",
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 0.75.sp
                 ),
@@ -259,7 +261,7 @@ fun CompanionQuickAppsWidget(
                 Text(
                     text = "RECENT",
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 9.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.6.sp
                     ),
@@ -289,7 +291,7 @@ fun CompanionQuickAppsWidget(
                             )
                             Text(
                                 text = app.label,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                                 color = TextPrimary,
                                 maxLines = 1
                             )
@@ -409,7 +411,7 @@ fun CompanionQuickAppsWidget(
                     .fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                items(pinnedInfos.chunked(cols)) { rowApps ->
+                items(pinnedInfos.chunked(cols), key = { row -> row.joinToString("|") { it.packageName } }) { rowApps ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
@@ -622,7 +624,7 @@ fun CompanionWalkthroughWidget(
                         ) {
                             Text(
                                 text = bm.title,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
                                 color = HardcoreGold,
                                 maxLines = 1
                             )
@@ -655,7 +657,7 @@ fun CompanionWalkthroughWidget(
                     pair.forEach { chip ->
                         CompanionSlimPill(
                             label = chip,
-                            icon = Icons.Default.OpenInNew,
+                            icon = Icons.AutoMirrored.Filled.OpenInNew,
                             accentColor = accentColor,
                             contentColor = TextPrimary,
                             height = 34.dp,
@@ -783,7 +785,7 @@ fun CompanionVitalsWidget(
     LaunchedEffect(effectiveRomsPath, tweaks.pollIntervalSec) {
         val intervalMs = (tweaks.pollIntervalSec.coerceIn(1, 10)) * 1_000L
         while (true) {
-            val snap = HardwareTelemetryReader.readSnapshot(context, effectiveRomsPath)
+            val snap = withContext(Dispatchers.IO) { HardwareTelemetryReader.readSnapshot(context, effectiveRomsPath) }
             telemetry = snap
             ramLabel = if (snap.ramTotalGb > 0f) {
                 String.format(Locale.US, "%.1f/%.0fG", snap.ramUsedGb, snap.ramTotalGb)
@@ -987,7 +989,7 @@ private fun VitalsSparklineCard(
             Text(
                 text = title.uppercase(),
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 9.5.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.5.sp
                 ),
@@ -1002,7 +1004,7 @@ private fun VitalsSparklineCard(
                 Text(
                     text = readingLabel,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 9.5.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         fontFeatureSettings = "tnum"
                     ),
@@ -1012,6 +1014,8 @@ private fun VitalsSparklineCard(
                 )
             }
         }
+        val linePath = remember { Path() }
+        val fillPath = remember { Path() }
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1021,8 +1025,8 @@ private fun VitalsSparklineCard(
             if (samples.size < 2) return@Canvas
             val span = (maxVal - minVal).coerceAtLeast(1f)
             val stepX = size.width / (samples.size - 1).coerceAtLeast(1)
-            val linePath = Path()
-            val fillPath = Path()
+            linePath.reset()
+            fillPath.reset()
             samples.forEachIndexed { idx, v ->
                 val x = idx * stepX
                 val norm = ((v - minVal) / span).coerceIn(0f, 1f)

@@ -141,7 +141,7 @@ fun GameCompanionReorderSheet(
                         )
                         Text(
                             text = "$gameTitle • ${enabledWidgets.size}/$MAX_CUSTOM_COMPANION_TABS custom",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                             color = KoreCyan,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -204,7 +204,7 @@ fun GameCompanionReorderSheet(
                                 Text(
                                     text = "FIXED",
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 9.5.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         letterSpacing = 0.5.sp
                                     ),
@@ -219,7 +219,7 @@ fun GameCompanionReorderSheet(
                             Text(
                                 text = "ACTIVE (${enabledWidgets.size}/$MAX_CUSTOM_COMPANION_TABS) • DRAG OR USE ARROWS",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 9.5.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.6.sp
                                 ),
@@ -293,7 +293,7 @@ fun GameCompanionReorderSheet(
                                         )
                                         Text(
                                             text = widget.subtitle,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                                             color = TextSecondary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -341,7 +341,7 @@ fun GameCompanionReorderSheet(
                                 "AVAILABLE — ADD UP TO ${MAX_CUSTOM_COMPANION_TABS - enabledWidgets.size} MORE"
                             },
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.5.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.6.sp
                             ),
@@ -385,7 +385,7 @@ fun GameCompanionReorderSheet(
                                     )
                                     Text(
                                         text = widget.subtitle,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                                         color = TextMuted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis

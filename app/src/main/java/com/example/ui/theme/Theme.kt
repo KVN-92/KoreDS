@@ -9,13 +9,32 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.core.plugins.KoreTab
+import com.example.data.local.ConsoleBackdropStyle
+import com.example.data.local.ConsoleSoundPack
 import com.example.data.local.OsThemeAccent
+
+enum class NavDirection {
+    NONE,
+    LEFT,
+    RIGHT,
+    UP,
+    DOWN
+}
+
+@Immutable
+data class NavDirectionImpulse(
+    val direction: NavDirection = NavDirection.NONE,
+    val seq: Long = 0L
+)
+
+val LocalNavDirectionImpulse = compositionLocalOf { NavDirectionImpulse() }
 
 fun accentColorForTab(tab: KoreTab): Color = when (tab) {
     KoreTab.HOME -> Color(0xFF00E5FF)               // Electric Cyan
@@ -33,7 +52,9 @@ data class KoreOsThemeConfig(
     val accentId: OsThemeAccent = OsThemeAccent.CYAN,
     val atmosphericBackdrop: Boolean = true,
     val reduceMotion: Boolean = false,
-    val perPageThemesEnabled: Boolean = true
+    val perPageThemesEnabled: Boolean = true,
+    val backdropStyle: ConsoleBackdropStyle = ConsoleBackdropStyle.SILK_WAVES,
+    val soundPack: ConsoleSoundPack = ConsoleSoundPack.TACTILE_CONSOLE
 )
 
 val LocalKoreOsTheme = staticCompositionLocalOf { KoreOsThemeConfig() }
@@ -57,6 +78,8 @@ fun KoreDSTheme(
     reduceMotion: Boolean = false,
     activeTab: KoreTab? = null,
     perPageThemesEnabled: Boolean = true,
+    backdropStyle: ConsoleBackdropStyle = ConsoleBackdropStyle.SILK_WAVES,
+    soundPack: ConsoleSoundPack = ConsoleSoundPack.TACTILE_CONSOLE,
     content: @Composable () -> Unit
 ) {
     val targetAccent = remember(osAccent, activeTab, perPageThemesEnabled) {
@@ -102,13 +125,23 @@ fun KoreDSTheme(
             onError = AmoledBlack
         )
     }
-    val osThemeConfig = remember(accentColor, osAccent, atmosphericBackdrop, reduceMotion, perPageThemesEnabled) {
+    val osThemeConfig = remember(
+        accentColor,
+        osAccent,
+        atmosphericBackdrop,
+        reduceMotion,
+        perPageThemesEnabled,
+        backdropStyle,
+        soundPack
+    ) {
         KoreOsThemeConfig(
             accent = accentColor,
             accentId = osAccent,
             atmosphericBackdrop = atmosphericBackdrop,
             reduceMotion = reduceMotion,
-            perPageThemesEnabled = perPageThemesEnabled
+            perPageThemesEnabled = perPageThemesEnabled,
+            backdropStyle = backdropStyle,
+            soundPack = soundPack
         )
     }
     CompositionLocalProvider(LocalKoreOsTheme provides osThemeConfig) {
@@ -119,11 +152,4 @@ fun KoreDSTheme(
             content = content
         )
     }
-}
-
-@Composable
-fun MyApplicationTheme(
-    content: @Composable () -> Unit
-) {
-    KoreDSTheme(content = content)
 }

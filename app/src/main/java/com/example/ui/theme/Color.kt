@@ -9,7 +9,6 @@ val SlateElevated = Color(0xFF1A2130)
 val HairlineBorder = Color(0xFF252F42)
 
 val KoreCyan = Color(0xFF00E5FF)
-val KoreCyanDim = Color(0xFF004D5A)
 val HyperIndigo = Color(0xFF6366F1)
 val LuminousIndigo = Color(0xFF818CF8)
 val IndigoContainer = Color(0xFF1E2248)

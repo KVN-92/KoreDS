@@ -22,13 +22,8 @@
     <string name="service_page_hide_hint">Don\'t use this service? You can hide this page anytime in Settings → General.</string>
 
     <!-- Dual-Screen & Header -->
-    <string name="dual_screen_hardware_active">2ND DISPLAY ACTIVE</string>
-    <string name="dual_screen_sim_active">SPLIT PREVIEW</string>
-    <string name="dual_screen_thor_sim">THOR SIM</string>
-    <string name="dual_screen_thor_sim_swapped">THOR SWAPPED</string>
 
     <!-- Local Library -->
-    <string name="local_consoles_header">Console Systems</string>
     <string name="local_scan_library">Scan Folders</string>
     <string name="local_scrape_art">Scrape Art</string>
     <string name="local_add_android_games">Curate Android Games</string>
@@ -37,20 +32,13 @@
     <string name="local_grant_storage">Grant All-Files Storage Access</string>
     <string name="local_configure_folder">Configure Storage</string>
     <string name="local_create_folder_structure">Create KoreDS Root</string>
-    <string name="game_launch_now">Launch Game</string>
-    <string name="game_rescrape_art">Scrape Cover</string>
     <string name="game_change_emulator">Set Emulator</string>
     <string name="game_custom_console_cover">Custom Cover</string>
-    <string name="sort_by_title">A–Z</string>
-    <string name="sort_by_recent">Recent</string>
-    <string name="sort_by_most_played">Most Played</string>
     <string name="search_games_hint">Filter consoles or titles…</string>
 
     <!-- Cloud Library (RomM) -->
     <string name="cloud_header">RomM Cloud Server</string>
     <string name="cloud_not_connected_title">Connect Your Self-Hosted RomM Server</string>
-    <string name="cloud_not_connected_body">Sign in over HTTPS or local LAN / Tailscale HTTP using OAuth username &amp; password or a persistent rmm_ client API token.</string>
-    <string name="cloud_open_settings">Configure RomM Login</string>
     <string name="cloud_refresh">Sync Catalog</string>
     <string name="cloud_badge_downloaded">DOWNLOADED</string>
     <string name="cloud_download_rom">Download to Console Folder</string>
@@ -59,8 +47,6 @@
     <!-- RetroAchievements -->
     <string name="ra_header">RetroAchievements</string>
     <string name="ra_not_connected_title">Track Hardcore &amp; Softcore Mastery</string>
-    <string name="ra_not_connected_body">Link your RetroAchievements username and Web API Key in Settings to view profile awards, recent unlocks, and live dual-screen achievement previews.</string>
-    <string name="ra_configure_account">Connect RetroAchievements</string>
     <string name="ra_hardcore_points">Hardcore Points</string>
     <string name="ra_softcore_points">Softcore Points</string>
     <string name="ra_recent_unlocks">Recent Unlocks</string>
@@ -80,9 +66,6 @@
     <string name="settings_custom_media_title">Use Custom Scraped Media Folder</string>
     <string name="settings_custom_media_desc">Pick an existing ES-DE media folder on internal storage or an SD card</string>
     <string name="settings_media_path_label">Custom ES-DE Media Folder</string>
-    <string name="settings_browse_root">Browse Root</string>
-    <string name="settings_browse_roms">Browse ROMs</string>
-    <string name="settings_browse_media">Browse Media</string>
     <string name="settings_save_and_scan">Save &amp; Scan Library</string>
     <string name="settings_section_dual_screen">Display, Scaling &amp; Controls</string>
     <string name="settings_grid_density_title">Grid Density &amp; Card Scaling</string>
@@ -98,35 +81,17 @@
     <string name="settings_section_scraper">Libretro Free Artwork Scraper</string>
     <string name="settings_scrape_missing">Scrape All Missing Boxarts &amp; Titles</string>
     <string name="settings_rescrape_all">Force Refresh All Artwork</string>
-    <string name="settings_section_romm">RomM Cloud Server Account</string>
-    <string name="settings_romm_url">Server Base URL (HTTPS or HTTP / Tailscale)</string>
-    <string name="settings_romm_auth_oauth">Username &amp; Password</string>
-    <string name="settings_romm_auth_token">API Token (rmm_)</string>
-    <string name="settings_romm_username">RomM Username</string>
-    <string name="settings_romm_password">RomM Password</string>
-    <string name="settings_romm_token">Client API Token</string>
-    <string name="settings_romm_connect">Connect &amp; Verify RomM</string>
-    <string name="settings_section_ra">RetroAchievements Account</string>
-    <string name="settings_ra_username">RA Username</string>
-    <string name="settings_ra_api_key">RA Web API Key</string>
-    <string name="settings_ra_helper_link">Open RetroAchievements Settings Page</string>
-    <string name="settings_ra_connect">Save &amp; Sync RA Profile</string>
     <string name="settings_clear_credentials">Clear Saved Credentials</string>
 
     <!-- Controller Legend -->
     <string name="legend_confirm">Confirm</string>
-    <string name="legend_back">Back</string>
-    <string name="legend_tabs">Switch Tabs</string>
 
     <!-- GitHub Releases & In-App Updates -->
     <string name="settings_section_updates">App Updates (GitHub Releases)</string>
-    <string name="settings_github_repo_label">GitHub Repository (owner/repo)</string>
-    <string name="settings_github_token_label">GitHub Token (Optional for Private Repos)</string>
     <string name="settings_github_prerelease_title">Include Pre-Releases</string>
     <string name="settings_github_prerelease_desc">Track automated main-branch test builds under GitHub Pre-Releases</string>
     <string name="settings_github_autocheck_title">Auto-Check on Startup</string>
     <string name="settings_github_autocheck_desc">Check GitHub Releases automatically whenever KoreDS launches</string>
-    <string name="settings_github_check_now">Save &amp; Check for Updates</string>
     <string name="update_banner_title">New KoreDS Update Available</string>
     <string name="update_view_button">View Update</string>
     <string name="update_dialog_title">KoreDS Update Available</string>
@@ -144,10 +109,10 @@
     <string name="settings_section_permissions_hub">Home Launcher &amp; Permissions Hub</string>
     <string name="permissions_hub_subtitle">Grant optional Android permissions to unlock Home-button 2nd-screen recovery, playtime tracking, live media controls, and clamshell download resilience.</string>
     <string name="permission_status_granted">GRANTED</string>
-    <string name="permission_status_active_home">ACTIVE HOME</string>
+    <string name="permission_status_active_home">Default Launcher Active</string>
     <string name="permission_status_allow">ALLOW</string>
     <string name="permission_home_title">Default Home Launcher</string>
-    <string name="permission_home_desc">Pressing Home always returns to KoreDS on your current view and reclaims the AYN Thor 2nd screen</string>
+    <string name="permission_home_desc">Pressing Home always restores KoreDS across Display 0 + Display 1 and anchors the secondary screen</string>
     <string name="permission_home_set_button">Set Default Home</string>
     <string name="permission_home_switch_button">Switch Launcher</string>
     <string name="permission_storage_title">All Files Access</string>
@@ -177,27 +142,10 @@
     <string name="toggle_persistent_overlay_desc">Keep companion deck visible on lower display during single-screen emulators; always releases for NDS, 3DS &amp; Wii U</string>
     <string name="toggle_auto_dnd_title">Auto Do Not Disturb on Game Launch</string>
     <string name="toggle_auto_dnd_desc">Enable Alarms-only DND while gaming and automatically restore when returning to KoreDS</string>
-    <string name="toggle_companion_ticker_title">Bottom-Screen Media &amp; Notification Ticker</string>
-    <string name="toggle_companion_ticker_desc">Show active media playback controls and subtle message alerts on the companion deck</string>
 
     <!-- All Apps Launcher Drawer & Companion Quick Strip -->
-    <string name="all_apps_button">All Apps</string>
-    <string name="all_apps_title">Installed Android Apps</string>
-    <string name="all_apps_search_hint">Search installed apps…</string>
-    <string name="all_apps_system_settings">Android Settings</string>
-    <string name="all_apps_empty">No matching installed apps found.</string>
     <string name="voice_search_cd">Voice game search</string>
     <string name="voice_search_listening">Listening for a game title…</string>
-    <string name="companion_brightness_unlock">Allow Brightness</string>
-    <string name="companion_bt_none">No BT Devices</string>
-    <string name="companion_bt_unlock">Enable BT Status</string>
-    <string name="companion_media_previous_cd">Previous track</string>
-    <string name="companion_media_play_pause_cd">Play or pause media</string>
-    <string name="companion_media_next_cd">Next track</string>
-    <string name="companion_ticker_dismiss_cd">Dismiss alert</string>
-    <string name="dual_screen_overlay_active">OVERLAY DECK</string>
-    <string name="dual_screen_swapped_hardware">SWAPPED DUAL</string>
-    <string name="dual_screen_swapped_split">SWAPPED SPLIT</string>
 
     <!-- Display Mode, Screen Swap & Refresh Rate -->
     <string name="settings_display_mode_title">Display Mode</string>
@@ -213,11 +161,6 @@
     <string name="settings_refresh_60hz">60 Hz</string>
     <string name="settings_refresh_120hz">120 Hz</string>
     <string name="settings_refresh_supported_prefix">Panel modes: %1$s</string>
-    <string name="settings_landscape_bar_title">Landscape Page Bar</string>
-    <string name="settings_landscape_bar_desc">Auto-hides after 2.5s in controller mode and stays hovering on screen tap in landscape</string>
-    <string name="settings_landscape_bar_auto">Auto</string>
-    <string name="settings_landscape_bar_hover">Always Hover</string>
-    <string name="settings_landscape_bar_autohide">Always Auto-Hide</string>
 
     <!-- Context-Aware Zero-Redundancy Companion Views -->
     <string name="companion_tab_local_console">LIBRARY COMMAND DECK</string>
@@ -225,20 +168,14 @@
     <string name="companion_tab_cloud">ROMM METADATA &amp; QUEUE</string>
     <string name="companion_tab_ra">TROPHY SHOWCASE</string>
     <string name="companion_tab_settings">HARDWARE &amp; PAD TEST</string>
-    <string name="companion_continue_playing">CONTINUE PLAYING</string>
     <string name="companion_cloud_synopsis">GAME SYNOPSIS</string>
-    <string name="companion_cloud_screenshots">SCREENSHOTS</string>
     <string name="companion_cloud_no_synopsis">No synopsis provided by your RomM metadata provider yet.</string>
     <string name="companion_ra_filter_all">All</string>
     <string name="companion_ra_filter_unlocked">Unlocked</string>
     <string name="companion_ra_filter_locked">Locked</string>
     <string name="companion_ra_filter_hardcore">Hardcore</string>
-    <string name="companion_pad_test_start">Start Pad Test</string>
     <string name="companion_pad_test_stop">Stop Pad Test</string>
-    <string name="companion_pad_test_idle">Tap Start Pad Test to capture gamepad inputs safely without navigating Settings.</string>
     <string name="companion_pad_test_active">Capturing all gamepad inputs • Press any button or tap Stop Pad Test</string>
-    <string name="companion_storage_meter_title">ROM VOLUME STORAGE</string>
-    <string name="companion_search_tap_hint">Tap to search library…</string>
     <string name="companion_tab_emulator_manager">EMULATOR &amp; CORE SPECS</string>
     <string name="settings_section_emulators">Smart Emulator &amp; RetroArch Manager</string>
     <string name="settings_emulators_desc">Auto-matches standalone emulators and downloaded RetroArch cores to each console and ROM format, with locked per-console and per-game overrides.</string>

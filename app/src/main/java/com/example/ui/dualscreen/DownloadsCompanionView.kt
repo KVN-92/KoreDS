@@ -83,7 +83,7 @@ fun DownloadsCompanionView(
                     trailing = {
                         Text(
                             text = telemetry.storagePathLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                             color = TextMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -112,7 +112,7 @@ fun DownloadsCompanionView(
                         Text(
                             text = "${(telemetry.storageUsedFraction * 100).toInt()}% of ${formatBytes(telemetry.storageTotalBytes)}",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.5.sp,
+                                fontSize = 12.sp,
                                 fontFeatureSettings = "tnum"
                             ),
                             color = TextSecondary
@@ -129,7 +129,7 @@ fun DownloadsCompanionView(
                 if (totalRomBytes > 0L) {
                     Text(
                         text = "Indexed ROM library: ${formatBytes(totalRomBytes)}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                         color = TextSecondary
                     )
                 }
@@ -188,7 +188,7 @@ fun DownloadsCompanionView(
                     if (activeDownloads.size > 3) {
                         Text(
                             text = "+${activeDownloads.size - 3} more queued",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                             color = TextMuted
                         )
                     }
@@ -213,7 +213,7 @@ fun DownloadsCompanionView(
                             Text(
                                 text = "${scrapeProgress.completed}/${scrapeProgress.total} • ${scrapeProgress.hits} hit",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
+                                    fontSize = 11.5.sp,
                                     fontFeatureSettings = "tnum"
                                 ),
                                 color = ScrapeLavender

@@ -1,20 +1,31 @@
 package com.example.ui.dualscreen
 
+import android.app.ActivityOptions
 import android.app.Presentation
 import android.content.Context
+import android.content.Intent
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Display
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.WindowManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -26,14 +37,17 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.example.SecondaryHomeActivity
 import com.example.system.AppRefreshRate
 import com.example.system.ImmersiveModeController
 import com.example.system.RefreshRateController
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Renders KoreDS's secondary display window on the AYN Thor's 3.92" secondary AMOLED screen
  * via Android's DisplayManager Presentation API, supporting optional focusability when screens
- * are swapped in Settings and cleanly releasing the window whenever a DS/3DS emulator launches.
+ * are swapped in Settings, per-window brightness override, and cleanly releasing the window
+ * whenever a DS/3DS emulator launches.
  */
 class SecondaryScreenPresentation(
     outerContext: Context,
@@ -44,6 +58,7 @@ class SecondaryScreenPresentation(
     private var allowFocus: Boolean = false,
     private val targetRefreshRate: AppRefreshRate = AppRefreshRate.HZ_60,
     private val immersiveMode: Boolean = true,
+    private val initialWindowBrightness: Float = DualScreenBrightnessMath.BRIGHTNESS_OVERRIDE_NONE,
     private val onForwardKeyEvent: ((KeyEvent, (KeyEvent) -> Boolean) -> Boolean)? = null,
     private val onForwardMotionEvent: ((MotionEvent) -> Boolean)? = null,
     private val onSecondaryNonTextTouchUp: (() -> Unit)? = null,
@@ -57,6 +72,7 @@ class SecondaryScreenPresentation(
         updateWindowFlags(allowFocus)
         updateRefreshRate(targetRefreshRate)
         updateImmersiveMode(immersiveMode)
+        updateWindowBrightness(initialWindowBrightness)
 
         window?.decorView?.let { decor ->
             decor.setViewTreeLifecycleOwner(lifecycleOwner)
@@ -112,12 +128,18 @@ class SecondaryScreenPresentation(
         this.allowFocus = allowFocus
         val win = window ?: return
         if (allowFocus) {
-            // Allow touch, IME text input, and gamepad focus when the Main App Shell & Settings
-            // are intentionally swapped onto the secondary display.
             win.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         } else {
-            // Default dual-screen mode: keep gamepad/D-pad window focus on the primary top display.
             win.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+        }
+    }
+
+    fun updateWindowBrightness(brightness: Float) {
+        val win = window ?: return
+        val lp = win.attributes
+        if (lp.screenBrightness != brightness) {
+            lp.screenBrightness = brightness
+            win.attributes = lp
         }
     }
 
@@ -136,8 +158,8 @@ class SecondaryScreenPresentation(
 
 /**
  * Independent lifecycle owner used strictly while KoreDS renders its optional persistent
- * secondary-display overlay during single-screen games (GBA, PS2, PSP, etc.) so Compose
- * continues updating media controls, RetroAchievements, and downloads while MainActivity is stopped.
+ * secondary-display overlay during single-screen games (GBA, PS2, PSP, etc.) or foreground
+ * fallback overlay if DisplayManager Presentation transiently fails to attach.
  */
 private class OverlayLifecycleOwner : LifecycleOwner, SavedStateRegistryOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
@@ -184,14 +206,20 @@ class DualScreenController(
         context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    private val secondaryOledDimAlphaFlow = MutableStateFlow(0f)
+    private var secondaryWindowBrightness: Float = DualScreenBrightnessMath.BRIGHTNESS_OVERRIDE_NONE
+
     private var activePresentation: SecondaryScreenPresentation? = null
+    private var dismissingIntentionally: Boolean = false
     private var activeOverlayView: ComposeView? = null
     private var activeOverlayWindowManager: WindowManager? = null
     private var activeOverlayParams: WindowManager.LayoutParams? = null
     private var activeOverlayLifecycleOwner: OverlayLifecycleOwner? = null
     private var activeOverlayDisplayId: Int? = null
+    private var isForegroundFallbackOverlay: Boolean = false
     private var isOverlayMinimizedToPill: Boolean = false
     private var listenerRegistered = false
+    private var isHostResumed = false
     private var keepOverlayDuringBackground = false
     private var dualScreenPresentationAllowed = true
     private var manualSleepActive = false
@@ -199,15 +227,17 @@ class DualScreenController(
     private var targetRefreshRate: AppRefreshRate = AppRefreshRate.HZ_60
     private var immersiveMode: Boolean = true
 
-    private val retrySyncRunnable = Runnable {
-        if (!keepOverlayDuringBackground) {
-            syncPresentation(forceReattach = false)
-        }
-    }
+    private val retryRunnables = mutableListOf<Runnable>()
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) {
-            if (!keepOverlayDuringBackground) syncPresentation(forceReattach = false)
+            if (!keepOverlayDuringBackground && isHostResumed) {
+                reclaimSecondaryDisplay(
+                    forceReattach = true,
+                    wakeFromSleep = false,
+                    ensureSecondaryHomeTop = false
+                )
+            }
         }
 
         override fun onDisplayRemoved(displayId: Int) {
@@ -222,50 +252,69 @@ class DualScreenController(
                 activePresentation?.display?.isValid == false
             ) {
                 releasePresentation()
-                if (!keepOverlayDuringBackground) syncPresentation(forceReattach = true)
+                if (!keepOverlayDuringBackground && isHostResumed) {
+                    syncPresentation(forceReattach = true)
+                }
+                return
+            }
+            if (displayId != Display.DEFAULT_DISPLAY &&
+                isHostResumed &&
+                !keepOverlayDuringBackground &&
+                dualScreenPresentationAllowed &&
+                !manualSleepActive
+            ) {
+                val presentationHealthy = activePresentation?.isShowing == true &&
+                    activePresentation?.display?.isValid == true
+                if (!presentationHealthy && !isForegroundFallbackOverlay) {
+                    reclaimSecondaryDisplay(
+                        forceReattach = true,
+                        wakeFromSleep = false,
+                        ensureSecondaryHomeTop = false
+                    )
+                }
             }
         }
     }
 
-    fun start() {
+    fun start(ensureSecondaryHomeTop: Boolean = true) {
+        isHostResumed = true
+        DualScreenSessionBridge.isMainActivityResumed = true
         keepOverlayDuringBackground = false
         if (!listenerRegistered) {
             displayManager.registerDisplayListener(displayListener, mainHandler)
             listenerRegistered = true
         }
-        reclaimSecondaryDisplay()
+        reclaimSecondaryDisplay(
+            forceReattach = false,
+            wakeFromSleep = false,
+            ensureSecondaryHomeTop = ensureSecondaryHomeTop
+        )
     }
 
-    /**
-     * Controls whether KoreDS is permitted to attach a hardware secondary Presentation window
-     * (disabled when the user explicitly selects Single-Screen mode in Settings).
-     */
+    fun onHostPaused() {
+        isHostResumed = false
+        DualScreenSessionBridge.isMainActivityResumed = false
+    }
+
     fun setDualScreenPresentationAllowed(allowed: Boolean) {
         if (dualScreenPresentationAllowed == allowed) return
         dualScreenPresentationAllowed = allowed
         if (!allowed) {
-            mainHandler.removeCallbacks(retrySyncRunnable)
+            cancelRetries()
             keepOverlayDuringBackground = false
             releasePresentation()
             releaseOverlay()
             onSecondaryConnectionChanged(findSecondaryDisplay() != null)
-        } else if (listenerRegistered && !keepOverlayDuringBackground) {
+        } else if (listenerRegistered && !keepOverlayDuringBackground && isHostResumed) {
             syncPresentation(forceReattach = false)
         }
     }
 
-    /**
-     * Updates whether the secondary Presentation window accepts focus (true when swapped so the
-     * user can interact with Library & Settings on the secondary display).
-     */
     fun setSecondaryFocusable(focusable: Boolean) {
         secondaryFocusable = focusable
         activePresentation?.updateWindowFlags(focusable)
     }
 
-    /**
-     * Updates the preferred refresh rate applied to the secondary display Presentation window.
-     */
     fun setTargetRefreshRate(rate: AppRefreshRate) {
         targetRefreshRate = rate
         activePresentation?.updateRefreshRate(rate)
@@ -276,14 +325,24 @@ class DualScreenController(
         activePresentation?.updateImmersiveMode(enabled)
     }
 
+    fun setSecondaryBrightness(windowBrightness: Float, oledDimAlpha: Float) {
+        secondaryWindowBrightness = windowBrightness
+        val clampedDim = oledDimAlpha.coerceIn(0f, DualScreenBrightnessMath.MAX_OLED_DIM_ALPHA)
+        secondaryOledDimAlphaFlow.value = clampedDim
+        activePresentation?.updateWindowBrightness(windowBrightness)
+        val view = activeOverlayView
+        val wm = activeOverlayWindowManager
+        val params = activeOverlayParams
+        if (view != null && wm != null && params != null && params.screenBrightness != windowBrightness) {
+            params.screenBrightness = windowBrightness
+            runCatching { wm.updateViewLayout(view, params) }
+        }
+        DualScreenSessionBridge.notifySecondaryBrightness(windowBrightness, clampedDim)
+    }
+
     fun getSecondaryDisplayId(): Int? =
         activeOverlayDisplayId ?: activePresentation?.display?.displayId ?: findSecondaryDisplay()?.displayId
 
-    /**
-     * Temporarily unlocks IME/text focus on the persistent Screen 2 overlay when the player taps
-     * a text input (Notes, Walkthrough search, Split rename), then restores FLAG_NOT_FOCUSABLE
-     * so gamepad inputs remain locked to Screen 1's emulator.
-     */
     fun setOverlayImeFocusable(focusable: Boolean) {
         val view = activeOverlayView ?: return
         val wm = activeOverlayWindowManager ?: return
@@ -300,10 +359,6 @@ class DualScreenController(
         }
     }
 
-    /**
-     * Minimizes the persistent Screen 2 overlay into a tiny edge return pill when launching a
-     * pinned app or browser onto Screen 2, or restores full-screen Game Companion coverage on tap.
-     */
     fun setOverlayMinimizedToEdgePill(minimized: Boolean, alignLeft: Boolean = false) {
         isOverlayMinimizedToPill = minimized
         val view = activeOverlayView ?: return
@@ -336,21 +391,24 @@ class DualScreenController(
         return false
     }
 
-    /**
-     * Quick manual Sleep / Reclaim toggle from the Companion header so the user can release
-     * the secondary AMOLED display immediately without entering Settings.
-     */
     fun setManualSleep(sleeping: Boolean) {
         if (manualSleepActive == sleeping) return
         manualSleepActive = sleeping
         onManualSleepChanged(sleeping)
         if (sleeping) {
-            mainHandler.removeCallbacks(retrySyncRunnable)
+            DualScreenSessionBridge.suppressSecondaryHomeAutoLaunch = true
+            cancelRetries()
             keepOverlayDuringBackground = false
             releasePresentation()
             releaseOverlay()
+            DualScreenSessionBridge.onSendSecondaryHomeToBack?.invoke()
         } else {
-            reclaimSecondaryDisplay()
+            DualScreenSessionBridge.suppressSecondaryHomeAutoLaunch = false
+            reclaimSecondaryDisplay(
+                forceReattach = true,
+                wakeFromSleep = true,
+                ensureSecondaryHomeTop = true
+            )
         }
     }
 
@@ -359,55 +417,139 @@ class DualScreenController(
     }
 
     /**
-     * Called on Home press (onNewIntent), onResume, and onWindowFocusChanged to reliably
-     * reclaim the secondary AMOLED panel after an emulator closes or clamshell lid reopens.
+     * Reclaims the secondary AMOLED panel with a 4-stage retry ladder (`150/450/950/1600ms`),
+     * optionally waking manual sleep, ensuring `SecondaryHomeActivity` anchors Display 1, and
+     * falling back to a foreground `TYPE_APPLICATION_OVERLAY` on the final stage if
+     * `Presentation.show()` still fails while overlay permission is granted.
      */
-    fun reclaimSecondaryDisplay() {
+    fun reclaimSecondaryDisplay(
+        forceReattach: Boolean = false,
+        wakeFromSleep: Boolean = false,
+        ensureSecondaryHomeTop: Boolean = false
+    ) {
         keepOverlayDuringBackground = false
+        if (ensureSecondaryHomeTop || wakeFromSleep) {
+            DualScreenSessionBridge.suppressSecondaryHomeAutoLaunch = false
+        }
         releaseOverlay()
+        if (wakeFromSleep && manualSleepActive) {
+            manualSleepActive = false
+            onManualSleepChanged(false)
+        }
+        val targetDisplay = findSecondaryDisplay()
         if (manualSleepActive) {
-            onSecondaryConnectionChanged(findSecondaryDisplay() != null)
+            onSecondaryConnectionChanged(targetDisplay != null)
             return
         }
-        syncPresentation(forceReattach = false)
+        if (ensureSecondaryHomeTop && targetDisplay != null) {
+            launchSecondaryHomeIfNeeded(targetDisplay)
+        }
+        syncPresentation(forceReattach = forceReattach)
         if (dualScreenPresentationAllowed) {
-            mainHandler.removeCallbacks(retrySyncRunnable)
-            mainHandler.postDelayed(retrySyncRunnable, 260L)
-            mainHandler.postDelayed(retrySyncRunnable, 750L)
+            scheduleRetryLadder()
         }
     }
 
-    /**
-     * Decides whether to release the 2nd screen completely (always for DS/3DS/Wii U, Single-Screen
-     * mode, or when overlay is disabled) or hand off smoothly to a persistent secondary-display
-     * overlay for single-screen emulators/games.
-     */
+    private fun cancelRetries() {
+        retryRunnables.forEach { mainHandler.removeCallbacks(it) }
+        retryRunnables.clear()
+    }
+
+    private fun scheduleRetryLadder() {
+        cancelRetries()
+        RETRY_DELAYS_MS.forEachIndexed { idx, delayMs ->
+            val isFinalStage = idx == RETRY_DELAYS_MS.lastIndex
+            val runnable = Runnable {
+                if (keepOverlayDuringBackground || !isHostResumed || !dualScreenPresentationAllowed || manualSleepActive) {
+                    return@Runnable
+                }
+                val display = findSecondaryDisplay()
+                if (display == null) {
+                    onSecondaryConnectionChanged(false)
+                    return@Runnable
+                }
+                val healthy = activePresentation?.display?.displayId == display.displayId &&
+                    activePresentation?.isShowing == true &&
+                    activePresentation?.display?.isValid == true
+                if (!healthy) {
+                    syncPresentation(forceReattach = true)
+                    val stillUnhealthy = activePresentation?.isShowing != true
+                    if (isFinalStage && stillUnhealthy && canDrawOverlays()) {
+                        attachPersistentOverlay(renderPrimaryCompanionContent = true)
+                    }
+                }
+            }
+            retryRunnables.add(runnable)
+            mainHandler.postDelayed(runnable, delayMs)
+        }
+    }
+
+    private fun canDrawOverlays(): Boolean =
+        runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
+
+    private fun launchSecondaryHomeIfNeeded(targetDisplay: Display) {
+        val now = SystemClock.elapsedRealtime()
+        if (!DualScreenSessionBridge.shouldLaunchSecondaryHome(
+                nowMs = now,
+                dualScreenAllowed = dualScreenPresentationAllowed,
+                manualSleepActive = manualSleepActive,
+                hasSecondaryDisplay = true
+            )
+        ) {
+            return
+        }
+        DualScreenSessionBridge.recordSecondaryHomeLaunch(now)
+        val intent = Intent(context, SecondaryHomeActivity::class.java).apply {
+            action = Intent.ACTION_MAIN
+            addCategory(Intent.CATEGORY_SECONDARY_HOME)
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_NO_ANIMATION
+            )
+        }
+        runCatching {
+            val bundle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                ActivityOptions.makeBasic()
+                    .setLaunchDisplayId(targetDisplay.displayId)
+                    .toBundle()
+            } else {
+                null
+            }
+            context.startActivity(intent, bundle)
+        }
+    }
+
     fun prepareForGameLaunch(
         consoleSlug: String,
         allowPersistentOverlay: Boolean,
         forceReleaseSecondScreen: Boolean? = null
     ) {
-        mainHandler.removeCallbacks(retrySyncRunnable)
+        cancelRetries()
+        DualScreenSessionBridge.suppressSecondaryHomeAutoLaunch = true
         val releaseSecondScreen = forceReleaseSecondScreen ?: isDualScreenConsole(consoleSlug)
         val shouldKeepOverlay = dualScreenPresentationAllowed &&
             allowPersistentOverlay &&
             !releaseSecondScreen &&
-            runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false) &&
+            canDrawOverlays() &&
             findSecondaryDisplay() != null
 
         if (shouldKeepOverlay) {
             keepOverlayDuringBackground = true
             releasePresentation()
-            attachPersistentOverlay()
+            attachPersistentOverlay(renderPrimaryCompanionContent = false)
         } else {
             keepOverlayDuringBackground = false
             releasePresentation()
             releaseOverlay()
+            DualScreenSessionBridge.onSendSecondaryHomeToBack?.invoke()
         }
     }
 
     fun onHostStopped() {
-        mainHandler.removeCallbacks(retrySyncRunnable)
+        isHostResumed = false
+        DualScreenSessionBridge.isMainActivityResumed = false
+        cancelRetries()
         releasePresentation()
         if (!keepOverlayDuringBackground) {
             releaseOverlay()
@@ -415,10 +557,16 @@ class DualScreenController(
     }
 
     fun releasePresentation() {
-        runCatching {
-            activePresentation?.dismiss()
-        }
+        val current = activePresentation
         activePresentation = null
+        if (current != null) {
+            dismissingIntentionally = true
+            try {
+                runCatching { current.dismiss() }
+            } finally {
+                dismissingIntentionally = false
+            }
+        }
     }
 
     fun releaseOverlay() {
@@ -431,12 +579,15 @@ class DualScreenController(
         activeOverlayParams = null
         activeOverlayLifecycleOwner = null
         activeOverlayDisplayId = null
+        isForegroundFallbackOverlay = false
         isOverlayMinimizedToPill = false
         onOverlayActiveChanged(false)
     }
 
     fun stop() {
-        mainHandler.removeCallbacks(retrySyncRunnable)
+        isHostResumed = false
+        DualScreenSessionBridge.isMainActivityResumed = false
+        cancelRetries()
         keepOverlayDuringBackground = false
         if (listenerRegistered) {
             runCatching { displayManager.unregisterDisplayListener(displayListener) }
@@ -455,7 +606,6 @@ class DualScreenController(
             return presentationDisplays.first()
         }
 
-        // Fallback for handheld firmware where secondary built-in panel omits PRESENTATION flag
         return runCatching {
             displayManager.displays.firstOrNull { display ->
                 display.displayId != Display.DEFAULT_DISPLAY &&
@@ -463,6 +613,22 @@ class DualScreenController(
                     display.state != Display.STATE_OFF
             }
         }.getOrNull()
+    }
+
+    @Composable
+    private fun DimmedSecondaryWrapper(inner: @Composable () -> Unit) {
+        val dimAlpha by secondaryOledDimAlphaFlow.collectAsState()
+        Box(modifier = Modifier.fillMaxSize()) {
+            inner()
+            if (dimAlpha > 0.005f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .focusProperties { canFocus = false }
+                        .background(Color.Black.copy(alpha = dimAlpha))
+                )
+            }
+        }
     }
 
     fun syncPresentation(forceReattach: Boolean = false) {
@@ -481,12 +647,13 @@ class DualScreenController(
             activePresentation?.updateWindowFlags(secondaryFocusable)
             activePresentation?.updateRefreshRate(targetRefreshRate)
             activePresentation?.updateImmersiveMode(immersiveMode)
+            activePresentation?.updateWindowBrightness(secondaryWindowBrightness)
             return
         }
 
         releasePresentation()
         runCatching {
-            activePresentation = SecondaryScreenPresentation(
+            val presentation = SecondaryScreenPresentation(
                 outerContext = context,
                 display = targetDisplay,
                 lifecycleOwner = lifecycleOwner,
@@ -495,17 +662,36 @@ class DualScreenController(
                 allowFocus = secondaryFocusable,
                 targetRefreshRate = targetRefreshRate,
                 immersiveMode = immersiveMode,
+                initialWindowBrightness = secondaryWindowBrightness,
                 onForwardKeyEvent = onForwardKeyEvent,
                 onForwardMotionEvent = onForwardMotionEvent,
                 onSecondaryNonTextTouchUp = onSecondaryNonTextTouchUp,
-                content = secondaryContent
-            ).also { it.show() }
+                content = { DimmedSecondaryWrapper(secondaryContent) }
+            )
+            presentation.setOnDismissListener {
+                if (!dismissingIntentionally &&
+                    activePresentation === presentation
+                ) {
+                    activePresentation = null
+                    if (isHostResumed && !keepOverlayDuringBackground && dualScreenPresentationAllowed && !manualSleepActive) {
+                        scheduleRetryLadder()
+                    }
+                }
+            }
+            presentation.show()
+            activePresentation = presentation
+            if (isForegroundFallbackOverlay) {
+                releaseOverlay()
+            }
         }
     }
 
-    private fun attachPersistentOverlay() {
+    private fun attachPersistentOverlay(renderPrimaryCompanionContent: Boolean) {
         val targetDisplay = findSecondaryDisplay() ?: return
-        if (activeOverlayView != null && activeOverlayDisplayId == targetDisplay.displayId) {
+        if (activeOverlayView != null &&
+            activeOverlayDisplayId == targetDisplay.displayId &&
+            isForegroundFallbackOverlay == renderPrimaryCompanionContent
+        ) {
             return
         }
         releaseOverlay()
@@ -532,7 +718,11 @@ class DualScreenController(
                 setViewTreeViewModelStoreOwner(viewModelStoreOwner)
                 setViewTreeSavedStateRegistryOwner(owner)
                 setContent {
-                    overlayContent()
+                    if (renderPrimaryCompanionContent) {
+                        DimmedSecondaryWrapper(secondaryContent)
+                    } else {
+                        DimmedSecondaryWrapper(overlayContent)
+                    }
                 }
             }
 
@@ -546,6 +736,7 @@ class DualScreenController(
                 PixelFormat.OPAQUE
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
+                screenBrightness = secondaryWindowBrightness
             }
 
             windowManager.addView(composeView, params)
@@ -554,8 +745,9 @@ class DualScreenController(
             activeOverlayLifecycleOwner = owner
             activeOverlayView = composeView
             activeOverlayDisplayId = targetDisplay.displayId
+            isForegroundFallbackOverlay = renderPrimaryCompanionContent
             isOverlayMinimizedToPill = false
-            onOverlayActiveChanged(true)
+            onOverlayActiveChanged(!renderPrimaryCompanionContent)
         }.onFailure {
             releaseOverlay()
         }
@@ -563,6 +755,7 @@ class DualScreenController(
 
     companion object {
         private val DUAL_SCREEN_CONSOLES = setOf("nds", "3ds", "wiiu")
+        private val RETRY_DELAYS_MS = longArrayOf(150L, 450L, 950L, 1_600L)
 
         fun isDualScreenConsole(consoleSlug: String): Boolean {
             return DUAL_SCREEN_CONSOLES.contains(consoleSlug.lowercase())

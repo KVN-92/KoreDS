@@ -122,7 +122,8 @@ object SmartEmulatorResolver {
     fun resolveForConsole(
         consoleSlug: String,
         consoleOverride: ConsoleOverrideEntity?,
-        inventory: EmulatorInventorySnapshot
+        inventory: EmulatorInventorySnapshot,
+        isDualScreenActive: Boolean = false
     ): ResolvedEmulatorTarget {
         val policy = SecondScreenLaunchPolicy.fromStorageKey(consoleOverride?.secondScreenMode)
 
@@ -149,7 +150,8 @@ object SmartEmulatorResolver {
                 policy = policy,
                 inventory = inventory,
                 sourceOverride = ResolutionSource.AUTO_FALLBACK,
-                usedFallback = true
+                usedFallback = true,
+                isDualScreenActive = isDualScreenActive
             )
             return if (fallback.isInstalled) {
                 fallback.copy(matchReason = "${manual.displayName} unavailable • Fallback to ${fallback.displayName}")
@@ -163,7 +165,8 @@ object SmartEmulatorResolver {
             consoleSlug = consoleSlug,
             inspection = null,
             policy = policy,
-            inventory = inventory
+            inventory = inventory,
+            isDualScreenActive = isDualScreenActive
         )
     }
 
@@ -171,7 +174,8 @@ object SmartEmulatorResolver {
         game: GameEntity,
         consoleOverride: ConsoleOverrideEntity?,
         inventory: EmulatorInventorySnapshot,
-        inspectionOverride: RomFormatInspection? = null
+        inspectionOverride: RomFormatInspection? = null,
+        isDualScreenActive: Boolean = false
     ): ResolvedEmulatorTarget {
         val inspection = inspectionOverride ?: inspectRomFile(game.fileName, game.filePath)
         val effectiveSecondScreenKey = game.secondScreenMode?.takeIf { it.isNotBlank() }
@@ -201,7 +205,8 @@ object SmartEmulatorResolver {
                 policy = policy,
                 inventory = inventory,
                 sourceOverride = ResolutionSource.AUTO_FALLBACK,
-                usedFallback = true
+                usedFallback = true,
+                isDualScreenActive = isDualScreenActive
             )
             return if (fallback.isInstalled) {
                 fallback.copy(matchReason = "${gameManual.displayName} missing • Auto-fallback to ${fallback.displayName}")
@@ -232,7 +237,8 @@ object SmartEmulatorResolver {
                 policy = policy,
                 inventory = inventory,
                 sourceOverride = ResolutionSource.AUTO_FALLBACK,
-                usedFallback = true
+                usedFallback = true,
+                isDualScreenActive = isDualScreenActive
             )
             return if (fallback.isInstalled) {
                 fallback.copy(matchReason = "${consoleManual.displayName} missing • Auto-fallback to ${fallback.displayName}")
@@ -246,7 +252,8 @@ object SmartEmulatorResolver {
             consoleSlug = game.consoleSlug,
             inspection = inspection,
             policy = policy,
-            inventory = inventory
+            inventory = inventory,
+            isDualScreenActive = isDualScreenActive
         )
     }
 
@@ -256,7 +263,8 @@ object SmartEmulatorResolver {
         policy: SecondScreenLaunchPolicy = SecondScreenLaunchPolicy.AUTO,
         inventory: EmulatorInventorySnapshot,
         sourceOverride: ResolutionSource = ResolutionSource.SMART_AUTO_MATCH,
-        usedFallback: Boolean = false
+        usedFallback: Boolean = false,
+        isDualScreenActive: Boolean = false
     ): ResolvedEmulatorTarget {
         val system = ConsoleCatalog.getBySlug(consoleSlug)
         val presets = ConsoleCatalog.presetsForConsole(consoleSlug)
@@ -276,19 +284,16 @@ object SmartEmulatorResolver {
             if (preset.isRetroArchCore) {
                 val raInstall = preferredRa ?: return@forEach
                 val coreFile = preset.retroArchCoreName ?: return@forEach
-                val coreDetected = inventory.isCoreDetected(coreFile)
-
-                var score = preset.priorityFor(consoleSlug)
-                val reasons = mutableListOf<String>()
-
-                if (coreDetected) {
-                    score += 18
-                    reasons.add("Detected RA core")
-                } else {
-                    score -= 28
-                    reasons.add("${raInstall.variant.displayName} core")
+                // Strict local-only rule: never auto-assign an undetected RetroArch core
+                if (!inventory.isCoreDetected(coreFile)) return@forEach
+                val coreEntry = inventory.detectedCores.firstOrNull {
+                    it.coreFileName.equals(coreFile, ignoreCase = true)
                 }
 
+                var score = preset.priorityFor(consoleSlug) + 18
+                val reasons = mutableListOf(
+                    if (coreEntry?.isUserConfirmed == true) "Confirmed RA core" else "Detected RA core"
+                )
                 score += scoreForInspection(preset, inspection, reasons)
 
                 candidates.add(
@@ -296,7 +301,7 @@ object SmartEmulatorResolver {
                         preset = preset,
                         score = score,
                         resolvedPackage = raInstall.variant.packageName,
-                        isDownloadedCore = coreDetected,
+                        isDownloadedCore = true,
                         reason = reasons.joinToString(" • ")
                     )
                 )
@@ -305,6 +310,10 @@ object SmartEmulatorResolver {
                     ?: return@forEach
                 var score = preset.priorityFor(consoleSlug)
                 val reasons = mutableListOf("Installed standalone")
+                if (isDualScreenActive && preset.isDualScreenFork) {
+                    score += 14
+                    reasons.add("Dual-screen fork")
+                }
                 score += scoreForInspection(preset, inspection, reasons)
 
                 candidates.add(
@@ -339,17 +348,20 @@ object SmartEmulatorResolver {
             )
         }
 
-        val defaultRecommended = presets.firstOrNull()
         return ResolvedEmulatorTarget(
-            displayName = defaultRecommended?.displayName ?: "Not Installed",
+            displayName = "Not Installed",
             packageName = null,
-            preset = defaultRecommended,
-            retroArchCoreName = defaultRecommended?.retroArchCoreName,
-            launchRecipe = defaultRecommended?.launchRecipe ?: EmulatorLaunchRecipe.GENERIC_VIEW,
+            preset = null,
+            retroArchCoreName = null,
+            launchRecipe = EmulatorLaunchRecipe.GENERIC_VIEW,
             resolutionSource = ResolutionSource.UNASSIGNED,
-            matchReason = "No compatible emulator installed",
+            matchReason = if (inventory.hasAnyRetroArch) {
+                "No installed emulator or downloaded RetroArch core detected"
+            } else {
+                "No compatible emulator installed on this device"
+            },
             isInstalled = false,
-            releasesSecondScreen = resolveReleasesSecondScreen(policy, defaultRecommended, system?.isDualScreenNative == true),
+            releasesSecondScreen = resolveReleasesSecondScreen(policy, null, system?.isDualScreenNative == true),
             usedFallback = false
         )
     }
@@ -413,10 +425,19 @@ object SmartEmulatorResolver {
         if (!coreName.isNullOrBlank()) {
             val normalizedCore = EmulatorInventoryScanner.normalizeToAndroidCoreFilename(coreName)
             val raInstall = inventory.retroArchInstallFor(assignment.retroArchPackage)
-            val isInstalled = raInstall != null
+            val coreEntry = inventory.detectedCores.firstOrNull {
+                it.coreFileName.equals(normalizedCore, ignoreCase = true)
+            }
+            val isInstalled = raInstall != null && coreEntry != null
             val friendlyName = preset?.displayName
                 ?: "RetroArch (${EmulatorInventoryScanner.formatCoreFriendlyName(normalizedCore)})"
             val variantTag = raInstall?.variant?.shortLabel?.let { " • $it" }.orEmpty()
+            val reason = when {
+                raInstall == null -> "RetroArch not installed"
+                coreEntry == null -> "RetroArch core not detected locally"
+                coreEntry.isUserConfirmed -> "Manual RA core • Confirmed by you$variantTag"
+                else -> "Manual RA core$variantTag"
+            }
 
             return ResolvedEmulatorTarget(
                 displayName = friendlyName,
@@ -427,7 +448,7 @@ object SmartEmulatorResolver {
                 retroArchConfigPath = raInstall?.configFilePath,
                 launchRecipe = EmulatorLaunchRecipe.RETROARCH,
                 resolutionSource = source,
-                matchReason = "Manual RA core$variantTag",
+                matchReason = reason,
                 isInstalled = isInstalled,
                 releasesSecondScreen = resolveReleasesSecondScreen(policy, preset, system?.isDualScreenNative == true)
             )

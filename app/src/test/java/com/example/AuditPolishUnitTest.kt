@@ -105,7 +105,7 @@ class AuditPolishUnitTest {
         )
         val decoded = FullBackupCodec.deserialize(json)
         assertNotNull(decoded)
-        assertFalse(decoded!!.settings.showAppsPage)
+        assertFalse(decoded.settings.showAppsPage)
         assertFalse(decoded.settings.showDownloadsPage)
     }
 
@@ -167,31 +167,51 @@ class AuditPolishUnitTest {
         assertEquals(2, state.grantedCount)
 
         val settings = sampleSettings()
-        val generalRows = listOf(
+        val homeHubRows = listOf(
             "show_apps_page",
             "show_downloads_page",
-            "perm_weather_location",
-            "perm_calendar_read",
             "home_hub_presets",
             "home_hub_transparent_cards",
             "home_hub_actions"
         )
-        val generalOverview = SettingsGuideCatalog.resolve(
-            activeCategory = SettingsCategory.GENERAL,
+        val homeHubOverview = SettingsGuideCatalog.resolve(
+            activeCategory = SettingsCategory.HOME_HUB,
             focusedRowId = null,
             settings = settings,
             permissionState = state,
             isControllerTesting = false
         )
-        generalRows.forEach { rowId ->
+        homeHubRows.forEach { rowId ->
             val guide = SettingsGuideCatalog.resolve(
-                activeCategory = SettingsCategory.GENERAL,
+                activeCategory = SettingsCategory.HOME_HUB,
                 focusedRowId = rowId,
                 settings = settings,
                 permissionState = state,
                 isControllerTesting = false
             )
-            assertNotEquals("Expected dedicated guide for $rowId", generalOverview.title, guide.title)
+            assertNotEquals("Expected dedicated guide for $rowId", homeHubOverview.title, guide.title)
+        }
+
+        val permissionsRows = listOf(
+            "perm_weather_location",
+            "perm_calendar_read"
+        )
+        val permissionsOverview = SettingsGuideCatalog.resolve(
+            activeCategory = SettingsCategory.PERMISSIONS,
+            focusedRowId = null,
+            settings = settings,
+            permissionState = state,
+            isControllerTesting = false
+        )
+        permissionsRows.forEach { rowId ->
+            val guide = SettingsGuideCatalog.resolve(
+                activeCategory = SettingsCategory.PERMISSIONS,
+                focusedRowId = rowId,
+                settings = settings,
+                permissionState = state,
+                isControllerTesting = false
+            )
+            assertNotEquals("Expected dedicated guide for $rowId", permissionsOverview.title, guide.title)
         }
 
         val companionOverview = SettingsGuideCatalog.resolve(

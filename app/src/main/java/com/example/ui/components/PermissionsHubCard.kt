@@ -180,7 +180,8 @@ fun PermissionsHubCard(
                     }
                     PermissionStatusPill(
                         granted = permissionState.isDefaultHome,
-                        grantedLabel = stringResource(R.string.permission_status_active_home)
+                        grantedLabel = stringResource(R.string.permission_status_active_home),
+                        notGrantedLabel = "Not Default"
                     )
                 }
                 Text(
@@ -473,10 +474,11 @@ private fun PermissionActionRow(
 @Composable
 private fun PermissionStatusPill(
     granted: Boolean,
-    grantedLabel: String
+    grantedLabel: String,
+    notGrantedLabel: String = "REQUIRED"
 ) {
     SettingsStatusBadge(
-        text = if (granted) grantedLabel else "REQUIRED",
+        text = if (granted) grantedLabel else notGrantedLabel,
         accent = if (granted) CloudEmerald else HardcoreGold,
         icon = if (granted) Icons.Default.CheckCircle else null
     )

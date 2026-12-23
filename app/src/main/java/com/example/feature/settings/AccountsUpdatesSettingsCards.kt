@@ -632,6 +632,7 @@ internal fun MorphingUpdateActionButton(
 internal fun AboutKoreDsSettingsCard(
     settings: UserSettings,
     isDualScreenModeActive: Boolean,
+    onRerunSetupWizard: () -> Unit = {},
     onClearAllCredentials: () -> Unit,
     inlineFeedback: InlineCardFeedback? = null
 ) {
@@ -648,8 +649,47 @@ internal fun AboutKoreDsSettingsCard(
             )
         }
     ) {
+        SideEffect {
+            navigator?.registerAction("rerun_setup_wizard", 0, onRerunSetupWizard)
+        }
+        SettingsRowContainer(rowId = "rerun_setup_wizard") { isFocused, _, _ ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "First-Time Setup Wizard",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "Revisit the 8-step welcome wizard with all your current settings kept intact.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
+                SettingsActionButton(
+                    label = "Re-run Setup Wizard",
+                    style = SettingsActionButtonStyle.SECONDARY,
+                    isSubFocused = isFocused,
+                    onClick = {
+                        navigator?.focusRowById("rerun_setup_wizard")
+                        onRerunSetupWizard()
+                    },
+                    modifier = Modifier.testTag("rerun_setup_wizard_button")
+                )
+            }
+        }
+
+        SettingsDivider()
+
         Text(
-            text = "RomM Cloud and RetroAchievements sign-ins live directly on their own pages with controller-cursor and 2nd-screen touch support. Optional pages can be hidden anytime in General.",
+            text = "RomM Cloud and RetroAchievements sign-ins live directly on their own pages with controller-cursor and 2nd-screen touch support. Optional pages can be hidden anytime in Home Hub.",
             style = MaterialTheme.typography.bodySmall,
             color = TextSecondary,
             modifier = Modifier.padding(horizontal = 4.dp)

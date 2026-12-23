@@ -147,7 +147,9 @@ fun RightEdgeNotificationLight(
     notificationEdgePulseTick: Int,
     modifier: Modifier = Modifier
 ) {
-    val osAccent = LocalKoreOsTheme.current.accent
+    val osTheme = LocalKoreOsTheme.current
+    val osAccent = osTheme.accent
+    val reduceMotion = osTheme.reduceMotion
     val sweepPosition = remember { Animatable(0f) } // 0f = top, 1f = bottom
     var isSweeping by remember { mutableStateOf(false) }
 
@@ -165,16 +167,20 @@ fun RightEdgeNotificationLight(
 
     if (!isSweeping && !hasUnreadNotifications) return
 
-    val infiniteTransition = rememberInfiniteTransition(label = "top_right_notif_pulse")
-    val slowPulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.30f,
-        targetValue = 0.96f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1_300, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "top_right_notif_alpha"
-    )
+    val slowPulseAlphaState: androidx.compose.runtime.State<Float>? = if (!reduceMotion) {
+        val infiniteTransition = rememberInfiniteTransition(label = "top_right_notif_pulse")
+        infiniteTransition.animateFloat(
+            initialValue = 0.30f,
+            targetValue = 0.96f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1_300, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "top_right_notif_alpha"
+        )
+    } else {
+        null
+    }
 
     Canvas(
         modifier = modifier
@@ -218,6 +224,7 @@ fun RightEdgeNotificationLight(
                 size = Size(barWidthPx, segHeight)
             )
         } else if (hasUnreadNotifications) {
+            val slowPulseAlpha = slowPulseAlphaState?.value ?: 0.72f
             // Persistent slow-breathing top-right corner beacon (vertical + subtle top-edge corner wrap)
             val verticalSpan = (size.height * 0.17f).coerceIn(48.dp.toPx(), 96.dp.toPx())
             val horizontalSpan = (size.width * 0.08f).coerceIn(36.dp.toPx(), 72.dp.toPx())
@@ -266,6 +273,8 @@ fun RightEdgeNotificationLight(
 
 private sealed class BladeFocusTarget {
     data object Brightness : BladeFocusTarget()
+    data object TopBrightness : BladeFocusTarget()
+    data object BottomBrightness : BladeFocusTarget()
     data object Volume : BladeFocusTarget()
     data object ToggleSwap : BladeFocusTarget()
     data object ToggleSleep : BladeFocusTarget()
@@ -292,7 +301,7 @@ private sealed class BladeNavRow {
 /**
  * Floating Obsidian Right-Side Quick Settings Blade Overlay on the primary screen:
  * - Touch-mode-only slim right-edge pull handle + swipe-in gesture (hidden in controller mode)
- * - Compact interactive capsule fill sliders for Brightness & Media Volume (with inline unlocks)
+ * - Compact interactive capsule fill sliders for Brightness (synced or split Top/Bottom) & Volume
  * - True 2D grid controller navigation across sliders, 2-column quick toggles, media, and alerts
  * - Single-line header with live clock, date, color-coded battery pill, and active Bluetooth chip
  * - Context-aware controller keycap footer visible only in controller mode
@@ -342,10 +351,19 @@ fun QuickSettingsBladeOverlay(
     isBatteryCharging: Boolean = false,
     uiSoundsEnabled: Boolean = true,
     telemetry: HardwareTelemetrySnapshot = HardwareTelemetrySnapshot(),
-    buttonLayout: FaceButtonLayout = FaceButtonLayout.NINTENDO
+    buttonLayout: FaceButtonLayout = FaceButtonLayout.NINTENDO,
+    isBrightnessSplitEnabled: Boolean = false,
+    topScreenBrightness: Int = 180,
+    bottomScreenBrightness: Int = 180,
+    onToggleBrightnessSplit: () -> Unit = {},
+    onTopBrightnessChanged: (Int) -> Unit = {},
+    onBottomBrightnessChanged: (Int) -> Unit = {},
+    onStepTopBrightness: (Int) -> Unit = {},
+    onStepBottomBrightness: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
     val isControllerMode = inputMode == ShellInputMode.CONTROLLER
+    val effectiveBrightnessSplit = isDualScreenActive && isBrightnessSplitEnabled
 
     // Live clock & date ticking every 15s while open
     var clockLabel by remember { mutableStateOf(formatCurrentClock()) }
@@ -364,13 +382,19 @@ fun QuickSettingsBladeOverlay(
     // Dynamic 2D navigation rows reflecting visible controls
     val navRows = remember(
         isDualScreenActive,
+        effectiveBrightnessSplit,
         showMediaAndTicker,
         mediaState.isActive,
         permissionState.hasNotificationListenerAccess,
         recentNotifications
     ) {
         buildList {
-            add(BladeNavRow.Single(BladeFocusTarget.Brightness))
+            if (effectiveBrightnessSplit) {
+                add(BladeNavRow.Single(BladeFocusTarget.TopBrightness))
+                add(BladeNavRow.Single(BladeFocusTarget.BottomBrightness))
+            } else {
+                add(BladeNavRow.Single(BladeFocusTarget.Brightness))
+            }
             add(BladeNavRow.Single(BladeFocusTarget.Volume))
             if (isDualScreenActive) {
                 add(BladeNavRow.Pair(BladeFocusTarget.ToggleSwap, BladeFocusTarget.ToggleSleep))
@@ -417,10 +441,14 @@ fun QuickSettingsBladeOverlay(
 
     val currentNavRows by rememberUpdatedState(navRows)
     val currentCanWriteSettings by rememberUpdatedState(permissionState.canWriteSystemSettings)
+    val currentIsDualScreenActive by rememberUpdatedState(isDualScreenActive)
     val currentHasBluetoothConnect by rememberUpdatedState(permissionState.hasBluetoothConnect)
     val currentHaptics by rememberUpdatedState(hapticsEnabled)
     val currentSounds by rememberUpdatedState(uiSoundsEnabled)
     val currentOnStepBrightness by rememberUpdatedState(onStepBrightness)
+    val currentOnStepTopBrightness by rememberUpdatedState(onStepTopBrightness)
+    val currentOnStepBottomBrightness by rememberUpdatedState(onStepBottomBrightness)
+    val currentOnToggleBrightnessSplit by rememberUpdatedState(onToggleBrightnessSplit)
     val currentOnStepVolume by rememberUpdatedState(onStepVolume)
     val currentOnToggleMute by rememberUpdatedState(onToggleMute)
     val currentOnToggleSwap by rememberUpdatedState(onToggleSwapScreens)
@@ -533,6 +561,14 @@ fun QuickSettingsBladeOverlay(
                                 feedbackBoundary()
                             }
                         }
+                        target == BladeFocusTarget.TopBrightness -> {
+                            currentOnStepTopBrightness(-5)
+                            feedbackTick()
+                        }
+                        target == BladeFocusTarget.BottomBrightness -> {
+                            currentOnStepBottomBrightness(-5)
+                            feedbackTick()
+                        }
                         target == BladeFocusTarget.Volume -> {
                             currentOnStepVolume(-5)
                             feedbackTick()
@@ -563,6 +599,14 @@ fun QuickSettingsBladeOverlay(
                                 feedbackBoundary()
                             }
                         }
+                        target == BladeFocusTarget.TopBrightness -> {
+                            currentOnStepTopBrightness(5)
+                            feedbackTick()
+                        }
+                        target == BladeFocusTarget.BottomBrightness -> {
+                            currentOnStepBottomBrightness(5)
+                            feedbackTick()
+                        }
                         target == BladeFocusTarget.Volume -> {
                             currentOnStepVolume(5)
                             feedbackTick()
@@ -589,8 +633,12 @@ fun QuickSettingsBladeOverlay(
                         BladeFocusTarget.Brightness -> {
                             if (!currentCanWriteSettings) {
                                 currentOnReqBrightness()
+                            } else if (currentIsDualScreenActive) {
+                                currentOnToggleBrightnessSplit()
                             }
                         }
+                        BladeFocusTarget.TopBrightness,
+                        BladeFocusTarget.BottomBrightness -> currentOnToggleBrightnessSplit()
                         BladeFocusTarget.Volume -> currentOnToggleMute()
                         BladeFocusTarget.ToggleSwap -> currentOnToggleSwap()
                         BladeFocusTarget.ToggleSleep -> currentOnToggleSleep()
@@ -716,7 +764,7 @@ fun QuickSettingsBladeOverlay(
                     .background(
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                Color(0xFF101624).copy(alpha = 0.96f),
+                                Color(0xFF141B2B).copy(alpha = 0.96f),
                                 Color(0xFF070A12).copy(alpha = 0.98f)
                             )
                         )
@@ -751,6 +799,20 @@ fun QuickSettingsBladeOverlay(
                             ),
                             topLeft = Offset.Zero,
                             size = Size(bloomW, size.height)
+                        )
+                        // Delicate top-edge specular acrylic catch-light rim
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.32f),
+                                    Color.White.copy(alpha = 0.12f),
+                                    Color.Transparent
+                                ),
+                                startX = 0f,
+                                endX = size.width
+                            ),
+                            topLeft = Offset.Zero,
+                            size = Size(size.width, 1.dp.toPx())
                         )
                         // Crisp vertical luminous highlight strictly on the left sliding edge
                         val edgeW = 1.5.dp.toPx()
@@ -918,41 +980,111 @@ fun QuickSettingsBladeOverlay(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // Brightness Capsule Fill Slider (with inline Unlock pill when missing permission)
-                        val brightnessLevel = deviceQuickStatus.brightnessLevel.coerceIn(10, 255)
-                        val brightnessPct = ((brightnessLevel / 255f) * 100f).roundToInt().coerceIn(4, 100)
-                        val isBrightnessFocused = activeTarget == BladeFocusTarget.Brightness
-                        val brightnessRequester = remember { BringIntoViewRequester() }
-                        LaunchedEffect(isBrightnessFocused, didInitialMount) {
-                            if (isBrightnessFocused && didInitialMount) {
-                                runCatching { brightnessRequester.bringIntoView() }
+                        // Brightness Capsule Fill Slider(s): synced by default, Split/Sync toggle in dual-screen mode
+                        if (effectiveBrightnessSplit) {
+                            val clampedTop = topScreenBrightness.coerceIn(10, 255)
+                            val topPct = ((clampedTop / 255f) * 100f).roundToInt().coerceIn(4, 100)
+                            val isTopFocused = activeTarget == BladeFocusTarget.TopBrightness
+                            val topRequester = remember { BringIntoViewRequester() }
+                            LaunchedEffect(isTopFocused, didInitialMount) {
+                                if (isTopFocused && didInitialMount) {
+                                    runCatching { topRequester.bringIntoView() }
+                                }
                             }
+                            BladeCapsuleSlider(
+                                title = "Top Screen",
+                                valueText = "$topPct%",
+                                progressFraction = ((clampedTop - 10f) / (255f - 10f)).coerceIn(0f, 1f),
+                                icon = Icons.Default.Brightness6,
+                                accent = HardcoreGold,
+                                enabled = true,
+                                isDimmed = false,
+                                isFocused = isTopFocused,
+                                showFocusRing = isControllerMode && isTopFocused,
+                                actionBadgeText = "Sync",
+                                actionBadgeTag = "quick_blade_brightness_split_toggle",
+                                actionBadgeAccent = osAccent,
+                                onActionBadgeClick = onToggleBrightnessSplit,
+                                onFractionChange = { frac ->
+                                    syncFocusTo(BladeFocusTarget.TopBrightness)
+                                    val next = (10f + frac * (255f - 10f)).roundToInt().coerceIn(10, 255)
+                                    onTopBrightnessChanged(next)
+                                },
+                                modifier = Modifier
+                                    .bringIntoViewRequester(topRequester)
+                                    .semantics { this[BladeItemFocusedKey] = isTopFocused }
+                                    .testTag("quick_blade_top_brightness_slider")
+                            )
+
+                            val clampedBottom = bottomScreenBrightness.coerceIn(10, 255)
+                            val bottomPct = ((clampedBottom / 255f) * 100f).roundToInt().coerceIn(4, 100)
+                            val isBottomFocused = activeTarget == BladeFocusTarget.BottomBrightness
+                            val bottomRequester = remember { BringIntoViewRequester() }
+                            LaunchedEffect(isBottomFocused, didInitialMount) {
+                                if (isBottomFocused && didInitialMount) {
+                                    runCatching { bottomRequester.bringIntoView() }
+                                }
+                            }
+                            BladeCapsuleSlider(
+                                title = "Bottom Screen",
+                                valueText = "$bottomPct%",
+                                progressFraction = ((clampedBottom - 10f) / (255f - 10f)).coerceIn(0f, 1f),
+                                icon = Icons.Default.Brightness6,
+                                accent = SoftcoreSky,
+                                enabled = true,
+                                isDimmed = false,
+                                isFocused = isBottomFocused,
+                                showFocusRing = isControllerMode && isBottomFocused,
+                                onFractionChange = { frac ->
+                                    syncFocusTo(BladeFocusTarget.BottomBrightness)
+                                    val next = (10f + frac * (255f - 10f)).roundToInt().coerceIn(10, 255)
+                                    onBottomBrightnessChanged(next)
+                                },
+                                modifier = Modifier
+                                    .bringIntoViewRequester(bottomRequester)
+                                    .semantics { this[BladeItemFocusedKey] = isBottomFocused }
+                                    .testTag("quick_blade_bottom_brightness_slider")
+                            )
+                        } else {
+                            val brightnessLevel = deviceQuickStatus.brightnessLevel.coerceIn(10, 255)
+                            val brightnessPct = ((brightnessLevel / 255f) * 100f).roundToInt().coerceIn(4, 100)
+                            val isBrightnessFocused = activeTarget == BladeFocusTarget.Brightness
+                            val brightnessRequester = remember { BringIntoViewRequester() }
+                            LaunchedEffect(isBrightnessFocused, didInitialMount) {
+                                if (isBrightnessFocused && didInitialMount) {
+                                    runCatching { brightnessRequester.bringIntoView() }
+                                }
+                            }
+                            BladeCapsuleSlider(
+                                title = "Brightness",
+                                valueText = "$brightnessPct%",
+                                progressFraction = ((brightnessLevel - 10f) / (255f - 10f)).coerceIn(0f, 1f),
+                                icon = Icons.Default.Brightness6,
+                                accent = HardcoreGold,
+                                enabled = permissionState.canWriteSystemSettings,
+                                isDimmed = !permissionState.canWriteSystemSettings,
+                                isFocused = isBrightnessFocused,
+                                showFocusRing = isControllerMode && isBrightnessFocused,
+                                unlockBadgeText = if (!permissionState.canWriteSystemSettings) "Unlock" else null,
+                                unlockBadgeTag = "quick_blade_unlock_brightness",
+                                onUnlockClick = onRequestBrightnessPermission,
+                                actionBadgeText = if (isDualScreenActive) "Split" else null,
+                                actionBadgeTag = "quick_blade_brightness_split_toggle",
+                                actionBadgeAccent = osAccent,
+                                onActionBadgeClick = if (isDualScreenActive) onToggleBrightnessSplit else null,
+                                onFractionChange = { frac ->
+                                    syncFocusTo(BladeFocusTarget.Brightness)
+                                    val next = (10f + frac * (255f - 10f)).roundToInt().coerceIn(10, 255)
+                                    onBrightnessChanged(next)
+                                },
+                                onIconClick = if (!permissionState.canWriteSystemSettings) onRequestBrightnessPermission else null,
+                                iconContentDescription = if (!permissionState.canWriteSystemSettings) "Unlock Brightness Control" else null,
+                                modifier = Modifier
+                                    .bringIntoViewRequester(brightnessRequester)
+                                    .semantics { this[BladeItemFocusedKey] = isBrightnessFocused }
+                                    .testTag("quick_blade_brightness_slider")
+                            )
                         }
-                        BladeCapsuleSlider(
-                            title = "Brightness",
-                            valueText = "$brightnessPct%",
-                            progressFraction = ((brightnessLevel - 10f) / (255f - 10f)).coerceIn(0f, 1f),
-                            icon = Icons.Default.Brightness6,
-                            accent = HardcoreGold,
-                            enabled = permissionState.canWriteSystemSettings,
-                            isDimmed = !permissionState.canWriteSystemSettings,
-                            isFocused = isBrightnessFocused,
-                            showFocusRing = isControllerMode && isBrightnessFocused,
-                            unlockBadgeText = if (!permissionState.canWriteSystemSettings) "Unlock" else null,
-                            unlockBadgeTag = "quick_blade_unlock_brightness",
-                            onUnlockClick = onRequestBrightnessPermission,
-                            onFractionChange = { frac ->
-                                syncFocusTo(BladeFocusTarget.Brightness)
-                                val next = (10f + frac * (255f - 10f)).roundToInt().coerceIn(10, 255)
-                                onBrightnessChanged(next)
-                            },
-                            onIconClick = if (!permissionState.canWriteSystemSettings) onRequestBrightnessPermission else null,
-                            iconContentDescription = if (!permissionState.canWriteSystemSettings) "Unlock Brightness Control" else null,
-                            modifier = Modifier
-                                .bringIntoViewRequester(brightnessRequester)
-                                .semantics { this[BladeItemFocusedKey] = isBrightnessFocused }
-                                .testTag("quick_blade_brightness_slider")
-                        )
 
                         // Media Volume Capsule Fill Slider (with quick Mute on icon tap / Confirm)
                         val isVolumeFocused = activeTarget == BladeFocusTarget.Volume
@@ -1563,6 +1695,7 @@ fun QuickSettingsBladeOverlay(
                             activeTarget = activeTarget,
                             canWriteSettings = permissionState.canWriteSystemSettings,
                             isMediaMuted = deviceQuickStatus.isMediaMuted,
+                            isDualScreenActive = isDualScreenActive,
                             buttonLayout = buttonLayout
                         )
                     }
@@ -1682,6 +1815,10 @@ private fun BladeCapsuleSlider(
     unlockBadgeText: String? = null,
     unlockBadgeTag: String? = null,
     onUnlockClick: (() -> Unit)? = null,
+    actionBadgeText: String? = null,
+    actionBadgeTag: String? = null,
+    actionBadgeAccent: Color? = null,
+    onActionBadgeClick: (() -> Unit)? = null,
     onIconClick: (() -> Unit)? = null,
     iconContentDescription: String? = null
 ) {
@@ -1777,13 +1914,13 @@ private fun BladeCapsuleSlider(
                 }
             }
 
-            // Foreground icon + label + live readout / inline Unlock pill
+            // Foreground icon + label + action pill + live readout / inline Unlock pill
             Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val iconBoxModifier = Modifier
                     .size(34.dp)
@@ -1816,6 +1953,28 @@ private fun BladeCapsuleSlider(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+
+                if (actionBadgeText != null && onActionBadgeClick != null) {
+                    val badgeTint = actionBadgeAccent ?: accent
+                    Surface(
+                        onClick = onActionBadgeClick,
+                        shape = RoundedCornerShape(999.dp),
+                        color = badgeTint.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, badgeTint.copy(alpha = 0.60f)),
+                        modifier = if (actionBadgeTag != null) Modifier.testTag(actionBadgeTag) else Modifier
+                    ) {
+                        Text(
+                            text = actionBadgeText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = badgeTint,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
 
                 if (unlockBadgeText != null && onUnlockClick != null) {
                     Surface(
@@ -1992,17 +2151,28 @@ private fun BladeControllerFooter(
     activeTarget: BladeFocusTarget?,
     canWriteSettings: Boolean,
     isMediaMuted: Boolean,
+    isDualScreenActive: Boolean = false,
     buttonLayout: FaceButtonLayout = FaceButtonLayout.NINTENDO
 ) {
     // Physical printed keycaps: Nintendo/AYN auto-swaps signals so A=Confirm, B=Close; Xbox also displays A=Confirm, B=Close
     val confirmKey = "A"
     val closeKey = "B"
     val hints: List<Pair<String, String>> = when (activeTarget) {
-        BladeFocusTarget.Brightness -> if (canWriteSettings) {
-            listOf("◄►" to "Adjust", closeKey to "Close")
-        } else {
-            listOf(confirmKey to "Unlock", closeKey to "Close")
+        BladeFocusTarget.Brightness -> when {
+            canWriteSettings && isDualScreenActive -> listOf(
+                "◄►" to "Adjust",
+                confirmKey to "Split",
+                closeKey to "Close"
+            )
+            canWriteSettings -> listOf("◄►" to "Adjust", closeKey to "Close")
+            else -> listOf(confirmKey to "Unlock", closeKey to "Close")
         }
+        BladeFocusTarget.TopBrightness,
+        BladeFocusTarget.BottomBrightness -> listOf(
+            "◄►" to "Adjust",
+            confirmKey to "Sync",
+            closeKey to "Close"
+        )
         BladeFocusTarget.Volume -> listOf(
             "◄►" to "Adjust",
             confirmKey to if (isMediaMuted) "Unmute" else "Mute",

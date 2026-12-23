@@ -34,6 +34,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.launcher.EmulatorInventorySnapshot
+import com.example.data.launcher.EmulatorRecommendationEngine
+import com.example.data.launcher.ObtainiumEmulationPackCatalog
+import com.example.data.launcher.ObtainiumPackSnapshot
+import com.example.data.launcher.RecommendedEmulatorOption
 import com.example.data.launcher.SmartEmulatorResolver
 import com.example.data.local.ConsoleOverrideEntity
 import com.example.data.local.GameEntity
@@ -62,7 +66,9 @@ fun EmulatorManagerCompanionView(
     focusedConsoleSlug: String,
     allGames: List<GameEntity>,
     consoleOverrides: Map<String, ConsoleOverrideEntity>,
-    inventory: EmulatorInventorySnapshot
+    inventory: EmulatorInventorySnapshot,
+    packSnapshot: ObtainiumPackSnapshot = ObtainiumPackSnapshot.empty(),
+    isDualScreenActive: Boolean = false
 ) {
     val system = remember(focusedConsoleSlug) {
         ConsoleCatalog.getBySlug(focusedConsoleSlug) ?: ConsoleCatalog.supportedRomSystems.first()
@@ -71,8 +77,13 @@ fun EmulatorManagerCompanionView(
         consoleAccentColor(system.accentColorHex)
     }
     val override = consoleOverrides[system.slug]
-    val resolved = remember(system.slug, override, inventory) {
-        SmartEmulatorResolver.resolveForConsole(system.slug, override, inventory)
+    val resolved = remember(system.slug, override, inventory, isDualScreenActive) {
+        SmartEmulatorResolver.resolveForConsole(
+            consoleSlug = system.slug,
+            consoleOverride = override,
+            inventory = inventory,
+            isDualScreenActive = isDualScreenActive
+        )
     }
     val policy = remember(override) {
         SecondScreenLaunchPolicy.fromStorageKey(override?.secondScreenMode)
@@ -80,12 +91,28 @@ fun EmulatorManagerCompanionView(
     val customGameCount = remember(allGames, system.slug) {
         allGames.count { !it.isAndroidApp && it.consoleSlug == system.slug && it.hasManualEmulatorOverride }
     }
-    val detectedCompatiblePresets = remember(system.slug, inventory) {
-        ConsoleCatalog.presetsForConsole(system.slug).filter { preset ->
-            inventory.isPackageInstalled(preset.packageName)
+    val installedStandalones = remember(system.slug, inventory) {
+        inventory.installedStandaloneForConsole(system.slug)
+    }
+    val detectedCores = remember(system.slug, inventory) {
+        inventory.detectedCoresForConsole(system.slug)
+    }
+    val detectedCompatibleEntries = remember(installedStandalones, detectedCores) {
+        installedStandalones.map { match ->
+            Triple(match.preset.displayName, match.installedPackageName, false)
+        } + detectedCores.map { core ->
+            Triple(core.displayName, if (core.isUserConfirmed) "Confirmed by you" else core.coreFileName, core.isUserConfirmed)
         }
     }
-    val isResolvedInstalled = !resolved.packageName.isNullOrBlank()
+    val recommendationPlan = remember(system.slug, inventory, packSnapshot, isDualScreenActive) {
+        EmulatorRecommendationEngine.buildRecommendations(
+            consoleSlug = system.slug,
+            inventory = inventory,
+            packSnapshot = packSnapshot,
+            isDualScreenActive = isDualScreenActive
+        )
+    }
+    val isResolvedInstalled = resolved.isInstalled
 
     Box(
         modifier = Modifier
@@ -126,7 +153,7 @@ fun EmulatorManagerCompanionView(
                             text = system.shortBadge,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 10.sp
+                                fontSize = 11.5.sp
                             ),
                             color = accent,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
@@ -151,7 +178,7 @@ fun EmulatorManagerCompanionView(
                         Text(
                             text = if (isResolvedInstalled) "Installed" else "Missing",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.5.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             ),
                             color = if (isResolvedInstalled) CloudEmerald else AlertCrimson,
@@ -238,24 +265,81 @@ fun EmulatorManagerCompanionView(
                     .weight(1f)
             ) {
                 CompanionSectionLabel(
-                    text = "Detected Compatible (${detectedCompatiblePresets.size})",
-                    accent = LuminousIndigo,
+                    text = if (detectedCompatibleEntries.isNotEmpty()) {
+                        "Detected Compatible (${detectedCompatibleEntries.size})"
+                    } else {
+                        "Recommended to Install"
+                    },
+                    accent = if (detectedCompatibleEntries.isNotEmpty()) LuminousIndigo else HardcoreGold,
                     icon = Icons.Default.CheckCircle
                 )
-                if (detectedCompatiblePresets.isEmpty()) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
+                if (detectedCompatibleEntries.isEmpty()) {
+                    val topRecs = recommendationPlan.orderedTopOptions.take(2)
+                    if (topRecs.isEmpty()) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Text(
+                                text = "No ${system.shortBadge} emulator or RetroArch core detected yet.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                    } else {
+                        topRecs.forEach { rec ->
+                            val (title, detail, tint) = when (rec) {
+                                is RecommendedEmulatorOption.StandaloneObtainium -> Triple(
+                                    rec.entry.name,
+                                    if (rec.isDualScreenRecommended) "Dual-Screen • Obtainium Pack" else "Obtainium Pack",
+                                    if (rec.isDualScreenRecommended) HardcoreGold else accent
+                                )
+                                is RecommendedEmulatorOption.RetroArchCoreOption -> Triple(
+                                    rec.preset.displayName,
+                                    if (rec.isRetroArchInstalled) "Core Downloader" else "Requires RetroArch",
+                                    KoreCyan
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Memory,
+                                    contentDescription = null,
+                                    tint = tint,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = detail,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                    color = tint,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
                         Text(
-                            text = "No known ${system.shortBadge} emulators detected on this device yet.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
+                            text = "Powered by ${ObtainiumEmulationPackCatalog.OBTAINIUM_REPO_OWNER}/${ObtainiumEmulationPackCatalog.OBTAINIUM_REPO_NAME} (${packSnapshot.versionTag})",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                            color = TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 } else {
-                    val shown = detectedCompatiblePresets.take(4)
-                    shown.forEach { preset ->
+                    val shown = detectedCompatibleEntries.take(4)
+                    shown.forEach { (title, sub, isConfirmed) ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -264,11 +348,11 @@ fun EmulatorManagerCompanionView(
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,
                                 contentDescription = null,
-                                tint = CloudEmerald,
+                                tint = if (isConfirmed) HardcoreGold else CloudEmerald,
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
-                                text = preset.displayName,
+                                text = title,
                                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = TextPrimary,
                                 maxLines = 1,
@@ -276,21 +360,21 @@ fun EmulatorManagerCompanionView(
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
-                                text = preset.packageName,
+                                text = sub,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = 9.5.sp
+                                    fontSize = 11.sp
                                 ),
-                                color = TextMuted,
+                                color = if (isConfirmed) HardcoreGold else TextMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-                    if (detectedCompatiblePresets.size > shown.size) {
+                    if (detectedCompatibleEntries.size > shown.size) {
                         Text(
-                            text = "+${detectedCompatiblePresets.size - shown.size} more installed",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            text = "+${detectedCompatibleEntries.size - shown.size} more installed",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                             color = TextMuted
                         )
                     }
@@ -320,7 +404,7 @@ private fun DiagnosticSpecTile(
             Text(
                 text = label.uppercase(),
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 9.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.5.sp
                 ),
@@ -351,7 +435,7 @@ private fun CapabilityChip(label: String, tint: Color) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 9.5.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
             ),
             color = tint,

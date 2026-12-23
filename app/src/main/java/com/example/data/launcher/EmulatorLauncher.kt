@@ -25,7 +25,8 @@ sealed class LaunchOutcome {
     data class MissingEmulator(
         val game: GameEntity,
         val recommendedPresets: List<EmulatorPreset>,
-        val installedApps: List<InstalledAppInfo>
+        val installedApps: List<InstalledAppInfo>,
+        val missingReason: String = ""
     ) : LaunchOutcome()
 
     data class Error(val message: String) : LaunchOutcome()
@@ -66,6 +67,7 @@ class EmulatorLauncher(private val context: Context) {
         game: GameEntity,
         consoleOverride: ConsoleOverrideEntity?,
         inventory: EmulatorInventorySnapshot,
+        isDualScreenActive: Boolean = false,
         onBeforeStartExternalApp: (targetPackage: String, releasesSecondScreen: Boolean) -> Unit
     ): LaunchOutcome {
         val pm = context.packageManager
@@ -86,7 +88,8 @@ class EmulatorLauncher(private val context: Context) {
         val resolved = SmartEmulatorResolver.resolveForGame(
             game = game,
             consoleOverride = consoleOverride,
-            inventory = inventory
+            inventory = inventory,
+            isDualScreenActive = isDualScreenActive
         )
 
         val targetPackage = resolved.packageName
@@ -94,7 +97,8 @@ class EmulatorLauncher(private val context: Context) {
             return LaunchOutcome.MissingEmulator(
                 game = game,
                 recommendedPresets = ConsoleCatalog.presetsForConsole(game.consoleSlug),
-                installedApps = inventory.allInstalledApps
+                installedApps = inventory.allInstalledApps,
+                missingReason = resolved.matchReason
             )
         }
 
@@ -306,6 +310,27 @@ class EmulatorLauncher(private val context: Context) {
             )
 
             EmulatorLaunchRecipe.SWITCH_FORK -> listOf(
+                Intent(Intent.ACTION_VIEW).apply {
+                    setPackage(targetPackage)
+                    setDataAndType(romUri, "*/*")
+                    addFlags(baseFlags)
+                }
+            )
+
+            EmulatorLaunchRecipe.CEMU -> listOf(
+                Intent(Intent.ACTION_VIEW).apply {
+                    component = ComponentName(targetPackage, "info.cemu.cemu.emulation.EmulationActivity")
+                    setDataAndType(romUri, "*/*")
+                    addFlags(baseFlags)
+                },
+                Intent(Intent.ACTION_VIEW).apply {
+                    setPackage(targetPackage)
+                    setDataAndType(romUri, "*/*")
+                    addFlags(baseFlags)
+                }
+            )
+
+            EmulatorLaunchRecipe.VITA3K -> listOf(
                 Intent(Intent.ACTION_VIEW).apply {
                     setPackage(targetPackage)
                     setDataAndType(romUri, "*/*")

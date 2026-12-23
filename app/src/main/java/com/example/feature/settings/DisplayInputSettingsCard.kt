@@ -2,8 +2,6 @@ package com.example.feature.settings
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -12,7 +10,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
@@ -40,13 +37,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.local.ConsoleBackdropStyle
+import com.example.data.local.ConsoleSoundPack
 import com.example.data.local.DisplayMode
 import com.example.data.local.FaceButtonLayout
 import com.example.data.local.GridDensity
@@ -58,29 +56,21 @@ import com.example.ui.theme.SlateElevated
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.util.UiSoundEffect
+import com.example.util.UiSoundEngine
 import java.util.Locale
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DisplayInputSettingsCard(
+internal fun DisplaySettingsCard(
     settings: UserSettings,
     isDualScreenModeActive: Boolean,
     supportedRefreshRatesLabel: String,
-    onSetPerPageThemesEnabled: (Boolean) -> Unit = {},
-    onSetOsThemeAccent: (OsThemeAccent) -> Unit = {},
-    onSetAtmosphericBackdropEnabled: (Boolean) -> Unit = {},
-    onSetReduceMotion: (Boolean) -> Unit = {},
     onSetImmersiveMode: (Boolean) -> Unit,
     onSetDisplayMode: (DisplayMode) -> Unit,
     onSetSwapPrimaryAndSecondaryScreens: (Boolean) -> Unit,
     onSetAppRefreshRate: (AppRefreshRate) -> Unit,
-    onSetGridDensity: (GridDensity) -> Unit,
-    onSetShowHiddenGames: (Boolean) -> Unit,
-    onSetShowAppsPage: (Boolean) -> Unit = {},
-    onSetShowCloudPage: (Boolean) -> Unit,
-    onSetShowTrophiesPage: (Boolean) -> Unit,
-    onSetShowDownloadsPage: (Boolean) -> Unit = {},
     onSetCompanionOledDimSeconds: (Int) -> Unit
 ) {
     val navigator = LocalSettingsNavigator.current
@@ -239,9 +229,109 @@ internal fun DisplayInputSettingsCard(
 
         SettingsDivider()
 
-        // Console OS Appearance
-        SettingsSubsectionHeader("Console OS Appearance")
+        // 3. Refresh Rate
+        SettingsRowContainer(rowId = "refresh_rate") { isFocused, _, _ ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Speed,
+                            contentDescription = null,
+                            tint = SettingsAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_refresh_rate_title),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = TextPrimary
+                        )
+                    }
+                    SettingsStatusBadge(
+                        text = settings.appRefreshRate.label,
+                        accent = CloudEmerald
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.settings_refresh_rate_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SettingsOptionPill(
+                        label = stringResource(R.string.settings_refresh_30hz),
+                        selected = settings.appRefreshRate == AppRefreshRate.HZ_30,
+                        isSubFocused = isFocused && settings.appRefreshRate == AppRefreshRate.HZ_30,
+                        onClick = {
+                            navigator?.focusRowById("refresh_rate")
+                            onSetAppRefreshRate(AppRefreshRate.HZ_30)
+                        },
+                        modifier = Modifier.testTag("refresh_rate_30")
+                    )
+                    SettingsOptionPill(
+                        label = stringResource(R.string.settings_refresh_60hz),
+                        selected = settings.appRefreshRate == AppRefreshRate.HZ_60,
+                        isSubFocused = isFocused && settings.appRefreshRate == AppRefreshRate.HZ_60,
+                        onClick = {
+                            navigator?.focusRowById("refresh_rate")
+                            onSetAppRefreshRate(AppRefreshRate.HZ_60)
+                        },
+                        modifier = Modifier.testTag("refresh_rate_60")
+                    )
+                    SettingsOptionPill(
+                        label = stringResource(R.string.settings_refresh_120hz),
+                        selected = settings.appRefreshRate == AppRefreshRate.HZ_120,
+                        isSubFocused = isFocused && settings.appRefreshRate == AppRefreshRate.HZ_120,
+                        onClick = {
+                            navigator?.focusRowById("refresh_rate")
+                            onSetAppRefreshRate(AppRefreshRate.HZ_120)
+                        },
+                        modifier = Modifier.testTag("refresh_rate_120")
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.settings_refresh_supported_prefix, supportedRefreshRatesLabel),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted
+                )
+            }
+        }
+    }
+}
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AppearanceSettingsCard(
+    settings: UserSettings,
+    onSetPerPageThemesEnabled: (Boolean) -> Unit = {},
+    onSetOsThemeAccent: (OsThemeAccent) -> Unit = {},
+    onSetAtmosphericBackdropEnabled: (Boolean) -> Unit = {},
+    onSetConsoleBackdropStyle: (ConsoleBackdropStyle) -> Unit = {},
+    onSetReduceMotion: (Boolean) -> Unit = {},
+    onSetGridDensity: (GridDensity) -> Unit
+) {
+    val navigator = LocalSettingsNavigator.current
+
+    SettingsCard(
+        title = "Appearance & Motion",
+        icon = {
+            Icon(
+                Icons.Default.Palette,
+                contentDescription = null,
+                tint = SettingsAccent
+            )
+        }
+    ) {
         SettingsFlatSwitchRow(
             rowId = "per_page_themes",
             title = "Per-Page Colored Themes",
@@ -324,6 +414,52 @@ internal fun DisplayInputSettingsCard(
             }
         )
 
+        SettingsRowContainer(rowId = "console_backdrop_style") { isFocused, _, _ ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.BlurOn,
+                        contentDescription = null,
+                        tint = SettingsAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Backdrop Canvas Style",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = settings.consoleBackdropStyle.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ConsoleBackdropStyle.entries.forEach { style ->
+                        val isSel = settings.consoleBackdropStyle == style
+                        SettingsOptionPill(
+                            label = style.label,
+                            selected = isSel,
+                            isSubFocused = isFocused && isSel,
+                            onClick = {
+                                navigator?.focusRowById("console_backdrop_style")
+                                onSetConsoleBackdropStyle(style)
+                            },
+                            modifier = Modifier.testTag("backdrop_style_${style.id}")
+                        )
+                    }
+                }
+            }
+        }
+
         SettingsFlatSwitchRow(
             rowId = "reduce_motion",
             title = "Reduce Motion (Static Focus)",
@@ -343,87 +479,7 @@ internal fun DisplayInputSettingsCard(
 
         SettingsDivider()
 
-        // 3. Refresh Rate
-        SettingsRowContainer(rowId = "refresh_rate") { isFocused, _, _ ->
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Speed,
-                            contentDescription = null,
-                            tint = SettingsAccent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_refresh_rate_title),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = TextPrimary
-                        )
-                    }
-                    SettingsStatusBadge(
-                        text = settings.appRefreshRate.label,
-                        accent = CloudEmerald
-                    )
-                }
-                Text(
-                    text = stringResource(R.string.settings_refresh_rate_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    SettingsOptionPill(
-                        label = stringResource(R.string.settings_refresh_30hz),
-                        selected = settings.appRefreshRate == AppRefreshRate.HZ_30,
-                        isSubFocused = isFocused && settings.appRefreshRate == AppRefreshRate.HZ_30,
-                        onClick = {
-                            navigator?.focusRowById("refresh_rate")
-                            onSetAppRefreshRate(AppRefreshRate.HZ_30)
-                        },
-                        modifier = Modifier.testTag("refresh_rate_30")
-                    )
-                    SettingsOptionPill(
-                        label = stringResource(R.string.settings_refresh_60hz),
-                        selected = settings.appRefreshRate == AppRefreshRate.HZ_60,
-                        isSubFocused = isFocused && settings.appRefreshRate == AppRefreshRate.HZ_60,
-                        onClick = {
-                            navigator?.focusRowById("refresh_rate")
-                            onSetAppRefreshRate(AppRefreshRate.HZ_60)
-                        },
-                        modifier = Modifier.testTag("refresh_rate_60")
-                    )
-                    SettingsOptionPill(
-                        label = stringResource(R.string.settings_refresh_120hz),
-                        selected = settings.appRefreshRate == AppRefreshRate.HZ_120,
-                        isSubFocused = isFocused && settings.appRefreshRate == AppRefreshRate.HZ_120,
-                        onClick = {
-                            navigator?.focusRowById("refresh_rate")
-                            onSetAppRefreshRate(AppRefreshRate.HZ_120)
-                        },
-                        modifier = Modifier.testTag("refresh_rate_120")
-                    )
-                }
-                Text(
-                    text = stringResource(R.string.settings_refresh_supported_prefix, supportedRefreshRatesLabel),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextMuted
-                )
-            }
-        }
-
-        SettingsDivider()
-
-        // 4. Grid Density
+        // Grid Density
         SettingsRowContainer(rowId = "grid_density") { isFocused, _, _ ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -475,10 +531,28 @@ internal fun DisplayInputSettingsCard(
                 }
             }
         }
+    }
+}
 
-        SettingsDivider()
-
-        // 5. Show Hidden Games
+@Composable
+internal fun LibraryPagesSettingsCard(
+    settings: UserSettings,
+    onSetShowHiddenGames: (Boolean) -> Unit,
+    onSetShowAppsPage: (Boolean) -> Unit = {},
+    onSetShowCloudPage: (Boolean) -> Unit,
+    onSetShowTrophiesPage: (Boolean) -> Unit,
+    onSetShowDownloadsPage: (Boolean) -> Unit = {}
+) {
+    SettingsCard(
+        title = "Pages & Library Visibility",
+        icon = {
+            Icon(
+                Icons.Default.Cloud,
+                contentDescription = null,
+                tint = SettingsAccent
+            )
+        }
+    ) {
         SettingsFlatSwitchRow(
             rowId = "show_hidden_games",
             title = "Show Hidden Games",
@@ -491,7 +565,6 @@ internal fun DisplayInputSettingsCard(
         SettingsDivider()
         SettingsSubsectionHeader("Top-Bar Page Visibility")
 
-        // 6. Optional Top-Bar Page Visibility Toggles (Apps, Cloud, Trophies, Downloads)
         SettingsFlatSwitchRow(
             rowId = "show_apps_page",
             title = "Show Android Apps Page",
@@ -575,6 +648,7 @@ internal fun ControllerAudioSettingsCard(
     onSetSwapPhysicalAbSignals: (Boolean) -> Unit,
     onSetFocusHaptics: (Boolean) -> Unit,
     onSetUiSoundsEnabled: (Boolean) -> Unit,
+    onSetConsoleSoundPack: (ConsoleSoundPack) -> Unit = {},
     onSetSmoothRepeatScroll: (Boolean) -> Unit,
     onSetAnalogDeadzone: (Float) -> Unit
 ) {
@@ -759,6 +833,55 @@ internal fun ControllerAudioSettingsCard(
                 )
             }
         )
+
+        SettingsRowContainer(rowId = "console_sound_pack") { isFocused, _, _ ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                        contentDescription = null,
+                        tint = SettingsAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Console Sound Pack",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = settings.effectiveSoundPack.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ConsoleSoundPack.entries.forEach { pack ->
+                        val isSel = settings.effectiveSoundPack == pack
+                        SettingsOptionPill(
+                            label = pack.label,
+                            selected = isSel,
+                            isSubFocused = isFocused && isSel,
+                            onClick = {
+                                navigator?.focusRowById("console_sound_pack")
+                                onSetConsoleSoundPack(pack)
+                                if (pack != ConsoleSoundPack.OFF) {
+                                    UiSoundEngine.play(UiSoundEffect.CONFIRM, enabled = true, packOverride = pack)
+                                }
+                            },
+                            modifier = Modifier.testTag("sound_pack_${pack.id}")
+                        )
+                    }
+                }
+            }
+        }
 
         SettingsDivider()
 

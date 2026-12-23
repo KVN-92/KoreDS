@@ -24,6 +24,10 @@ import com.example.data.local.UserSettings
 import com.example.data.remote.ApkUpdateDownloadState
 import com.example.data.remote.GitHubReleaseInfo
 import com.example.data.remote.UpdateCheckState
+import com.example.feature.onboarding.OnboardingAccountModal
+import com.example.feature.onboarding.OnboardingEvaluator
+import com.example.feature.onboarding.OnboardingSessionState
+import com.example.feature.onboarding.OnboardingStep
 import com.example.feature.updates.WhatsNewEvaluator
 import com.example.feature.updates.WhatsNewSplashContent
 import com.example.service.KoreNotificationHelper
@@ -45,7 +49,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.io.File
 import java.util.Locale
 
 @Immutable
@@ -64,7 +67,8 @@ data class SettingsUiState(
     val pendingFullBackupRestore: PortableFullBackup? = null,
     val inlineFeedback: Map<String, InlineCardFeedback> = emptyMap(),
     val focusedSettingRowId: String? = null,
-    val activeWhatsNewSplash: WhatsNewSplashContent? = null
+    val activeWhatsNewSplash: WhatsNewSplashContent? = null,
+    val onboardingState: OnboardingSessionState = OnboardingSessionState()
 )
 
 fun defaultUserSettings(): UserSettings = UserSettings(
@@ -149,6 +153,9 @@ class SettingsViewModel(
     private val _activeWhatsNewSplash = MutableStateFlow<WhatsNewSplashContent?>(null)
     val activeWhatsNewSplash: StateFlow<WhatsNewSplashContent?> = _activeWhatsNewSplash.asStateFlow()
 
+    private val _onboardingState = MutableStateFlow(OnboardingSessionState())
+    val onboardingState: StateFlow<OnboardingSessionState> = _onboardingState.asStateFlow()
+
     private var apkDownloadJob: Job? = null
 
     val uiState: StateFlow<SettingsUiState> = combine(
@@ -158,8 +165,14 @@ class SettingsViewModel(
         combine(_hardwareTelemetry, _controllerTesterState, _focusedSettingRowId) { tel, pad, focusedRow ->
             SettingsCompanionSlice(tel, pad, focusedRow)
         },
-        combine(_updateCheckState, _showUpdateDialog, _apkDownloadState, _activeWhatsNewSplash) { check, dialog, dl, whatsNew ->
-            SettingsUpdateSlice(check, dialog, dl, whatsNew)
+        combine(
+            _updateCheckState,
+            _showUpdateDialog,
+            _apkDownloadState,
+            _activeWhatsNewSplash,
+            _onboardingState
+        ) { check, dialog, dl, whatsNew, onboarding ->
+            SettingsUpdateSlice(check, dialog, dl, whatsNew, onboarding)
         },
         combine(_storageMaintenance, _removableVolumes, _pendingFullBackupRestore) { maint, vols, pendingRestore ->
             SettingsMaintenanceSlice(maint, vols, pendingRestore)
@@ -181,7 +194,8 @@ class SettingsViewModel(
             pendingFullBackupRestore = maint.pendingRestore,
             inlineFeedback = inlineMap,
             focusedSettingRowId = companion.focusedRowId,
-            activeWhatsNewSplash = update.whatsNewSplash
+            activeWhatsNewSplash = update.whatsNewSplash,
+            onboardingState = update.onboardingState
         )
     }.stateIn(
         scope = viewModelScope,
@@ -196,7 +210,29 @@ class SettingsViewModel(
     init {
         viewModelScope.launch {
             val currentSettings = preferences.settingsFlow.first()
-            evaluatePostUpdateWhatsNew(currentSettings)
+            val hasGames = runCatching { dao.getAllGamesOnce().isNotEmpty() }.getOrDefault(false)
+            val shouldOnboard = OnboardingEvaluator.shouldShowOnLaunch(
+                savedOnboardingCompleted = currentSettings.onboardingCompleted,
+                lastSeenVersionCode = currentSettings.lastSeenVersionCode,
+                lastSeenVersionName = currentSettings.lastSeenVersionName,
+                hasConfiguredAccounts = currentSettings.isRommConfigured || currentSettings.isRaConfigured,
+                hasExistingGames = hasGames
+            )
+            if (shouldOnboard) {
+                _onboardingState.value = OnboardingSessionState(
+                    isActive = true,
+                    isRerunFromSettings = false,
+                    currentStep = OnboardingStep.WELCOME,
+                    highestStepReached = 0
+                )
+                // Suppress What's New splash on fresh installs so users never see two popups back-to-back
+                preferences.markVersionSeen(BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)
+            } else {
+                if (currentSettings.onboardingCompleted == null) {
+                    preferences.setOnboardingCompleted(true)
+                }
+                evaluatePostUpdateWhatsNew(currentSettings)
+            }
             refreshPermissions()
             refreshWorkspaceStatus(currentSettings)
             refreshStorageMaintenance(currentSettings)
@@ -209,6 +245,69 @@ class SettingsViewModel(
                 )
             }
         }
+    }
+
+    fun openOnboardingWizard(isRerunFromSettings: Boolean = true) {
+        _onboardingState.value = OnboardingSessionState(
+            isActive = true,
+            isRerunFromSettings = isRerunFromSettings,
+            currentStep = OnboardingStep.WELCOME,
+            highestStepReached = if (isRerunFromSettings) OnboardingStep.entries.lastIndex else 0
+        )
+    }
+
+    fun setOnboardingStep(step: OnboardingStep) {
+        val current = _onboardingState.value
+        if (!current.isActive) return
+        _onboardingState.value = current.copy(
+            currentStep = step,
+            highestStepReached = maxOf(current.highestStepReached, step.index),
+            focusedItemId = null,
+            activeAccountModal = OnboardingAccountModal.NONE,
+            showSkipConfirmDialog = false
+        )
+    }
+
+    fun stepOnboarding(delta: Int): Boolean {
+        val current = _onboardingState.value
+        if (!current.isActive) return true
+        val nextIndex = current.currentStep.index + delta
+        if (nextIndex !in 0..OnboardingStep.entries.lastIndex) return true
+        val nextStep = OnboardingStep.fromIndex(nextIndex)
+        setOnboardingStep(nextStep)
+        return false
+    }
+
+    fun setOnboardingFocusedItem(itemId: String?) {
+        val current = _onboardingState.value
+        if (current.focusedItemId != itemId) {
+            _onboardingState.value = current.copy(focusedItemId = itemId)
+        }
+    }
+
+    fun setOnboardingShowSkipConfirm(show: Boolean) {
+        _onboardingState.value = _onboardingState.value.copy(showSkipConfirmDialog = show)
+    }
+
+    fun setOnboardingAccountModal(modal: OnboardingAccountModal) {
+        _onboardingState.value = _onboardingState.value.copy(activeAccountModal = modal)
+    }
+
+    fun toggleOnboardingMorePermissions() {
+        val current = _onboardingState.value
+        _onboardingState.value = current.copy(showMorePermissions = !current.showMorePermissions)
+    }
+
+    fun completeOnboarding(onCompleteScan: () -> Unit = {}) {
+        _onboardingState.value = OnboardingSessionState(isActive = false)
+        viewModelScope.launch {
+            preferences.setOnboardingCompleted(true)
+        }
+        onCompleteScan()
+    }
+
+    fun exitOnboardingBackToSettings() {
+        _onboardingState.value = OnboardingSessionState(isActive = false)
     }
 
     private suspend fun evaluatePostUpdateWhatsNew(currentSettings: UserSettings) {
@@ -406,7 +505,16 @@ class SettingsViewModel(
                 customMediaPath = s.customMediaPath,
                 useSecondaryRomsPath = s.useSecondaryRomsPath,
                 secondaryRomsPath = s.secondaryRomsPath,
-                homeHubConfigJson = s.homeHubConfigJson
+                homeHubConfigJson = s.homeHubConfigJson,
+                dualScreenBrightnessSplit = s.dualScreenBrightnessSplit,
+                topScreenBrightness = s.topScreenBrightness,
+                bottomScreenBrightness = s.bottomScreenBrightness,
+                consoleBackdropStyle = runCatching {
+                    com.example.data.local.ConsoleBackdropStyle.valueOf(s.consoleBackdropStyle)
+                }.getOrDefault(com.example.data.local.ConsoleBackdropStyle.SILK_WAVES),
+                consoleSoundPack = runCatching {
+                    com.example.data.local.ConsoleSoundPack.valueOf(s.consoleSoundPack)
+                }.getOrDefault(com.example.data.local.ConsoleSoundPack.TACTILE_CONSOLE)
             )
 
             backup.consoleOverrides.forEach { rule ->
@@ -607,15 +715,6 @@ class SettingsViewModel(
         viewModelScope.launch { preferences.setAppRefreshRate(rate) }
     }
 
-    fun toggleSplitSimulator(hardwareSecondaryConnected: Boolean) {
-        val nextMode = if (settings.value.isDualScreenModeActive(hardwareSecondaryConnected)) {
-            DisplayMode.SINGLE_SCREEN
-        } else {
-            DisplayMode.DUAL_SCREEN
-        }
-        setDisplayMode(nextMode)
-    }
-
     fun setButtonLayout(layout: FaceButtonLayout) {
         viewModelScope.launch { preferences.setButtonLayout(layout) }
     }
@@ -728,6 +827,33 @@ class SettingsViewModel(
         viewModelScope.launch { preferences.setReduceMotion(enabled) }
     }
 
+    fun setConsoleBackdropStyle(style: com.example.data.local.ConsoleBackdropStyle) {
+        viewModelScope.launch { preferences.setConsoleBackdropStyle(style) }
+    }
+
+    fun setConsoleSoundPack(pack: com.example.data.local.ConsoleSoundPack) {
+        com.example.util.UiSoundEngine.setActiveSoundPack(pack)
+        viewModelScope.launch { preferences.setConsoleSoundPack(pack) }
+    }
+
+    fun setDualScreenBrightnessSplit(enabled: Boolean, syncSeedLevel: Int? = null) {
+        viewModelScope.launch {
+            preferences.setDualScreenBrightnessSplit(enabled, syncSeedLevel)
+        }
+    }
+
+    fun setTopScreenBrightness(level: Int) {
+        viewModelScope.launch {
+            preferences.setTopScreenBrightness(level)
+        }
+    }
+
+    fun setBottomScreenBrightness(level: Int) {
+        viewModelScope.launch {
+            preferences.setBottomScreenBrightness(level)
+        }
+    }
+
     fun isSafeGitHubUrl(url: String): Boolean = githubUpdateClient.isSafeGitHubUrl(url)
 
     fun openUpdateDialog() {
@@ -829,37 +955,6 @@ class SettingsViewModel(
 
     fun setAutoCheckUpdates(enabled: Boolean) {
         viewModelScope.launch { preferences.setAutoCheckUpdates(enabled) }
-    }
-
-    fun saveGitHubUpdateSettingsAndCheck(
-        rawRepo: String,
-        token: String,
-        includePreReleases: Boolean,
-        autoCheckUpdates: Boolean
-    ) {
-        viewModelScope.launch {
-            val normalizedRepo = githubUpdateClient.normalizeRepoSlug(rawRepo)
-                .ifBlank { com.example.data.local.DEFAULT_GITHUB_REPO }
-            if (!githubUpdateClient.isValidRepoSlug(normalizedRepo)) {
-                val msg = "Enter a valid GitHub repository in owner/repo format."
-                _updateCheckState.value = UpdateCheckState.Error(msg)
-                statusBus.postInline("updates", msg, isError = true)
-                return@launch
-            }
-            preferences.saveGitHubUpdateSettings(
-                repo = normalizedRepo,
-                token = token,
-                includePreReleases = includePreReleases,
-                autoCheckUpdates = autoCheckUpdates
-            )
-            preferences.setDismissedUpdateTag("")
-            checkForGitHubUpdates(
-                manual = true,
-                explicitRepo = normalizedRepo,
-                explicitToken = token,
-                explicitIncludePre = includePreReleases
-            )
-        }
     }
 
     fun scanForGitHubUpdatesManually() {
@@ -971,7 +1066,8 @@ class SettingsViewModel(
         val checkState: UpdateCheckState,
         val showDialog: Boolean,
         val downloadState: ApkUpdateDownloadState,
-        val whatsNewSplash: WhatsNewSplashContent?
+        val whatsNewSplash: WhatsNewSplashContent?,
+        val onboardingState: OnboardingSessionState
     )
 
     private data class SettingsMaintenanceSlice(

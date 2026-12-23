@@ -1,10 +1,13 @@
 package com.example.feature.settings
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -16,19 +19,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,12 +42,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -170,25 +181,96 @@ fun SettingsToggleSwitch(
     enabled: Boolean = true,
     accentColor: Color = SettingsAccent
 ) {
-    Switch(
-        checked = checked,
-        onCheckedChange = onCheckedChange,
-        enabled = enabled,
-        modifier = modifier,
-        colors = SwitchDefaults.colors(
-            checkedThumbColor = ObsidianDeck,
-            checkedTrackColor = accentColor,
-            checkedBorderColor = accentColor,
-            uncheckedThumbColor = TextSecondary,
-            uncheckedTrackColor = SlateElevated,
-            uncheckedBorderColor = HairlineBorder,
-            disabledCheckedThumbColor = ObsidianDeck.copy(alpha = 0.6f),
-            disabledCheckedTrackColor = accentColor.copy(alpha = 0.35f),
-            disabledUncheckedThumbColor = TextMuted,
-            disabledUncheckedTrackColor = SlateCard,
-            disabledUncheckedBorderColor = HairlineBorder.copy(alpha = 0.5f)
-        )
+    val trackShape = RoundedCornerShape(999.dp)
+    val trackBg by animateColorAsState(
+        targetValue = when {
+            checked && enabled -> accentColor.copy(alpha = 0.88f)
+            checked -> accentColor.copy(alpha = 0.35f)
+            enabled -> Color(0xFF0A0F1A)
+            else -> SlateCard.copy(alpha = 0.72f)
+        },
+        animationSpec = tween(durationMillis = 160),
+        label = "console_switch_track"
     )
+    val trackBorder by animateColorAsState(
+        targetValue = when {
+            checked && enabled -> accentColor
+            checked -> accentColor.copy(alpha = 0.45f)
+            enabled -> Color.White.copy(alpha = 0.16f)
+            else -> HairlineBorder.copy(alpha = 0.45f)
+        },
+        animationSpec = tween(durationMillis = 160),
+        label = "console_switch_border"
+    )
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 23.dp else 3.dp,
+        animationSpec = spring(
+            dampingRatio = 0.65f,
+            stiffness = 500f
+        ),
+        label = "console_switch_thumb_offset"
+    )
+    val semanticModifier = if (onCheckedChange != null) {
+        Modifier.toggleable(
+            value = checked,
+            enabled = enabled,
+            role = Role.Switch,
+            onValueChange = onCheckedChange
+        )
+    } else {
+        Modifier.semantics {
+            role = Role.Switch
+            toggleableState = ToggleableState(checked)
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .size(width = 46.dp, height = 26.dp)
+            .clip(trackShape)
+            .background(trackBg)
+            .border(BorderStroke(1.dp, trackBorder), trackShape)
+            .drawWithContent {
+                drawContent()
+                // Subtle top inner highlight or recessed glow
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = if (checked && enabled) 0.30f else 0.12f),
+                            Color.Transparent
+                        )
+                    ),
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, 1.dp.toPx())
+                )
+            }
+            .then(semanticModifier),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.verticalGradient(
+                        colors = when {
+                            checked && enabled -> listOf(Color(0xFFFFFFFF), Color(0xFFD5DCE8))
+                            enabled -> listOf(Color(0xFFC0CAD9), Color(0xFF7B879B))
+                            else -> listOf(TextMuted.copy(alpha = 0.65f), TextMuted.copy(alpha = 0.45f))
+                        }
+                    )
+                )
+                .border(
+                    BorderStroke(
+                        width = 0.75.dp,
+                        color = if (checked && enabled) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.35f)
+                    ),
+                    CircleShape
+                )
+        )
+    }
 }
 
 /**
@@ -244,6 +326,20 @@ fun SettingsOptionPill(
             .bringIntoViewRequester(bringIntoViewRequester)
             .heightIn(min = 38.dp)
             .clip(shape)
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = if (selected || isSubFocused) 0.28f else 0.12f),
+                            Color.Transparent
+                        )
+                    ),
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, 1.dp.toPx())
+                )
+            }
             .semantics { this.selected = selected }
             .clickable(role = Role.Tab, onClick = onClick)
     ) {
@@ -312,7 +408,22 @@ fun <T> SettingsTopPillsBar(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(SlateCard.copy(alpha = 0.72f))
+            .background(Color(0xFF0A0F1A).copy(alpha = 0.76f))
+            .border(BorderStroke(0.75.dp, Color.White.copy(alpha = 0.10f)), RoundedCornerShape(12.dp))
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = 0.14f),
+                            Color.Transparent
+                        )
+                    ),
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, 0.85.dp.toPx())
+                )
+            }
             .padding(horizontal = 6.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -416,17 +527,44 @@ private fun SettingsShoulderCapBadge(
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(7.dp)
-    Surface(
-        shape = shape,
-        color = if (enabled) SlateElevated else SlateCard,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (enabled) accentColor.copy(alpha = 0.55f) else HairlineBorder.copy(alpha = 0.4f)
-        ),
+    Box(
         modifier = Modifier
             .alpha(if (enabled) 1f else 0.42f)
             .clip(shape)
-            .clickable(enabled = enabled, onClick = onClick)
+            .background(
+                Brush.verticalGradient(
+                    colors = if (enabled) {
+                        listOf(Color(0xFF202A3E), Color(0xFF0E1422))
+                    } else {
+                        listOf(SlateCard, Color(0xFF0A0F18))
+                    }
+                )
+            )
+            .border(
+                BorderStroke(
+                    width = 1.dp,
+                    color = if (enabled) accentColor.copy(alpha = 0.58f) else HairlineBorder.copy(alpha = 0.4f)
+                ),
+                shape
+            )
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        listOf(Color.Transparent, Color.White.copy(alpha = if (enabled) 0.30f else 0.10f), Color.Transparent)
+                    ),
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, 1.dp.toPx())
+                )
+                val bevelH = 1.6.dp.toPx()
+                drawRect(
+                    color = Color.Black.copy(alpha = 0.50f),
+                    topLeft = Offset(0f, size.height - bevelH),
+                    size = Size(size.width, bevelH)
+                )
+            }
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
@@ -435,7 +573,7 @@ private fun SettingsShoulderCapBadge(
                 letterSpacing = 0.4.sp
             ),
             color = if (enabled) accentColor else TextMuted,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+            modifier = Modifier.padding(start = 7.dp, end = 7.dp, top = 4.dp, bottom = 5.dp)
         )
     }
 }
@@ -494,6 +632,22 @@ fun SettingsActionButton(
         modifier = modifier
             .heightIn(min = 40.dp)
             .clip(shape)
+            .drawWithContent {
+                drawContent()
+                if (enabled) {
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            listOf(
+                                Color.Transparent,
+                                Color.White.copy(alpha = if (style == SettingsActionButtonStyle.PRIMARY) 0.36f else 0.18f),
+                                Color.Transparent
+                            )
+                        ),
+                        topLeft = Offset.Zero,
+                        size = Size(size.width, 1.dp.toPx())
+                    )
+                }
+            }
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
     ) {
         Row(

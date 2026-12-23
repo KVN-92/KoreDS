@@ -1,6 +1,7 @@
 package com.example.feature.emulator
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -28,9 +29,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +41,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.launcher.EmulatorInventorySnapshot
+import com.example.data.launcher.ObtainiumEmulationPackCatalog
+import com.example.data.launcher.ObtainiumPackSnapshot
 import com.example.feature.settings.SettingsActionButton
 import com.example.feature.settings.SettingsActionButtonStyle
 import com.example.feature.shell.GridNavEvent
@@ -58,13 +60,13 @@ import com.example.ui.components.KoreConsoleIconPill
 import com.example.ui.components.KoreConsoleTokens
 import com.example.ui.components.KoreDialog
 import com.example.ui.theme.CloudEmerald
+import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.KoreAmber
 import com.example.ui.theme.LocalKoreOsTheme
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.HapticHelper
 import androidx.compose.foundation.background
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -81,9 +83,13 @@ import kotlinx.coroutines.flow.SharedFlow
 fun EmulatorInspectorDialog(
     inventory: EmulatorInventorySnapshot,
     isScanning: Boolean,
+    packSnapshot: ObtainiumPackSnapshot = ObtainiumPackSnapshot.empty(),
     maxContentHeight: Dp = 440.dp,
     hapticsEnabled: Boolean = true,
     gridNavEvents: SharedFlow<GridNavEvent> = remember { MutableSharedFlow() },
+    onRevokeConfirmedCore: (String) -> Unit = {},
+    onClearConfirmedCores: () -> Unit = {},
+    onExternalInstallAction: () -> Unit = {},
     onRescanNow: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -260,24 +266,58 @@ fun EmulatorInspectorDialog(
 
                     // Section 2: Detected RetroArch Cores
                     item(key = "sec_ra_cores") {
-                        Text(
-                            text = "DETECTED DOWNLOADED RETROARCH CORES (${inventory.detectedCores.size})",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = CloudEmerald,
-                            modifier = Modifier.padding(top = 6.dp)
-                        )
+                        val hasConfirmedCores = inventory.detectedCores.any { it.isUserConfirmed }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "DETECTED DOWNLOADED RETROARCH CORES (${inventory.detectedCores.size})",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = CloudEmerald,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (hasConfirmedCores) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = HardcoreGold.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, HardcoreGold.copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .clickable(onClick = onClearConfirmedCores)
+                                        .testTag("inspector_clear_confirmed_cores")
+                                ) {
+                                    Text(
+                                        text = "Clear Confirmed",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = HardcoreGold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                     if (inventory.detectedCores.isEmpty()) {
                         item(key = "no_ra_cores") {
-                            InspectorEmptyCard("No downloaded RetroArch core metadata found yet. Download cores inside RetroArch or browse a core file directly.")
+                            InspectorEmptyCard("No downloaded RetroArch core metadata found yet. Download cores inside RetroArch or confirm an installed core from the picker.")
                         }
                     } else {
                         items(inventory.detectedCores, key = { "insp_core_${it.coreFileName}" }) { core ->
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = KoreConsoleTokens.GlassTop.copy(alpha = 0.72f),
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (core.isUserConfirmed) {
+                                        HardcoreGold.copy(alpha = 0.45f)
+                                    } else {
+                                        Color.White.copy(alpha = 0.08f)
+                                    }
+                                ),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -287,15 +327,27 @@ fun EmulatorInspectorDialog(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = core.displayName,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium,
-                                            color = TextPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = core.displayName,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = TextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            if (core.isUserConfirmed) {
+                                                MiniRecBadge("CONFIRMED BY YOU", HardcoreGold)
+                                            }
+                                        }
                                         Text(
                                             text = "${core.coreFileName} • ${core.source}",
                                             style = MaterialTheme.typography.labelSmall,
@@ -304,13 +356,36 @@ fun EmulatorInspectorDialog(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    if (core.consoleSlugs.isNotEmpty()) {
-                                        Text(
-                                            text = core.consoleSlugs.take(3).joinToString("/") { it.uppercase() },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = osAccent,
-                                            fontWeight = FontWeight.Bold
-                                        )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (core.consoleSlugs.isNotEmpty()) {
+                                            Text(
+                                                text = core.consoleSlugs.take(3).joinToString("/") { it.uppercase() },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = osAccent,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        if (core.isUserConfirmed) {
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = HardcoreGold.copy(alpha = 0.14f),
+                                                border = BorderStroke(1.dp, HardcoreGold.copy(alpha = 0.45f)),
+                                                modifier = Modifier
+                                                    .clickable { onRevokeConfirmedCore(core.coreFileName) }
+                                                    .testTag("inspector_revoke_core_${core.coreFileName}")
+                                            ) {
+                                                Text(
+                                                    text = "Revoke",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = HardcoreGold,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -376,6 +451,66 @@ fun EmulatorInspectorDialog(
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
+                            }
+                        }
+                    }
+
+                    // Section 4: Obtainium Emulation Pack status & attribution
+                    item(key = "sec_obtainium_pack") {
+                        Text(
+                            text = "SIDELOAD EMULATOR PACK",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = osAccent,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
+                    item(key = "obtainium_pack_status_card") {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = KoreConsoleTokens.GlassTop.copy(alpha = 0.72f),
+                            border = BorderStroke(1.dp, osAccent.copy(alpha = 0.28f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("inspector_obtainium_pack_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "${packSnapshot.sourceLabel} • ${packSnapshot.emulatorApps.size} curated emulators",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = if (inventory.isObtainiumInstalled) {
+                                        "Obtainium installed ✓ (1-tap import ready)"
+                                    } else {
+                                        "Obtainium not installed (opens official releases)"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (inventory.isObtainiumInstalled) CloudEmerald else TextSecondary
+                                )
+                                ObtainiumPackAttributionFooter(
+                                    packVersionTag = packSnapshot.versionTag,
+                                    isObtainiumInstalled = inventory.isObtainiumInstalled,
+                                    onOpenFullPack = {
+                                        launchExternalUrl(
+                                            context = context,
+                                            url = ObtainiumEmulationPackCatalog.OBTAINIUM_RELEASES_URL,
+                                            onExternalAction = onExternalInstallAction
+                                        )
+                                    },
+                                    onGetObtainium = {
+                                        launchExternalUrl(
+                                            context = context,
+                                            url = ObtainiumEmulationPackCatalog.OBTAINIUM_APP_URL,
+                                            onExternalAction = onExternalInstallAction
+                                        )
+                                    }
+                                )
                             }
                         }
                     }
