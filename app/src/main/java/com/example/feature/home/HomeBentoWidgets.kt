@@ -181,7 +181,7 @@ internal fun HomeCompactPill(
     border: BorderStroke,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    shape: Shape = RoundedCornerShape(999.dp),
+    shape: Shape = com.example.ui.theme.KoreHardwareShapes.Button,
     content: @Composable () -> Unit
 ) {
     Surface(
@@ -197,8 +197,8 @@ internal fun HomeCompactPill(
 }
 
 /**
- * Unified Obsidian Bento card container with frosted glass vertical gradient, subtle accent
- * corner glow, luminous focus halo, long-press to enter Edit Mode, and snappy Edit Mode controls.
+ * Unified Matte Anodized Carbon Bento card container with chamfered hardware cut,
+ * subtle accent corner glow, optical focus reticle, long-press to enter Edit Mode.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -218,12 +218,12 @@ fun HomeBentoCard(
     content: @Composable () -> Unit
 ) {
     val osAccent = LocalKoreOsTheme.current.accent
-    val shape = RoundedCornerShape(14.dp)
+    val shape = com.example.ui.theme.KoreHardwareShapes.Panel
     val bgBrush = if (useTransparentCards) {
         Brush.verticalGradient(
             colors = listOf(
-                KoreConsoleTokens.GlassTop.copy(alpha = 0.78f),
-                KoreConsoleTokens.GlassBottom.copy(alpha = 0.88f)
+                KoreConsoleTokens.GlassTop.copy(alpha = 0.84f),
+                KoreConsoleTokens.GlassBottom.copy(alpha = 0.92f)
             )
         )
     } else {

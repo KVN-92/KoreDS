@@ -27,13 +27,10 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -431,124 +428,102 @@ fun GitHubUpdateDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
+                com.example.feature.settings.SettingsActionButton(
+                    label = stringResource(R.string.update_open_github),
+                    icon = Icons.AutoMirrored.Filled.OpenInNew,
+                    style = com.example.feature.settings.SettingsActionButtonStyle.SECONDARY,
                     onClick = { openSafeUrl(release.htmlUrl) },
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.update_open_github))
-                }
+                    modifier = Modifier.heightIn(min = 42.dp)
+                )
 
                 when {
                     downloadingState != null -> {
-                        OutlinedButton(
+                        com.example.feature.settings.SettingsActionButton(
+                            label = stringResource(R.string.update_cancel_download),
+                            icon = Icons.Default.Cancel,
+                            style = com.example.feature.settings.SettingsActionButtonStyle.DANGER,
                             onClick = onCancelDownload,
                             modifier = Modifier
-                                .height(48.dp)
+                                .heightIn(min = 42.dp)
                                 .testTag("github_cancel_download_button")
-                        ) {
-                            Icon(Icons.Default.Cancel, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.update_cancel_download))
-                        }
+                        )
                     }
 
                     readyState != null && !canInstallApps -> {
-                        Button(
+                        com.example.feature.settings.SettingsActionButton(
+                            label = stringResource(R.string.update_allow_unknown_sources),
+                            icon = Icons.Default.Security,
+                            style = com.example.feature.settings.SettingsActionButtonStyle.PRIMARY,
+                            accentColor = HardcoreGold,
                             onClick = {
                                 val permIntent = GitHubUpdateClient.createUnknownSourcesSettingsIntent(context)
                                 runCatching { unknownSourcesLauncher.launch(permIntent) }
                             },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = HardcoreGold,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            ),
                             modifier = Modifier
-                                .height(48.dp)
+                                .heightIn(min = 42.dp)
                                 .testTag("github_allow_installs_button")
-                        ) {
-                            Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.update_allow_unknown_sources))
-                        }
+                        )
                     }
 
                     readyState != null -> {
                         if (hasSignatureMismatch) {
-                            OutlinedButton(
+                            com.example.feature.settings.SettingsActionButton(
+                                label = "App Info (Uninstall Old Key)",
+                                style = com.example.feature.settings.SettingsActionButtonStyle.SECONDARY,
                                 onClick = {
                                     runCatching {
                                         context.startActivity(GitHubUpdateClient.createAppDetailsSettingsIntent(context))
                                     }
                                 },
                                 modifier = Modifier
-                                    .height(48.dp)
+                                    .heightIn(min = 42.dp)
                                     .testTag("github_open_app_info_button")
-                            ) {
-                                Text("App Info (Uninstall Old Key)")
-                            }
+                            )
                         }
-                        Button(
+                        com.example.feature.settings.SettingsActionButton(
+                            label = stringResource(R.string.update_install_now),
+                            icon = Icons.Default.InstallMobile,
+                            style = com.example.feature.settings.SettingsActionButtonStyle.PRIMARY,
+                            accentColor = CloudEmerald,
                             onClick = {
                                 launchSystemApkInstaller(
                                     apkPath = readyState.apkFilePath,
                                     bypassSignatureWarning = hasSignatureMismatch
                                 )
                             },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = CloudEmerald,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            ),
                             modifier = Modifier
-                                .height(48.dp)
+                                .heightIn(min = 42.dp)
                                 .testTag("github_install_apk_button")
-                        ) {
-                            Icon(Icons.Default.InstallMobile, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.update_install_now))
-                        }
+                        )
                     }
 
                     release.hasDownloadableApk -> {
-                        Button(
+                        com.example.feature.settings.SettingsActionButton(
+                            label = stringResource(R.string.update_download_apk),
+                            icon = Icons.Default.Download,
+                            style = com.example.feature.settings.SettingsActionButtonStyle.PRIMARY,
+                            accentColor = CloudEmerald,
                             onClick = { onStartDownload(release) },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = CloudEmerald,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            ),
                             modifier = Modifier
-                                .height(48.dp)
+                                .heightIn(min = 42.dp)
                                 .testTag("github_download_apk_button")
-                        ) {
-                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.update_download_apk))
-                        }
+                        )
                     }
 
                     else -> {
-                        Button(
+                        com.example.feature.settings.SettingsActionButton(
+                            label = stringResource(R.string.update_open_github),
+                            icon = Icons.Default.Download,
+                            style = com.example.feature.settings.SettingsActionButtonStyle.PRIMARY,
+                            accentColor = CloudEmerald,
                             onClick = {
                                 openSafeUrl(release.preferredBrowserUrl())
                                 onDismiss()
                             },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = CloudEmerald,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            ),
                             modifier = Modifier
-                                .height(48.dp)
+                                .heightIn(min = 42.dp)
                                 .testTag("github_download_apk_button")
-                        ) {
-                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.update_open_github))
-                        }
+                        )
                     }
                 }
             }

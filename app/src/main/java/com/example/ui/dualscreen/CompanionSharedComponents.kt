@@ -67,8 +67,11 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.remote.RaAchievementItem
 import com.example.ui.theme.HardcoreGold
+import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.KoreHardwareShapes
 import com.example.ui.theme.LocalKoreOsTheme
 import com.example.ui.theme.SoftcoreSky
+import com.example.ui.theme.SpaceGroteskDisplayFamily
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -76,19 +79,19 @@ import com.example.util.HapticHelper
 import coil.request.ImageRequest
 
 /**
- * Shared atmospheric Obsidian glass tokens used across the Launcher Companion Deck and
- * the In-Game Companion Deck so every surface, rim, and pill matches KoreDS's console chrome.
+ * Shared Matte Anodized Carbon tokens used across the Launcher Companion Deck and
+ * the In-Game Companion Deck so Screen 2 feels like a unified tactile 3DS/PS5 console desk.
  */
 object CompanionGlassTokens {
-    val CanvasTop = Color(0xFF0E131E)
-    val CanvasBottom = Color(0xFF07090F)
-    val DeepScrim = Color(0xFF06080D)
-    val PanelTop = Color(0xFF141B2B)
-    val PanelBottom = Color(0xFF0B0F18)
-    val SheetTop = Color(0xFF121826)
-    val SheetBottom = Color(0xFF0A0D14)
-    val TrackBg = Color(0xFF171E2E)
-    val SegmentedTrack = Color(0xFF0B0F19)
+    val CanvasTop = Color(0xFF0B0D12)
+    val CanvasBottom = Color(0xFF050608)
+    val DeepScrim = Color(0xFF030406)
+    val PanelTop = Color(0xFF14171F)
+    val PanelBottom = Color(0xFF0C0E13)
+    val SheetTop = Color(0xFF151821)
+    val SheetBottom = Color(0xFF0B0D12)
+    val TrackBg = Color(0xFF0A0C10)
+    val SegmentedTrack = Color(0xFF07080B)
 }
 
 /**
@@ -285,7 +288,7 @@ fun BlurredArtworkBackdrop(
 }
 
 /**
- * Translucent Obsidian Console Glass card with luminous vertical gradient hairline rim.
+ * Matte Anodized Carbon card with chamfered hardware cut and luminous gradient rim.
  */
 @Composable
 fun CompanionGlassCard(
@@ -297,14 +300,16 @@ fun CompanionGlassCard(
     borderAccentAlpha: Float = 0.28f,
     contentPadding: PaddingValues = PaddingValues(8.dp),
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(5.dp),
+    shape: Shape = KoreHardwareShapes.Panel,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(cornerRadius)
+    @Suppress("UNUSED_EXPRESSION")
+    cornerRadius
     val bgBrush = if (frosted) {
         Brush.verticalGradient(
             colors = listOf(
-                CompanionGlassTokens.PanelTop.copy(alpha = 0.82f),
-                CompanionGlassTokens.PanelBottom.copy(alpha = 0.90f)
+                CompanionGlassTokens.PanelTop.copy(alpha = 0.86f),
+                CompanionGlassTokens.PanelBottom.copy(alpha = 0.94f)
             )
         )
     } else {
@@ -337,7 +342,7 @@ fun CompanionGlassCard(
                     brush = Brush.horizontalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            Color.White.copy(alpha = 0.20f),
+                            Color.White.copy(alpha = 0.18f),
                             Color.Transparent
                         )
                     ),
@@ -355,7 +360,7 @@ fun CompanionGlassCard(
 }
 
 /**
- * Compact 30–32.dp pill control built on a non-interactive Surface + .clip().clickable()
+ * Compact 30–32.dp chamfered hardware key control built on a non-interactive Surface + .clip().clickable()
  * so Material 3 does not inject hidden 48.dp touch-target margins into tight handheld chrome.
  */
 @Composable
@@ -374,12 +379,12 @@ fun CompanionSlimPill(
     touchOnly: Boolean = true,
     role: Role = Role.Button
 ) {
-    val shape = CircleShape
+    val shape = KoreHardwareShapes.Button
     val bgColor by animateColorAsState(
         targetValue = when {
             containerColor != null -> containerColor
             selected -> accentColor.copy(alpha = 0.20f)
-            else -> CompanionGlassTokens.PanelTop.copy(alpha = 0.78f)
+            else -> CompanionGlassTokens.PanelTop.copy(alpha = 0.84f)
         },
         animationSpec = tween(140),
         label = "companion_pill_bg"
@@ -426,6 +431,7 @@ fun CompanionSlimPill(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = if (selected) SpaceGroteskDisplayFamily else MaterialTheme.typography.labelSmall.fontFamily,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                     fontSize = 11.sp
                 ),
@@ -437,14 +443,15 @@ fun CompanionSlimPill(
             if (countBadge != null && countBadge > 0) {
                 Box(
                     modifier = Modifier
-                        .clip(CircleShape)
+                        .clip(KoreHardwareShapes.Tag)
                         .background(if (selected) accentColor.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.10f))
                         .padding(horizontal = 4.dp, vertical = 1.dp)
                 ) {
                     Text(
                         text = countBadge.toString(),
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             fontFeatureSettings = "tnum"
                         ),
@@ -458,7 +465,7 @@ fun CompanionSlimPill(
 }
 
 /**
- * Compact circular icon-only pill button (28–32.dp) without Material 3's 48.dp IconButton bloat.
+ * Compact chamfered icon-only key button (28–32.dp) without Material 3's 48.dp IconButton bloat.
  */
 @Composable
 fun CompanionIconPillButton(
@@ -474,15 +481,16 @@ fun CompanionIconPillButton(
     enabled: Boolean = true,
     touchOnly: Boolean = true
 ) {
-    val bgColor = if (selected) accentColor.copy(alpha = 0.22f) else CompanionGlassTokens.PanelTop.copy(alpha = 0.78f)
+    val keyShape = KoreHardwareShapes.Keycap
+    val bgColor = if (selected) accentColor.copy(alpha = 0.22f) else CompanionGlassTokens.PanelTop.copy(alpha = 0.84f)
     val borderColor = if (selected) accentColor.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.12f)
     Surface(
-        shape = CircleShape,
+        shape = keyShape,
         color = bgColor,
         border = BorderStroke(1.dp, borderColor),
         modifier = modifier
             .size(size)
-            .clip(CircleShape)
+            .clip(keyShape)
             .then(if (touchOnly) Modifier.focusProperties { canFocus = false } else Modifier)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
     ) {
@@ -498,7 +506,7 @@ fun CompanionIconPillButton(
 }
 
 /**
- * Unified 32.dp frosted capsule segmented control for filter tabs and mode switchers.
+ * Unified 32.dp chamfered segmented control for filter tabs and mode switchers.
  */
 @Composable
 fun <T> CompanionSegmentedBar(
@@ -514,7 +522,7 @@ fun <T> CompanionSegmentedBar(
     height: Dp = 32.dp,
     scrollable: Boolean = false
 ) {
-    val shape = CircleShape
+    val shape = KoreHardwareShapes.Button
     val rowModifier = if (scrollable) {
         Modifier
             .horizontalScroll(rememberScrollState())
@@ -526,7 +534,7 @@ fun <T> CompanionSegmentedBar(
     }
     Surface(
         shape = shape,
-        color = CompanionGlassTokens.SegmentedTrack.copy(alpha = 0.85f),
+        color = CompanionGlassTokens.SegmentedTrack.copy(alpha = 0.90f),
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
         modifier = modifier.height(height)
     ) {
@@ -588,8 +596,9 @@ fun <T> CompanionSegmentedBar(
                                 Text(
                                     text = count.toString(),
                                     style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFamily,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 11.5.sp,
+                                        fontSize = 11.sp,
                                         fontFeatureSettings = "tnum"
                                     ),
                                     color = if (isSelected) itemAccent else TextMuted,
@@ -605,7 +614,7 @@ fun <T> CompanionSegmentedBar(
 }
 
 /**
- * Rounded glowing capsule progress meter inspired by QuickSettingsBladeOverlay's BladeCapsuleSlider.
+ * Sharp chamfered progress laser meter matching the primary OS progress style.
  */
 @Composable
 fun CompanionCapsuleProgressBar(
@@ -615,6 +624,7 @@ fun CompanionCapsuleProgressBar(
     trackColor: Color = CompanionGlassTokens.TrackBg,
     height: Dp = 7.dp
 ) {
+    val barShape = KoreHardwareShapes.Tag
     val clamped by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
         animationSpec = tween(220),
@@ -624,7 +634,7 @@ fun CompanionCapsuleProgressBar(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .clip(CircleShape)
+            .clip(barShape)
             .background(trackColor)
     ) {
         if (clamped > 0f) {
@@ -632,7 +642,7 @@ fun CompanionCapsuleProgressBar(
                 modifier = Modifier
                     .fillMaxHeight()
                     .fillMaxWidth(clamped)
-                    .clip(CircleShape)
+                    .clip(barShape)
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
@@ -645,9 +655,8 @@ fun CompanionCapsuleProgressBar(
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
-                        .padding(end = (height * 0.2f).coerceAtLeast(1.dp))
-                        .size((height * 0.6f).coerceAtLeast(2.dp))
-                        .clip(CircleShape)
+                        .width(2.dp)
+                        .fillMaxHeight()
                         .background(Color.White.copy(alpha = 0.85f))
                 )
             }
@@ -656,7 +665,7 @@ fun CompanionCapsuleProgressBar(
 }
 
 /**
- * Compact frosted telemetry metric tile with uppercase label and tabular bold value.
+ * Compact carbon telemetry metric tile with uppercase monospace label and tabular bold value.
  */
 @Composable
 fun CompanionMetricTile(
@@ -666,7 +675,7 @@ fun CompanionMetricTile(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     sublabel: String? = null,
-    shape: Shape = RoundedCornerShape(11.dp)
+    shape: Shape = KoreHardwareShapes.Button
 ) {
     Surface(
         shape = shape,

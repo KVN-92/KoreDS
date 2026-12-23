@@ -978,18 +978,18 @@ fun MainAppDeck(
                             val movingRight = targetState.ordinal >= initialState.ordinal
                             (
                                 slideInHorizontally(
-                                    animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing),
+                                    animationSpec = tween(durationMillis = 175, easing = FastOutSlowInEasing),
                                     initialOffsetX = { fullWidth ->
-                                        if (movingRight) fullWidth / 8 else -fullWidth / 8
+                                        if (movingRight) fullWidth / 10 else -fullWidth / 10
                                     }
-                                ) + fadeIn(animationSpec = tween(durationMillis = 190))
+                                ) + fadeIn(animationSpec = tween(durationMillis = 160))
                                 ).togetherWith(
                                 slideOutHorizontally(
-                                    animationSpec = tween(durationMillis = 175, easing = FastOutSlowInEasing),
+                                    animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
                                     targetOffsetX = { fullWidth ->
-                                        if (movingRight) -fullWidth / 8 else fullWidth / 8
+                                        if (movingRight) -fullWidth / 10 else fullWidth / 10
                                     }
-                                ) + fadeOut(animationSpec = tween(durationMillis = 135))
+                                ) + fadeOut(animationSpec = tween(durationMillis = 120))
                             )
                         }
                     },

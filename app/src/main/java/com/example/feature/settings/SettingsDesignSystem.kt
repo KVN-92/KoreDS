@@ -28,7 +28,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,13 +59,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.KoreConsoleTokens
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HairlineBorder
+import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.KoreHardwareShapes
 import com.example.ui.theme.LocalKoreOsTheme
 import com.example.ui.theme.ObsidianDeck
 import com.example.ui.theme.SlateCard
 import com.example.ui.theme.SlateElevated
+import com.example.ui.theme.SpaceGroteskDisplayFamily
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -181,15 +185,16 @@ fun SettingsToggleSwitch(
     enabled: Boolean = true,
     accentColor: Color = SettingsAccent
 ) {
-    val trackShape = RoundedCornerShape(999.dp)
+    val trackShape = KoreHardwareShapes.Tag
+    val thumbShape = CutCornerShape(3.dp)
     val trackBg by animateColorAsState(
         targetValue = when {
-            checked && enabled -> accentColor.copy(alpha = 0.88f)
-            checked -> accentColor.copy(alpha = 0.35f)
-            enabled -> Color(0xFF0A0F1A)
-            else -> SlateCard.copy(alpha = 0.72f)
+            checked && enabled -> accentColor.copy(alpha = 0.24f)
+            checked -> accentColor.copy(alpha = 0.14f)
+            enabled -> KoreConsoleTokens.SegmentedTrack
+            else -> SlateCard.copy(alpha = 0.65f)
         },
-        animationSpec = tween(durationMillis = 160),
+        animationSpec = tween(durationMillis = 150),
         label = "console_switch_track"
     )
     val trackBorder by animateColorAsState(
@@ -199,14 +204,14 @@ fun SettingsToggleSwitch(
             enabled -> Color.White.copy(alpha = 0.16f)
             else -> HairlineBorder.copy(alpha = 0.45f)
         },
-        animationSpec = tween(durationMillis = 160),
+        animationSpec = tween(durationMillis = 150),
         label = "console_switch_border"
     )
     val thumbOffset by animateDpAsState(
-        targetValue = if (checked) 23.dp else 3.dp,
+        targetValue = if (checked) 25.dp else 3.dp,
         animationSpec = spring(
-            dampingRatio = 0.65f,
-            stiffness = 500f
+            dampingRatio = 0.72f,
+            stiffness = 560f
         ),
         label = "console_switch_thumb_offset"
     )
@@ -226,18 +231,17 @@ fun SettingsToggleSwitch(
 
     Box(
         modifier = modifier
-            .size(width = 46.dp, height = 26.dp)
+            .size(width = 46.dp, height = 24.dp)
             .clip(trackShape)
             .background(trackBg)
             .border(BorderStroke(1.dp, trackBorder), trackShape)
             .drawWithContent {
                 drawContent()
-                // Subtle top inner highlight or recessed glow
                 drawRect(
                     brush = Brush.horizontalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            Color.White.copy(alpha = if (checked && enabled) 0.30f else 0.12f),
+                            Color.White.copy(alpha = if (checked && enabled) 0.24f else 0.10f),
                             Color.Transparent
                         )
                     ),
@@ -248,16 +252,27 @@ fun SettingsToggleSwitch(
             .then(semanticModifier),
         contentAlignment = Alignment.CenterStart
     ) {
+        // Recessed hardware LED indicator on left when engaged
+        if (checked) {
+            Box(
+                modifier = Modifier
+                    .offset(x = 8.dp)
+                    .size(4.5.dp)
+                    .clip(CircleShape)
+                    .background(if (enabled) accentColor else accentColor.copy(alpha = 0.4f))
+            )
+        }
+        // Brushed chamfered rectangular actuator thumb
         Box(
             modifier = Modifier
                 .offset(x = thumbOffset)
-                .size(20.dp)
-                .clip(CircleShape)
+                .size(18.dp)
+                .clip(thumbShape)
                 .background(
                     Brush.verticalGradient(
                         colors = when {
-                            checked && enabled -> listOf(Color(0xFFFFFFFF), Color(0xFFD5DCE8))
-                            enabled -> listOf(Color(0xFFC0CAD9), Color(0xFF7B879B))
+                            checked && enabled -> listOf(Color(0xFFFFFFFF), accentColor.copy(alpha = 0.85f))
+                            enabled -> listOf(Color(0xFFC5CCD8), Color(0xFF7D8596))
                             else -> listOf(TextMuted.copy(alpha = 0.65f), TextMuted.copy(alpha = 0.45f))
                         }
                     )
@@ -265,16 +280,24 @@ fun SettingsToggleSwitch(
                 .border(
                     BorderStroke(
                         width = 0.75.dp,
-                        color = if (checked && enabled) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.35f)
+                        color = if (checked && enabled) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.30f)
                     ),
-                    CircleShape
-                )
-        )
+                    thumbShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            // Precision machined center grip notch
+            Box(
+                modifier = Modifier
+                    .size(width = 1.dp, height = 8.dp)
+                    .background(Color.Black.copy(alpha = if (checked) 0.38f else 0.45f))
+            )
+        }
     }
 }
 
 /**
- * Unified selectable option pill used for segmented choices, presets, and filter selectors.
+ * Unified selectable option key used for segmented choices, presets, and filter selectors.
  * Sets Compose `selected` semantics so accessibility and Robolectric assertions stay accurate.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -296,13 +319,13 @@ fun SettingsOptionPill(
         }
     }
 
-    val shape = RoundedCornerShape(10.dp)
+    val shape = KoreHardwareShapes.Button
     val bgColor by animateColorAsState(
         targetValue = when {
             isSubFocused && selected -> accentColor.copy(alpha = 0.24f)
             selected -> accentColor.copy(alpha = 0.16f)
             isSubFocused -> accentColor.copy(alpha = 0.10f)
-            else -> SlateElevated.copy(alpha = 0.62f)
+            else -> KoreConsoleTokens.GlassTop.copy(alpha = 0.78f)
         },
         animationSpec = tween(durationMillis = 150),
         label = "settings_pill_bg"
@@ -332,7 +355,7 @@ fun SettingsOptionPill(
                     brush = Brush.horizontalGradient(
                         listOf(
                             Color.Transparent,
-                            Color.White.copy(alpha = if (selected || isSubFocused) 0.28f else 0.12f),
+                            Color.White.copy(alpha = if (selected || isSubFocused) 0.26f else 0.10f),
                             Color.Transparent
                         )
                     ),
@@ -367,12 +390,16 @@ fun SettingsOptionPill(
             )
             if (countBadge != null) {
                 Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = if (selected) accentColor.copy(alpha = 0.28f) else ObsidianDeck.copy(alpha = 0.65f)
+                    shape = KoreHardwareShapes.Tag,
+                    color = if (selected) accentColor.copy(alpha = 0.28f) else ObsidianDeck.copy(alpha = 0.72f)
                 ) {
                     Text(
                         text = countBadge.toString(),
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
                         color = if (selected) TextPrimary else TextMuted,
                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                     )
@@ -384,8 +411,6 @@ fun SettingsOptionPill(
 
 /**
  * Horizontal top pill strip controlled via L1/R1 (LB/RB) shoulder bumpers instead of D-pad Up.
- * Displays subtle LB/RB cap badges when [showShoulderBadges] is true and keeps the active pill
- * scrolled into view.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -403,13 +428,14 @@ fun <T> SettingsTopPillsBar(
     val activeIdx = items.indexOf(selectedItem).coerceAtLeast(0)
     val canStepLeft = activeIdx > 0
     val canStepRight = activeIdx < items.lastIndex
+    val barShape = KoreHardwareShapes.Button
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF0A0F1A).copy(alpha = 0.76f))
-            .border(BorderStroke(0.75.dp, Color.White.copy(alpha = 0.10f)), RoundedCornerShape(12.dp))
+            .clip(barShape)
+            .background(KoreConsoleTokens.SegmentedTrack.copy(alpha = 0.90f))
+            .border(BorderStroke(0.75.dp, Color.White.copy(alpha = 0.10f)), barShape)
             .drawWithContent {
                 drawContent()
                 drawRect(
@@ -457,7 +483,7 @@ fun <T> SettingsTopPillsBar(
                         runCatching { bringIntoViewRequester.bringIntoView() }
                     }
                 }
-                val shape = RoundedCornerShape(9.dp)
+                val shape = KoreHardwareShapes.Tag
                 val bg by animateColorAsState(
                     targetValue = if (isSelected) accentColor.copy(alpha = 0.20f) else Color.Transparent,
                     animationSpec = tween(durationMillis = 150),
@@ -488,6 +514,7 @@ fun <T> SettingsTopPillsBar(
                         Text(
                             text = labelFor(item),
                             style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = if (isSelected) SpaceGroteskDisplayFamily else MaterialTheme.typography.labelMedium.fontFamily,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                             ),
                             color = if (isSelected) TextPrimary else TextSecondary,
@@ -497,7 +524,11 @@ fun <T> SettingsTopPillsBar(
                         if (count != null) {
                             Text(
                                 text = count.toString(),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
                                 color = if (isSelected) accentColor else TextMuted
                             )
                         }
@@ -526,7 +557,7 @@ private fun SettingsShoulderCapBadge(
     accentColor: Color,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(7.dp)
+    val shape = KoreHardwareShapes.Keycap
     Box(
         modifier = Modifier
             .alpha(if (enabled) 1f else 0.42f)
@@ -534,9 +565,9 @@ private fun SettingsShoulderCapBadge(
             .background(
                 Brush.verticalGradient(
                     colors = if (enabled) {
-                        listOf(Color(0xFF202A3E), Color(0xFF0E1422))
+                        listOf(KoreConsoleTokens.GlassTop, KoreConsoleTokens.GlassBottom)
                     } else {
-                        listOf(SlateCard, Color(0xFF0A0F18))
+                        listOf(SlateCard, KoreConsoleTokens.DeepScrim)
                     }
                 )
             )
@@ -551,7 +582,7 @@ private fun SettingsShoulderCapBadge(
                 drawContent()
                 drawRect(
                     brush = Brush.horizontalGradient(
-                        listOf(Color.Transparent, Color.White.copy(alpha = if (enabled) 0.30f else 0.10f), Color.Transparent)
+                        listOf(Color.Transparent, Color.White.copy(alpha = if (enabled) 0.28f else 0.10f), Color.Transparent)
                     ),
                     topLeft = Offset.Zero,
                     size = Size(size.width, 1.dp.toPx())
@@ -569,7 +600,8 @@ private fun SettingsShoulderCapBadge(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = FontWeight.ExtraBold,
+                fontFamily = JetBrainsMonoFamily,
+                fontWeight = FontWeight.Bold,
                 letterSpacing = 0.4.sp
             ),
             color = if (enabled) accentColor else TextMuted,
@@ -579,7 +611,7 @@ private fun SettingsShoulderCapBadge(
 }
 
 /**
- * Unified console action button used across every Settings card and dialog.
+ * Unified console action button used across every Settings card, Updates, Login, and dialogs.
  */
 @Composable
 fun SettingsActionButton(
@@ -592,7 +624,7 @@ fun SettingsActionButton(
     isSubFocused: Boolean = false,
     accentColor: Color = SettingsAccent
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = KoreHardwareShapes.Button
     val (bgColor, contentColor, restingBorder) = when (style) {
         SettingsActionButtonStyle.PRIMARY -> Triple(
             accentColor,
@@ -600,7 +632,7 @@ fun SettingsActionButton(
             accentColor
         )
         SettingsActionButtonStyle.SECONDARY -> Triple(
-            SlateElevated.copy(alpha = 0.85f),
+            SlateElevated.copy(alpha = 0.88f),
             TextPrimary,
             HairlineBorder
         )
@@ -639,7 +671,7 @@ fun SettingsActionButton(
                         brush = Brush.horizontalGradient(
                             listOf(
                                 Color.Transparent,
-                                Color.White.copy(alpha = if (style == SettingsActionButtonStyle.PRIMARY) 0.36f else 0.18f),
+                                Color.White.copy(alpha = if (style == SettingsActionButtonStyle.PRIMARY) 0.34f else 0.16f),
                                 Color.Transparent
                             )
                         ),
@@ -666,7 +698,10 @@ fun SettingsActionButton(
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontFamily = SpaceGroteskDisplayFamily,
+                    fontWeight = FontWeight.Bold
+                ),
                 color = if (enabled) contentColor else TextMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -683,7 +718,7 @@ fun SettingsStatusBadge(
     icon: ImageVector? = null
 ) {
     Surface(
-        shape = RoundedCornerShape(8.dp),
+        shape = KoreHardwareShapes.Tag,
         color = accent.copy(alpha = 0.14f),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
         modifier = modifier
@@ -703,7 +738,10 @@ fun SettingsStatusBadge(
             }
             Text(
                 text = text,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold
+                ),
                 color = accent,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -779,9 +817,9 @@ fun SettingsInlineFeedbackBanner(
 ) {
     if (message.isNullOrBlank()) return
     Surface(
-        shape = RoundedCornerShape(9.dp),
+        shape = KoreHardwareShapes.Tag,
         color = accent.copy(alpha = 0.10f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.32f)),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.34f)),
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 4.dp)

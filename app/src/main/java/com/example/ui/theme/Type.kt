@@ -11,7 +11,28 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 
 /**
- * Distinctive geometric console display typeface for headlines & section titles.
+ * Bold geometric hardware display typeface for console titles, hero headlines, and tab headers.
+ */
+val SpaceGroteskDisplayFamily = FontFamily(
+    Font(R.font.space_grotesk_regular, FontWeight.Normal),
+    Font(R.font.space_grotesk_medium, FontWeight.Medium),
+    Font(R.font.space_grotesk_medium, FontWeight.SemiBold),
+    Font(R.font.space_grotesk_bold, FontWeight.Bold)
+)
+
+/**
+ * Precision monospace typeface for telemetry, clocks, battery %, Hz, ROM counts, keycaps,
+ * coordinates, and numbered hardware index tags.
+ */
+val JetBrainsMonoFamily = FontFamily(
+    Font(R.font.jetbrains_mono_regular, FontWeight.Normal),
+    Font(R.font.jetbrains_mono_medium, FontWeight.Medium),
+    Font(R.font.jetbrains_mono_semibold, FontWeight.SemiBold),
+    Font(R.font.jetbrains_mono_bold, FontWeight.Bold)
+)
+
+/**
+ * Distinctive geometric console display typeface preserved for existing callers.
  */
 val OutfitDisplayFamily = FontFamily(
     Font(R.font.outfit, FontWeight.Normal),
@@ -21,8 +42,7 @@ val OutfitDisplayFamily = FontFamily(
 )
 
 /**
- * Clean, modern, ultra-readable proportional sans-serif for body copy, card titles,
- * buttons, badges, and navigation labels across handhelds and phones.
+ * Clean, modern, ultra-readable proportional sans-serif for cozy body copy and descriptions.
  */
 val PlusJakartaSansFamily = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.Normal),
@@ -37,48 +57,57 @@ private val CenteredLineHeightStyle = LineHeightStyle(
     trim = LineHeightStyle.Trim.None
 )
 
+val KoreMonoStyle = TextStyle(
+    fontFamily = JetBrainsMonoFamily,
+    fontWeight = FontWeight.SemiBold,
+    fontFeatureSettings = "tnum",
+    platformStyle = CleanPlatformTextStyle,
+    lineHeightStyle = CenteredLineHeightStyle
+)
+
 val Typography = Typography(
     displaySmall = TextStyle(
-        fontFamily = OutfitDisplayFamily,
+        fontFamily = SpaceGroteskDisplayFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 32.sp,
-        lineHeight = 40.sp,
-        letterSpacing = (-0.4).sp,
+        lineHeight = 38.sp,
+        letterSpacing = (-0.6).sp,
         platformStyle = CleanPlatformTextStyle,
         lineHeightStyle = CenteredLineHeightStyle
     ),
     headlineLarge = TextStyle(
-        fontFamily = OutfitDisplayFamily,
+        fontFamily = SpaceGroteskDisplayFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
-        lineHeight = 36.sp,
-        letterSpacing = (-0.3).sp,
+        lineHeight = 34.sp,
+        letterSpacing = (-0.5).sp,
         platformStyle = CleanPlatformTextStyle,
         lineHeightStyle = CenteredLineHeightStyle
     ),
     headlineMedium = TextStyle(
-        fontFamily = OutfitDisplayFamily,
+        fontFamily = SpaceGroteskDisplayFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 22.sp,
-        lineHeight = 30.sp,
-        letterSpacing = (-0.2).sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.3).sp,
         platformStyle = CleanPlatformTextStyle,
         lineHeightStyle = CenteredLineHeightStyle
     ),
     headlineSmall = TextStyle(
-        fontFamily = OutfitDisplayFamily,
+        fontFamily = SpaceGroteskDisplayFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 19.sp,
-        lineHeight = 26.sp,
-        letterSpacing = (-0.1).sp,
+        lineHeight = 25.sp,
+        letterSpacing = (-0.2).sp,
         platformStyle = CleanPlatformTextStyle,
         lineHeightStyle = CenteredLineHeightStyle
     ),
     titleLarge = TextStyle(
-        fontFamily = OutfitDisplayFamily,
+        fontFamily = SpaceGroteskDisplayFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 18.sp,
-        lineHeight = 25.sp,
+        lineHeight = 24.sp,
+        letterSpacing = (-0.15).sp,
         platformStyle = CleanPlatformTextStyle,
         lineHeightStyle = CenteredLineHeightStyle
     ),

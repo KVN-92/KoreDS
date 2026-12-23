@@ -194,7 +194,17 @@ class HomeHubRobolectricTest {
         composeRule.onNodeWithTag("home_search_toggle_button").assertIsDisplayed()
         composeRule.onNodeWithTag("home_edit_toggle_button").assertIsDisplayed()
 
-        // Main + folded Companion/Auto widgets are all present in single-screen scroll
+        // Console OS Cinema Hero + lower frameless ribbon render on entry
+        composeRule.onNodeWithTag("home_cinema_hero").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_hero_ribbon").assertIsDisplayed()
+
+        // One-tap Resume button on Cinema Hero launches the most recent game
+        composeRule.onNodeWithTag("home_resume_last_game_button").performClick()
+        assertEquals("gba::metroid", resumedGameId)
+
+        // Opening the single-screen Hardware Utility Dock reveals Main + folded Companion/Auto widgets
+        composeRule.onNodeWithTag("home_utility_dock_toggle").performClick()
+        composeRule.onNodeWithTag("home_utility_dock").assertIsDisplayed()
         composeRule.onNodeWithTag("home_widget_card_w_recent").assertIsDisplayed()
         val weatherBounds = composeRule.onNodeWithTag("home_widget_card_w_weather").assertIsDisplayed()
             .fetchSemanticsNode().boundsInRoot
@@ -205,11 +215,7 @@ class HomeHubRobolectricTest {
             abs(weatherBounds.height - notesBounds.height) <= 2f
         )
 
-        // One-tap Resume Last Game pill launches most recent game
-        composeRule.onNodeWithTag("home_resume_last_game_button").performClick()
-        assertEquals("gba::metroid", resumedGameId)
-
-        // Direct on-Home checklist ticking works without opening sheet
+        // Direct on-Desk checklist ticking works without opening sheet
         composeRule.onNodeWithTag("home_notes_check_t1").performClick()
         assertTrue(hubState.config.notesPrefs.checklist.first().isDone)
 

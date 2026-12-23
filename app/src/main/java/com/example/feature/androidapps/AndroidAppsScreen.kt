@@ -81,6 +81,8 @@ import com.example.ui.components.computeScalablePagedGridSpec
 import com.example.ui.components.koreConsoleFocusHalo
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
+import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.KoreHardwareShapes
 import com.example.ui.theme.LocalKoreOsTheme
 import com.example.util.HapticHelper
 import com.example.util.UiSoundEffect
@@ -807,7 +809,7 @@ private fun AndroidAlphabetRail(
         }
     }
 
-    val railShape = RoundedCornerShape(14.dp)
+    val railShape = KoreHardwareShapes.Rail
     Box(
         modifier = modifier
             .koreConsoleFocusHalo(
@@ -819,14 +821,15 @@ private fun AndroidAlphabetRail(
                 restingBorderColor = Color.White.copy(alpha = 0.12f),
                 restingBorderWidth = 1.dp,
                 enableShimmer = false,
-                enable3dTilt = false
+                enable3dTilt = false,
+                enableReticleCorners = false
             )
             .clip(railShape)
             .background(
                 if (isRailFocused) {
-                    Color(0xFF141C2E).copy(alpha = 0.92f)
+                    KoreConsoleTokens.GlassTop.copy(alpha = 0.94f)
                 } else {
-                    Color(0xFF0C111D).copy(alpha = 0.72f)
+                    KoreConsoleTokens.GlassBottom.copy(alpha = 0.78f)
                 }
             )
             .onSizeChanged { railHeightPx = it.height.coerceAtLeast(1) }
@@ -861,7 +864,7 @@ private fun AndroidAlphabetRail(
                                     .padding(horizontal = 3.dp)
                                     .background(
                                         color = if (isRailFocused) accent else accent.copy(alpha = 0.28f),
-                                        shape = CircleShape
+                                        shape = KoreHardwareShapes.Tag
                                     )
                             } else {
                                 Modifier
@@ -872,12 +875,13 @@ private fun AndroidAlphabetRail(
                     Text(
                         text = letter.toString(),
                         style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFamily,
                             fontSize = 8.5.sp,
                             lineHeight = 9.sp,
-                            fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
                         ),
                         color = when {
-                            isSelected && isRailFocused -> Color(0xFF070A12)
+                            isSelected && isRailFocused -> Color(0xFF050608)
                             isSelected -> Color.White
                             else -> Color.White.copy(alpha = 0.80f)
                         },
@@ -904,7 +908,6 @@ private fun AndroidApp6x3Tile(
 ) {
     val iconBitmap = rememberAndroidAppIcon(app.packageName)
     val minCell = minOf(tileWidth, tileHeight)
-    val cornerRadius = (minCell * 0.16f).coerceIn(9.dp, 16.dp)
     val iconSize = (minCell * 0.46f).coerceIn(24.dp, 46.dp)
     val iconCorner = (iconSize * 0.24f).coerceIn(6.dp, 12.dp)
     val badgeIconSize = (minCell * 0.15f).coerceIn(9.dp, 13.dp)
@@ -917,21 +920,21 @@ private fun AndroidApp6x3Tile(
     }
 
     val osAccent = LocalKoreOsTheme.current.accent
-    val tileShape = RoundedCornerShape(cornerRadius)
+    val tileShape = KoreHardwareShapes.Panel
     val restingBorder = when {
         isPinned -> HardcoreGold.copy(alpha = 0.65f)
-        else -> Color.White.copy(alpha = 0.10f)
+        else -> Color.White.copy(alpha = 0.09f)
     }
 
     val topBg = if (isFocused) {
-        lerp(KoreConsoleTokens.GlassTop, osAccent, 0.24f).copy(alpha = 0.92f)
+        lerp(KoreConsoleTokens.GlassTop, osAccent, 0.20f).copy(alpha = 0.90f)
     } else {
-        KoreConsoleTokens.GlassTop.copy(alpha = 0.78f)
+        KoreConsoleTokens.GlassTop.copy(alpha = 0.68f)
     }
     val bottomBg = if (isFocused) {
-        lerp(KoreConsoleTokens.GlassBottom, osAccent, 0.10f).copy(alpha = 0.95f)
+        lerp(KoreConsoleTokens.GlassBottom, osAccent, 0.08f).copy(alpha = 0.94f)
     } else {
-        KoreConsoleTokens.GlassBottom.copy(alpha = 0.90f)
+        KoreConsoleTokens.GlassBottom.copy(alpha = 0.80f)
     }
 
     Box(
@@ -940,7 +943,7 @@ private fun AndroidApp6x3Tile(
                 focused = isFocused,
                 shape = tileShape,
                 accentColor = osAccent,
-                borderWidth = 2.dp,
+                borderWidth = 1.8.dp,
                 focusedScale = 1.03f,
                 restingBorderColor = restingBorder,
                 restingBorderWidth = 1.dp,
@@ -955,8 +958,8 @@ private fun AndroidApp6x3Tile(
     ) {
         if (letterBadge != null) {
             Surface(
-                color = if (isFocused) osAccent.copy(alpha = 0.28f) else Color(0xFF0A0F1A).copy(alpha = 0.78f),
-                shape = RoundedCornerShape(5.dp),
+                color = if (isFocused) osAccent.copy(alpha = 0.28f) else KoreConsoleTokens.DeepScrim.copy(alpha = 0.82f),
+                shape = KoreHardwareShapes.Tag,
                 border = BorderStroke(
                     0.8.dp,
                     if (isFocused) osAccent.copy(alpha = 0.80f) else osAccent.copy(alpha = 0.42f)
@@ -968,9 +971,10 @@ private fun AndroidApp6x3Tile(
                 Text(
                     text = letterBadge.toString(),
                     style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = JetBrainsMonoFamily,
                         fontSize = 8.5.sp,
                         lineHeight = 9.sp,
-                        fontWeight = FontWeight.ExtraBold
+                        fontWeight = FontWeight.Bold
                     ),
                     color = if (isFocused) Color.White else osAccent,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
@@ -1036,6 +1040,7 @@ private fun AndroidApp6x3Tile(
                         Text(
                             text = app.label.take(2).uppercase(Locale.US),
                             style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = JetBrainsMonoFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = labelFontSize
                             ),

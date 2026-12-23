@@ -31,11 +31,6 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Bluetooth
-import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -52,7 +47,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -74,11 +68,16 @@ import com.example.core.plugins.KoreTabDescriptor
 import com.example.data.local.FaceButtonLayout
 import com.example.system.DeviceQuickStatus
 import com.example.ui.components.KoreConsoleIconPill
+import com.example.ui.components.KoreConsoleTokens
+import com.example.ui.components.KoreOsIcons
 import com.example.ui.components.KorePercentageBatteryIcon
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
+import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.KoreHardwareShapes
 import com.example.ui.theme.LocalKoreOsTheme
+import com.example.ui.theme.SpaceGroteskDisplayFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.accentColorForTab
 import kotlinx.coroutines.delay
@@ -140,8 +139,8 @@ fun KoreUnifiedSlimTopBar(
             .background(
                 Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0.0f to Color(0xFF080C14).copy(alpha = 0.86f),
-                        0.68f to Color(0xFF080C14).copy(alpha = 0.44f),
+                        0.0f to Color(0xFF06070A).copy(alpha = 0.78f),
+                        0.68f to Color(0xFF06070A).copy(alpha = 0.36f),
                         1.0f to Color.Transparent
                     )
                 )
@@ -150,9 +149,9 @@ fun KoreUnifiedSlimTopBar(
                 drawLine(
                     brush = Brush.horizontalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.04f),
-                            animatedActiveAccent.copy(alpha = 0.24f),
-                            Color.White.copy(alpha = 0.04f)
+                            Color.Transparent,
+                            animatedActiveAccent.copy(alpha = 0.22f),
+                            Color.Transparent
                         )
                     ),
                     start = Offset(0f, size.height - 1f),
@@ -177,14 +176,15 @@ fun KoreUnifiedSlimTopBar(
                     }
                     if (pageBadgeText != null) {
                         Surface(
-                            color = Color(0xFF101624).copy(alpha = 0.78f),
-                            shape = RoundedCornerShape(999.dp),
-                            border = BorderStroke(1.dp, animatedActiveAccent.copy(alpha = 0.45f)),
+                            color = KoreConsoleTokens.GlassTop.copy(alpha = 0.84f),
+                            shape = KoreHardwareShapes.Tag,
+                            border = BorderStroke(1.dp, animatedActiveAccent.copy(alpha = 0.48f)),
                             modifier = Modifier.testTag("home_console_page_badge")
                         ) {
                             Text(
                                 text = pageBadgeText,
                                 style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFamily,
                                     fontWeight = FontWeight.SemiBold,
                                     fontFeatureSettings = "tnum"
                                 ),
@@ -197,10 +197,10 @@ fun KoreUnifiedSlimTopBar(
                     }
                 }
 
-                // Slot 1: Centered [L2/LT] [Pages] [R2/RT] bar
+                // Slot 1: Borderless Floating Typographic [L2/LT] Pages [R2/RT] rail
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.testTag("kore_landscape_top_page_bar")
                 ) {
                     AnimatedVisibility(
@@ -215,51 +215,30 @@ fun KoreUnifiedSlimTopBar(
                         )
                     }
 
-                    val railShape = RoundedCornerShape(999.dp)
-                    Box(
+                    Row(
                         modifier = Modifier
                             .weight(1f, fill = false)
-                            .clip(railShape)
-                            .background(Color(0xFF0A0F1A).copy(alpha = 0.72f))
-                            .border(BorderStroke(0.75.dp, Color.White.copy(alpha = 0.10f)), railShape)
-                            .drawWithContent {
-                                drawContent()
-                                drawRect(
-                                    brush = Brush.horizontalGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            Color.White.copy(alpha = 0.16f),
-                                            Color.Transparent
-                                        )
-                                    ),
-                                    topLeft = Offset.Zero,
-                                    size = Size(size.width, 0.85.dp.toPx())
-                                )
-                            }
                             .horizontalScroll(tabScrollState)
-                            .padding(horizontal = 4.dp, vertical = 1.dp),
-                        contentAlignment = Alignment.Center
+                            .padding(horizontal = 2.dp, vertical = 1.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            tabs.forEach { descriptor ->
-                                key(descriptor.tab) {
-                                    val tabAccent = if (osTheme.perPageThemesEnabled) {
-                                        accentColorForTab(descriptor.tab)
-                                    } else {
-                                        animatedActiveAccent
-                                    }
-                                    KoreTopBarTabItem(
-                                        descriptor = descriptor,
-                                        selected = currentTab == descriptor.tab,
-                                        activeAccent = tabAccent,
-                                        reduceMotion = reduceMotion,
-                                        hasActiveDownloadsOrJobs = hasActiveDownloadsOrJobs,
-                                        onSelect = { onSelectTab(descriptor.tab) }
-                                    )
+                        tabs.forEachIndexed { index, descriptor ->
+                            key(descriptor.tab) {
+                                val tabAccent = if (osTheme.perPageThemesEnabled) {
+                                    accentColorForTab(descriptor.tab)
+                                } else {
+                                    animatedActiveAccent
                                 }
+                                KoreTopBarTabItem(
+                                    descriptor = descriptor,
+                                    tabIndex = index + 1,
+                                    selected = currentTab == descriptor.tab,
+                                    activeAccent = tabAccent,
+                                    reduceMotion = reduceMotion,
+                                    hasActiveDownloadsOrJobs = hasActiveDownloadsOrJobs,
+                                    onSelect = { onSelectTab(descriptor.tab) }
+                                )
                             }
                         }
                     }
@@ -277,7 +256,7 @@ fun KoreUnifiedSlimTopBar(
                     }
                 }
 
-                // Slot 2: Far Top-Right bare status cluster (Wi-Fi, BT, larger Clock, percentage-fill Battery + %)
+                // Slot 2: Far Top-Right bare status cluster (Wi-Fi, BT, Mono Clock, percentage-fill Battery + %)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -287,9 +266,9 @@ fun KoreUnifiedSlimTopBar(
                     }
                     if (showSingleScreenUtilities && deviceQuickStatus.isWifiConnected) {
                         Icon(
-                            imageVector = Icons.Default.Wifi,
+                            imageVector = KoreOsIcons.Wifi,
                             contentDescription = "Wi-Fi connected",
-                            tint = TextPrimary.copy(alpha = 0.86f),
+                            tint = TextPrimary.copy(alpha = 0.88f),
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -299,7 +278,7 @@ fun KoreUnifiedSlimTopBar(
                             horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Bluetooth,
+                                imageVector = KoreOsIcons.Bluetooth,
                                 contentDescription = "Bluetooth connected",
                                 tint = CloudEmerald,
                                 modifier = Modifier.size(16.dp)
@@ -308,6 +287,7 @@ fun KoreUnifiedSlimTopBar(
                                 Text(
                                     text = "$btPct%",
                                     style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFamily,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         fontFeatureSettings = "tnum"
@@ -323,11 +303,12 @@ fun KoreUnifiedSlimTopBar(
                         Text(
                             text = clockLabel,
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontSize = 13.sp,
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 fontFeatureSettings = "tnum"
                             ),
-                            color = TextPrimary.copy(alpha = 0.92f),
+                            color = TextPrimary.copy(alpha = 0.94f),
                             maxLines = 1,
                             softWrap = false
                         )
@@ -352,7 +333,8 @@ fun KoreUnifiedSlimTopBar(
                             Text(
                                 text = "$resolvedBattery%",
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 12.5.sp,
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     fontFeatureSettings = "tnum"
                                 ),
@@ -430,10 +412,10 @@ fun TopBarConsoleTitle(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         KoreConsoleIconPill(
-            icon = Icons.AutoMirrored.Filled.ArrowBack,
+            icon = KoreOsIcons.Back,
             contentDescription = "Back",
             onClick = onBack,
             size = 26.dp,
@@ -444,15 +426,17 @@ fun TopBarConsoleTitle(
         )
         Box(
             modifier = Modifier
-                .size(6.dp)
-                .background(accent, CircleShape)
+                .size(width = 3.dp, height = 14.dp)
+                .background(accent)
         )
         Text(
-            text = title,
+            text = title.uppercase(Locale.US),
             style = MaterialTheme.typography.titleSmall.copy(
-                fontWeight = FontWeight.Bold
+                fontFamily = SpaceGroteskDisplayFamily,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.6.sp
             ),
-            color = Color.White,
+            color = TextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.testTag("top_bar_console_title")
@@ -464,6 +448,7 @@ fun TopBarConsoleTitle(
 @Composable
 private fun KoreTopBarTabItem(
     descriptor: KoreTabDescriptor,
+    tabIndex: Int,
     selected: Boolean,
     activeAccent: Color,
     reduceMotion: Boolean,
@@ -485,12 +470,12 @@ private fun KoreTopBarTabItem(
 
     val animMs = if (reduceMotion) 0 else 180
     val horizontalPadding by animateDpAsState(
-        targetValue = if (selected) 10.dp else 5.dp,
+        targetValue = if (selected) 10.dp else 7.dp,
         animationSpec = tween(durationMillis = animMs, easing = FastOutSlowInEasing),
         label = "tab_pad_${descriptor.tab.name}"
     )
     val iconScaleState = animateFloatAsState(
-        targetValue = if (selected || reduceMotion) 1.0f else 0.86f,
+        targetValue = if (selected || reduceMotion) 1.0f else 0.88f,
         animationSpec = tween(durationMillis = animMs, easing = FastOutSlowInEasing),
         label = "tab_icon_scale_${descriptor.tab.name}"
     )
@@ -511,35 +496,33 @@ private fun KoreTopBarTabItem(
             .drawBehind {
                 val uAlpha = underlineAlphaState.value
                 if (uAlpha > 0.01f && size.width > 8f) {
-                    val barW = (size.width - 14.dp.toPx()).coerceAtLeast(16.dp.toPx())
-                    val barH = 2.5.dp.toPx()
+                    val barW = (size.width - 10.dp.toPx()).coerceAtLeast(18.dp.toPx())
+                    val barH = 2.2.dp.toPx()
                     val left = (size.width - barW) * 0.5f
                     val top = size.height - barH - 2.dp.toPx()
 
-                    // Soft vertical glow bloom behind active underline
-                    drawRoundRect(
+                    // Soft vertical upward glow bloom behind active laser bar
+                    drawRect(
                         brush = Brush.verticalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                activeAccent.copy(alpha = 0.34f * uAlpha)
+                                activeAccent.copy(alpha = 0.30f * uAlpha)
                             ),
-                            startY = top - 8.dp.toPx(),
+                            startY = top - 9.dp.toPx(),
                             endY = top + barH
                         ),
-                        topLeft = Offset(left - 2.dp.toPx(), top - 8.dp.toPx()),
-                        size = Size(barW + 4.dp.toPx(), 8.dp.toPx() + barH),
-                        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                        topLeft = Offset(left - 2.dp.toPx(), top - 9.dp.toPx()),
+                        size = Size(barW + 4.dp.toPx(), 9.dp.toPx() + barH)
                     )
-                    // Crisp luminous underline bar
-                    drawRoundRect(
+                    // Sharp square-edged bottom laser underline
+                    drawRect(
                         color = activeAccent.copy(alpha = uAlpha),
                         topLeft = Offset(left, top),
-                        size = Size(barW, barH),
-                        cornerRadius = CornerRadius(barH * 0.5f, barH * 0.5f)
+                        size = Size(barW, barH)
                     )
                 }
             }
-            .clip(RoundedCornerShape(8.dp))
+            .clip(KoreHardwareShapes.Tag)
             .heightIn(min = 42.dp)
             .widthIn(min = 38.dp)
             .clickable(role = Role.Tab, onClick = onSelect)
@@ -550,7 +533,7 @@ private fun KoreTopBarTabItem(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(21.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Box(contentAlignment = Alignment.TopEnd) {
@@ -563,7 +546,7 @@ private fun KoreTopBarTabItem(
                         contentDescription = fullLabel,
                         tint = iconTint,
                         modifier = Modifier
-                            .size(20.dp)
+                            .size(19.dp)
                             .graphicsLayer {
                                 val s = iconScaleState.value
                                 scaleX = s
@@ -593,13 +576,30 @@ private fun KoreTopBarTabItem(
                     shrinkTowards = Alignment.Start
                 )
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(modifier = Modifier.width(6.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Text(
+                        text = String.format(Locale.US, "%02d", tabIndex),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = activeAccent.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        softWrap = false
+                    )
                     Text(
                         text = descriptor.shortLabel,
                         style = MaterialTheme.typography.labelLarge.copy(
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Bold
+                            fontFamily = SpaceGroteskDisplayFamily,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.35.sp
                         ),
                         color = TextPrimary,
                         maxLines = 1,
@@ -618,34 +618,32 @@ private fun ShoulderCapBadge(
     accent: Color,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(7.dp)
+    val shape = KoreHardwareShapes.Keycap
     Box(
         modifier = modifier
             .clip(shape)
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF1F293D).copy(alpha = 0.94f),
-                        Color(0xFF0E1422).copy(alpha = 0.94f)
+                        KoreConsoleTokens.GlassTop.copy(alpha = 0.96f),
+                        KoreConsoleTokens.GlassBottom.copy(alpha = 0.98f)
                     )
                 )
             )
             .border(BorderStroke(1.dp, accent.copy(alpha = 0.56f)), shape)
             .drawWithContent {
                 drawContent()
-                // Crisp top specular keycap edge
                 drawRect(
                     brush = Brush.horizontalGradient(
                         listOf(
                             Color.Transparent,
-                            Color.White.copy(alpha = 0.34f),
+                            Color.White.copy(alpha = 0.30f),
                             Color.Transparent
                         )
                     ),
                     topLeft = Offset.Zero,
                     size = Size(size.width, 1.dp.toPx())
                 )
-                // Tactile recessed bottom bevel shadow
                 val bevelH = 1.6.dp.toPx()
                 drawRect(
                     color = Color.Black.copy(alpha = 0.55f),
@@ -658,8 +656,10 @@ private fun ShoulderCapBadge(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.35.sp
+                fontFamily = JetBrainsMonoFamily,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.45.sp,
+                fontFeatureSettings = "tnum"
             ),
             color = accent,
             maxLines = 1,

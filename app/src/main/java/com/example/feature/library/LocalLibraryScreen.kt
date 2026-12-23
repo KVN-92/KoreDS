@@ -378,9 +378,12 @@ fun LocalLibraryScreen(
             AnimatedContent(
                 targetState = isShowingGameGrid,
                 transitionSpec = {
-                    val enterScale = if (targetState) 0.96f else 1.03f
-                    (fadeIn(tween(180)) + scaleIn(tween(180), initialScale = enterScale)) togetherWith
-                        fadeOut(tween(130))
+                    val enterScale = if (targetState) 0.94f else 1.04f
+                    val exitScale = if (targetState) 1.04f else 0.94f
+                    (fadeIn(tween(170, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
+                        scaleIn(tween(190, easing = androidx.compose.animation.core.FastOutSlowInEasing), initialScale = enterScale)) togetherWith
+                        (fadeOut(tween(130)) +
+                            androidx.compose.animation.scaleOut(tween(150, easing = androidx.compose.animation.core.FastOutSlowInEasing), targetScale = exitScale))
                 },
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 label = "library_folder_game_transition"

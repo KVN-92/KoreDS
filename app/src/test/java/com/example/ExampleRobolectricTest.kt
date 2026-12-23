@@ -73,7 +73,8 @@ class ExampleRobolectricTest {
 
         // Startup lands on the dedicated Home dashboard while Companion + Virtual Thor deck are active
         composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("home_bento_grid").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_cinema_hero").assertIsDisplayed()
+        composeRule.onNodeWithTag("companion_home_view").assertIsDisplayed()
         composeRule.onNodeWithTag("bottom_companion_deck").assertIsDisplayed()
         composeRule.onNodeWithTag("companion_sleep_screen_button").assertIsDisplayed()
         composeRule.onNodeWithTag("thor_left_stick").assertIsDisplayed()

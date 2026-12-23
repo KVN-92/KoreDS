@@ -340,4 +340,65 @@ class ConsolePolishRobolectricTest {
             composeRule.onNodeWithTag("hardware_vector_host").assertIsDisplayed()
         }
     }
+
+    @Test
+    fun consoleBootOverlay_rendersWhenVisibleAndSkipsWhenReduceMotion() {
+        var visible by mutableStateOf(true)
+        var reduceMotion by mutableStateOf(false)
+
+        composeRule.mainClock.autoAdvance = false
+        try {
+            composeRule.setContent {
+                KoreDSTheme(reduceMotion = reduceMotion) {
+                    com.example.ui.components.KoreConsoleBootOverlay(
+                        visible = visible,
+                        reduceMotion = reduceMotion,
+                        uiSoundsEnabled = false,
+                        onFinished = { visible = false }
+                    )
+                }
+            }
+
+            composeRule.mainClock.advanceTimeBy(150L)
+            composeRule.onNodeWithTag("kore_console_boot_overlay").assertIsDisplayed()
+
+            composeRule.mainClock.autoAdvance = true
+            composeRule.runOnIdle {
+                reduceMotion = true
+                visible = true
+            }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("kore_console_boot_overlay").assertDoesNotExist()
+            org.junit.Assert.assertFalse(visible)
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun unifiedSlimTopBar_rendersBorderlessFloatingTabsAndDispatchesClick() {
+        val tabs = com.example.core.plugins.KoreTabRegistry().visibleTabs()
+        var selectedTab by mutableStateOf(com.example.core.plugins.KoreTab.HOME)
+
+        composeRule.setContent {
+            KoreDSTheme(reduceMotion = true) {
+                com.example.feature.shell.KoreUnifiedSlimTopBar(
+                    tabs = tabs,
+                    currentTab = selectedTab,
+                    inputMode = com.example.feature.shell.ShellInputMode.CONTROLLER,
+                    pageBadgeText = "01/03",
+                    showSingleScreenUtilities = true,
+                    deviceQuickStatus = com.example.system.DeviceQuickStatus(isWifiConnected = true),
+                    batteryPercent = 88,
+                    onSelectTab = { selectedTab = it }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("kore_unified_slim_top_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("kore_landscape_top_page_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_console_page_badge").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_local_library").performClick()
+        org.junit.Assert.assertEquals(com.example.core.plugins.KoreTab.LOCAL_LIBRARY, selectedTab)
+    }
 }

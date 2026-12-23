@@ -3,10 +3,10 @@ package com.example.ui.theme
 import androidx.compose.ui.graphics.Color
 
 val AmoledBlack = Color(0xFF000000)
-val ObsidianDeck = Color(0xFF0A0D14)
-val SlateCard = Color(0xFF121722)
-val SlateElevated = Color(0xFF1A2130)
-val HairlineBorder = Color(0xFF252F42)
+val ObsidianDeck = Color(0xFF0A0B0E)
+val SlateCard = Color(0xFF12141A)
+val SlateElevated = Color(0xFF1A1D25)
+val HairlineBorder = Color(0xFF282C36)
 
 val KoreCyan = Color(0xFF00E5FF)
 val HyperIndigo = Color(0xFF6366F1)
@@ -23,9 +23,8 @@ val CloudEmerald = Color(0xFF10B981)
 val EmeraldContainer = Color(0xFF093527)
 val AlertCrimson = Color(0xFFFF4D6D)
 
-val TextPrimary = Color(0xFFF8FAFF)
-val TextSecondary = Color(0xFFB0BCD2)
-val TextMuted = Color(0xFF748199)
+val TextPrimary = Color(0xFFF3F4F6)
+val TextSecondary = Color(0xFFA5ABB8)
+val TextMuted = Color(0xFF6B7280)
 
 fun consoleAccentColor(hex: Long): Color = Color(hex)
-

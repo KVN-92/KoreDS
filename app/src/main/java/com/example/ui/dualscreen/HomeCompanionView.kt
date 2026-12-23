@@ -24,17 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DashboardCustomize
-import androidx.compose.material.icons.automirrored.filled.HelpOutline
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -66,22 +56,26 @@ import com.example.feature.library.LocalLibraryStats
 import com.example.feature.library.LocalLibraryUiState
 import com.example.feature.retroachievements.RetroAchievementsUiState
 import com.example.system.HardwareTelemetrySnapshot
+import com.example.ui.components.KoreOsIcons
 import com.example.ui.theme.AndroidGreen
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
+import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.KoreHardwareShapes
 import com.example.ui.theme.LocalKoreOsTheme
 import com.example.ui.theme.LuminousIndigo
 import com.example.ui.theme.ScrapeLavender
 import com.example.ui.theme.SoftcoreSky
+import com.example.ui.theme.SpaceGroteskDisplayFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.HapticHelper
 
 /**
- * Dual-Screen Companion Home Bento Dashboard.
+ * Dual-Screen Companion Home Bento Desk (3DS / PS5 Welcome Hub tactile console desk).
  *
  * Keeps the Bento grid tight with zero duplicate header chrome, moves Pin Hub / Edit / ? Controls
- * into a slim bottom action strip, and tucks Controller Shortcuts behind a frosted glass popup.
+ * into a slim hardware action strip, and tucks Controller Shortcuts behind a chamfered carbon sheet.
  */
 @Composable
 fun HomeCompanionView(
@@ -177,7 +171,6 @@ fun HomeCompanionView(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Condensed 2-column Bento widget area (fits on 1 screen for typical setups; scrolls if packed)
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -194,7 +187,10 @@ fun HomeCompanionView(
                     ) {
                         Text(
                             text = "No Companion widgets assigned",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = SpaceGroteskDisplayFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
                             color = TextPrimary
                         )
                         Text(
@@ -205,7 +201,7 @@ fun HomeCompanionView(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             CompanionSlimPill(
                                 label = "Dual-Screen Preset",
-                                icon = Icons.Default.AutoAwesome,
+                                icon = KoreOsIcons.Sparkle,
                                 selected = true,
                                 accentColor = osAccent,
                                 height = 32.dp,
@@ -216,7 +212,7 @@ fun HomeCompanionView(
                             )
                             CompanionSlimPill(
                                 label = "Add Widget",
-                                icon = Icons.Default.Add,
+                                icon = KoreOsIcons.Add,
                                 accentColor = TextPrimary,
                                 height = 32.dp,
                                 onClick = {
@@ -269,7 +265,7 @@ fun HomeCompanionView(
                 }
             }
 
-            // Slim bottom action strip: Pin Hub + Edit + ? Controls popup button
+            // Slim bottom hardware action strip: Pin Hub + Edit + Controls popup button
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -283,7 +279,7 @@ fun HomeCompanionView(
                 ) {
                     CompanionSlimPill(
                         label = if (hubState.isCompanionHubPinned) "Hub Pinned" else "Pin Hub",
-                        icon = if (hubState.isCompanionHubPinned) Icons.Default.Lock else Icons.Default.LockOpen,
+                        icon = if (hubState.isCompanionHubPinned) KoreOsIcons.Permissions else KoreOsIcons.Companion,
                         selected = hubState.isCompanionHubPinned,
                         accentColor = osAccent,
                         height = 30.dp,
@@ -295,7 +291,7 @@ fun HomeCompanionView(
                     )
                     CompanionSlimPill(
                         label = if (hubState.isEditMode) "Done" else "Edit",
-                        icon = Icons.Default.DashboardCustomize,
+                        icon = KoreOsIcons.Widgets,
                         selected = hubState.isEditMode,
                         accentColor = LuminousIndigo,
                         height = 30.dp,
@@ -308,7 +304,7 @@ fun HomeCompanionView(
                 }
 
                 CompanionIconPillButton(
-                    icon = Icons.AutoMirrored.Filled.HelpOutline,
+                    icon = KoreOsIcons.Controller,
                     contentDescription = "Controller shortcuts",
                     selected = showControlsGuide,
                     accentColor = osAccent,
@@ -323,7 +319,7 @@ fun HomeCompanionView(
             }
         }
 
-        // Frosted floating Controller Shortcuts popup sheet
+        // Chamfered floating Controller Shortcuts popup sheet
         AnimatedVisibility(
             visible = showControlsGuide,
             enter = fadeIn(tween(160)),
@@ -333,7 +329,7 @@ fun HomeCompanionView(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(CompanionGlassTokens.DeepScrim.copy(alpha = 0.68f))
+                    .background(CompanionGlassTokens.DeepScrim.copy(alpha = 0.72f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
@@ -348,7 +344,7 @@ fun HomeCompanionView(
                     CompanionGlassCard(
                         accentColor = osAccent,
                         frosted = false,
-                        cornerRadius = 18.dp,
+                        cornerRadius = 16.dp,
                         borderAccentAlpha = 0.40f,
                         contentPadding = PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -369,11 +365,11 @@ fun HomeCompanionView(
                             CompanionSectionLabel(
                                 text = "Controller Shortcuts",
                                 accent = osAccent,
-                                icon = Icons.Default.SportsEsports,
+                                icon = KoreOsIcons.Controller,
                                 modifier = Modifier.weight(1f)
                             )
                             CompanionIconPillButton(
-                                icon = Icons.Default.Close,
+                                icon = KoreOsIcons.Close,
                                 contentDescription = "Close shortcuts",
                                 size = 26.dp,
                                 iconSize = 14.dp,
@@ -428,7 +424,7 @@ private fun ShortcutReferenceChip(
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Surface(
-            shape = RoundedCornerShape(6.dp),
+            shape = KoreHardwareShapes.Keycap,
             color = accent.copy(alpha = 0.16f),
             border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
         ) {
@@ -439,7 +435,8 @@ private fun ShortcutReferenceChip(
                 Text(
                     text = keyBadge,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.5.sp,
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold
                     ),
                     color = accent,

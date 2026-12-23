@@ -590,7 +590,7 @@ private fun VitalsMiniMetricChip(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(8.dp),
+        shape = com.example.ui.theme.KoreHardwareShapes.Tag,
         color = accent.copy(alpha = 0.11f),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
         modifier = modifier
@@ -601,14 +601,18 @@ private fun VitalsMiniMetricChip(
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = com.example.ui.theme.JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold
+                ),
                 color = TextMuted,
                 maxLines = 1
             )
             Text(
                 text = value,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.ExtraBold,
+                    fontFamily = com.example.ui.theme.JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold,
                     fontFeatureSettings = "tnum"
                 ),
                 color = accent,
@@ -628,7 +632,7 @@ private fun VitalsStatPill(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = com.example.ui.theme.KoreHardwareShapes.Button,
         color = accent.copy(alpha = 0.14f),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
         modifier = modifier

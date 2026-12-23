@@ -32,17 +32,6 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.DashboardCustomize
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Gamepad
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.StayPrimaryPortrait
-import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -74,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.core.storage.KoreWorkspaceManager
 import com.example.data.local.DisplayMode
 import com.example.data.local.FaceButtonLayout
@@ -89,7 +79,12 @@ import com.example.system.RefreshRateController
 import com.example.system.SystemPermissionsManager
 import com.example.ui.adaptive.KoreAdaptiveLayout
 import com.example.ui.components.KoreAlertDialog
+import com.example.ui.components.KoreOsIcons
 import com.example.ui.components.PermissionsHubCard
+import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.KoreHardwareShapes
+import com.example.ui.theme.SpaceGroteskDisplayFamily
+import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.util.HapticHelper
 import com.example.util.UiSoundEffect
@@ -1179,17 +1174,22 @@ private fun SettingsBorderlessCategoryRail(
     ) {
         if (isExpanded) {
             Text(
-                text = "SETTINGS",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                text = "SYSTEM // CONFIG",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp
+                ),
+                color = TextMuted,
                 maxLines = 1,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
             )
         }
 
-        SettingsCategory.entries.forEach { category ->
+        SettingsCategory.entries.forEachIndexed { idx, category ->
             val isSelected = category == activeCategory
             val icon = categoryIcon(category)
+            val indexLabel = String.format(java.util.Locale.US, "%02d", idx + 1)
             val bringIntoViewRequester = remember { BringIntoViewRequester() }
             LaunchedEffect(isSelected) {
                 if (isSelected) {
@@ -1199,26 +1199,26 @@ private fun SettingsBorderlessCategoryRail(
 
             val tintBg by animateColorAsState(
                 targetValue = if (isSelected) {
-                    SettingsAccent.copy(alpha = if (isExpanded) 0.13f else 0.16f)
+                    SettingsAccent.copy(alpha = if (isExpanded) 0.12f else 0.15f)
                 } else {
                     Color.Transparent
                 },
-                animationSpec = tween(durationMillis = 180),
+                animationSpec = tween(durationMillis = 160),
                 label = "settings_cat_tint_${category.name}"
             )
             val accentBarAlpha by animateFloatAsState(
                 targetValue = if (isSelected) 1f else 0f,
-                animationSpec = tween(durationMillis = 180),
+                animationSpec = tween(durationMillis = 160),
                 label = "settings_cat_bar_${category.name}"
             )
             val iconTint by animateColorAsState(
-                targetValue = if (isSelected) SettingsAccent else TextPrimary.copy(alpha = 0.58f),
-                animationSpec = tween(durationMillis = 180),
+                targetValue = if (isSelected) SettingsAccent else TextPrimary.copy(alpha = 0.56f),
+                animationSpec = tween(durationMillis = 160),
                 label = "settings_cat_icon_${category.name}"
             )
             val labelColor by animateColorAsState(
-                targetValue = if (isSelected) Color.White else TextPrimary.copy(alpha = 0.68f),
-                animationSpec = tween(durationMillis = 180),
+                targetValue = if (isSelected) TextPrimary else TextPrimary.copy(alpha = 0.68f),
+                animationSpec = tween(durationMillis = 160),
                 label = "settings_cat_label_${category.name}"
             )
 
@@ -1233,46 +1233,43 @@ private fun SettingsBorderlessCategoryRail(
                     ),
                     label = "settings_cat_center_glide_${category.name}"
                 )
-                val contentScale = 1f + (0.04f * centerProgress)
+                val contentScale = 1f + (0.03f * centerProgress)
 
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 40.dp)
                         .bringIntoViewRequester(bringIntoViewRequester)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(KoreHardwareShapes.Button)
                         .background(tintBg)
                         .semantics { selected = isSelected }
                         .clickable(role = Role.Tab) { onCategoryTap(category) }
                         .testTag("settings_tab_${category.name.lowercase()}"),
                     contentAlignment = Alignment.CenterStart
                 ) {
-                    // Crisp vertical left accent bar
                     if (accentBarAlpha > 0.01f) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.CenterStart)
-                                .width(3.dp)
+                                .width(2.5.dp)
                                 .height(22.dp)
-                                .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
                                 .background(SettingsAccent.copy(alpha = accentBarAlpha))
                         )
                     }
 
-                    // Measure available inner width so focused category glides smoothly from left-aligned to exact center
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
                             .onSizeChanged { containerWidthPx = it.width },
                         contentAlignment = Alignment.CenterStart
                     ) {
                         val targetShiftPx = ((containerWidthPx - contentWidthPx) / 2f)
-                            .coerceAtLeast(0f) * centerProgress
+                            .coerceAtLeast(0f) * centerProgress * 0.25f
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier
                                 .onSizeChanged { contentWidthPx = it.width }
                                 .graphicsLayer {
@@ -1281,15 +1278,26 @@ private fun SettingsBorderlessCategoryRail(
                                     scaleY = contentScale
                                 }
                         ) {
+                            Text(
+                                text = indexLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = if (isSelected) SettingsAccent else TextMuted
+                            )
                             Icon(
                                 imageVector = icon,
                                 contentDescription = category.label,
                                 tint = iconTint,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                             Text(
                                 text = category.label,
                                 style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = if (isSelected) SpaceGroteskDisplayFamily else MaterialTheme.typography.titleSmall.fontFamily,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                 ),
                                 color = labelColor,
@@ -1300,13 +1308,12 @@ private fun SettingsBorderlessCategoryRail(
                     }
                 }
             } else {
-                // Collapsed slim icon rail beside the vertical divider: keeps left accent bar + subtle dark tint
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 40.dp)
                         .bringIntoViewRequester(bringIntoViewRequester)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(KoreHardwareShapes.Button)
                         .background(tintBg)
                         .semantics { selected = isSelected }
                         .clickable(role = Role.Tab) { onCategoryTap(category) }
@@ -1317,9 +1324,8 @@ private fun SettingsBorderlessCategoryRail(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.CenterStart)
-                                .width(3.dp)
+                                .width(2.5.dp)
                                 .height(20.dp)
-                                .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
                                 .background(SettingsAccent.copy(alpha = accentBarAlpha))
                         )
                     }
@@ -1327,7 +1333,7 @@ private fun SettingsBorderlessCategoryRail(
                         imageVector = icon,
                         contentDescription = category.label,
                         tint = iconTint,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -1337,16 +1343,16 @@ private fun SettingsBorderlessCategoryRail(
 }
 
 private fun categoryIcon(category: SettingsCategory): ImageVector = when (category) {
-    SettingsCategory.DISPLAY -> Icons.Default.StayPrimaryPortrait
-    SettingsCategory.APPEARANCE -> Icons.Default.Palette
-    SettingsCategory.HOME_HUB -> Icons.Default.Home
-    SettingsCategory.CONTROLLER -> Icons.Default.Gamepad
-    SettingsCategory.GAME_COMPANION -> Icons.Default.DashboardCustomize
-    SettingsCategory.EMULATORS -> Icons.Default.Memory
-    SettingsCategory.STORAGE_ARTWORK -> Icons.Default.FolderOpen
-    SettingsCategory.BACKUP_MAINTENANCE -> Icons.Default.Backup
-    SettingsCategory.PERMISSIONS -> Icons.Default.Security
-    SettingsCategory.UPDATES_ABOUT -> Icons.Default.SystemUpdateAlt
+    SettingsCategory.DISPLAY -> KoreOsIcons.Display
+    SettingsCategory.APPEARANCE -> KoreOsIcons.Appearance
+    SettingsCategory.HOME_HUB -> KoreOsIcons.Home
+    SettingsCategory.CONTROLLER -> KoreOsIcons.Controller
+    SettingsCategory.GAME_COMPANION -> KoreOsIcons.Companion
+    SettingsCategory.EMULATORS -> KoreOsIcons.Emulator
+    SettingsCategory.STORAGE_ARTWORK -> KoreOsIcons.Storage
+    SettingsCategory.BACKUP_MAINTENANCE -> KoreOsIcons.Widgets
+    SettingsCategory.PERMISSIONS -> KoreOsIcons.Permissions
+    SettingsCategory.UPDATES_ABOUT -> KoreOsIcons.Updates
 }
 
 internal fun resolveDirectoryPathFromTreeUri(treeUri: Uri): String? {

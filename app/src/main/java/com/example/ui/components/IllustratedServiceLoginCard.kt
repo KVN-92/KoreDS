@@ -32,13 +32,9 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -905,45 +901,34 @@ private fun ServiceLoginFormBody(
 
             LoginCursorRow.HelperLinkRow -> {
                 if (!helperLinkLabel.isNullOrBlank() && onHelperLinkClick != null) {
-                    OutlinedButton(
+                    com.example.feature.settings.SettingsActionButton(
+                        label = helperLinkLabel,
+                        icon = Icons.AutoMirrored.Filled.OpenInNew,
+                        style = com.example.feature.settings.SettingsActionButtonStyle.SECONDARY,
+                        isSubFocused = isRowHighlighted,
+                        accentColor = accentColor,
                         onClick = {
                             onFocusRow(rowIdx, 0)
                             onHelperLinkClick()
                         },
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(
-                            width = if (isRowHighlighted) 2.dp else 1.dp,
-                            color = if (isRowHighlighted) accentColor else Color.White.copy(alpha = 0.14f)
-                        ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
                             .height(metrics.controlHeight)
                             .let { base ->
                                 if (helperLinkTestTag != null) base.testTag(helperLinkTestTag) else base
                             }
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = helperLinkLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    )
                 }
             }
 
             LoginCursorRow.SubmitRow -> {
-                Button(
+                com.example.feature.settings.SettingsActionButton(
+                    label = if (isLoading) "Connecting…" else submitLabel,
+                    icon = if (isLoading) null else submitIcon,
+                    style = com.example.feature.settings.SettingsActionButtonStyle.PRIMARY,
+                    enabled = !isLoading,
+                    isSubFocused = isRowHighlighted,
+                    accentColor = accentColor,
                     onClick = {
                         onFocusRow(rowIdx, 0)
                         focusManager.clearFocus()
@@ -951,70 +936,29 @@ private fun ServiceLoginFormBody(
                         onSetTextEditing(false)
                         onSubmit()
                     },
-                    enabled = !isLoading,
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = accentColor,
-                        contentColor = AmoledBlack
-                    ),
-                    border = if (isRowHighlighted) {
-                        BorderStroke(2.5.dp, Color.White)
-                    } else {
-                        null
-                    },
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
                         .height(metrics.controlHeight)
                         .testTag(submitTestTag)
-                ) {
-                    if (isLoading) {
-                        CircularProgressIndicator(
-                            color = AmoledBlack,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Connecting…", fontWeight = FontWeight.Bold, maxLines = 1)
-                    } else {
-                        Icon(
-                            imageVector = submitIcon,
-                            contentDescription = null,
-                            modifier = Modifier.size(17.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = submitLabel,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                )
             }
 
             LoginCursorRow.CancelEditRow -> {
                 if (!cancelEditLabel.isNullOrBlank() && onCancelEdit != null) {
-                    OutlinedButton(
+                    com.example.feature.settings.SettingsActionButton(
+                        label = cancelEditLabel,
+                        style = com.example.feature.settings.SettingsActionButtonStyle.SECONDARY,
+                        isSubFocused = isRowHighlighted,
+                        accentColor = accentColor,
                         onClick = {
                             onFocusRow(rowIdx, 0)
                             onCancelEdit()
                         },
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(
-                            width = if (isRowHighlighted) 2.dp else 1.dp,
-                            color = if (isRowHighlighted) accentColor else Color.White.copy(alpha = 0.14f)
-                        ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
                             .height(metrics.controlHeight)
                             .testTag("${submitTestTag}_cancel_edit")
-                    ) {
-                        Text(cancelEditLabel, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                    )
                 }
             }
         }

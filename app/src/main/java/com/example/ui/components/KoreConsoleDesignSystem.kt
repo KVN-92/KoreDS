@@ -38,7 +38,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -64,14 +63,15 @@ import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PointMode
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -90,10 +90,12 @@ import coil.request.ImageRequest
 import com.example.data.local.ConsoleBackdropStyle
 import com.example.data.local.GameEntity
 import com.example.model.ConsoleCatalog
+import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.KoreHardwareShapes
 import com.example.ui.theme.LocalKoreOsTheme
 import com.example.ui.theme.LocalNavDirectionImpulse
 import com.example.ui.theme.NavDirection
-import com.example.ui.theme.OutfitDisplayFamily
+import com.example.ui.theme.SpaceGroteskDisplayFamily
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -107,30 +109,29 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Shared Sculpted Obsidian Acrylic tokens unifying Primary Shell screens, Floating Modals,
- * Quick Settings Blade, and Companion Deck into one cohesive tactile handheld OS language.
+ * Shared Matte Anodized Carbon tokens unifying Primary Shell screens, Floating Modals,
+ * Quick Settings Blade, and Companion Deck into one cohesive tactile Console OS language.
  */
 object KoreConsoleTokens {
-    val CanvasTop = Color(0xFF0E131F)
-    val CanvasBottom = Color(0xFF06080F)
-    val DeepScrim = Color(0xFF04060B)
-    val GlassTop = Color(0xFF161E30)
-    val GlassBottom = Color(0xFF0A0F19)
-    val ModalTop = Color(0xFF131A2A)
-    val ModalBottom = Color(0xFF090D15)
-    val TrackBg = Color(0xFF0B101B)
-    val SegmentedTrack = Color(0xFF070A12)
+    val CanvasTop = Color(0xFF0B0D12)
+    val CanvasBottom = Color(0xFF050608)
+    val DeepScrim = Color(0xFF030406)
+    val GlassTop = Color(0xFF14171F)
+    val GlassBottom = Color(0xFF0C0E13)
+    val ModalTop = Color(0xFF151821)
+    val ModalBottom = Color(0xFF0B0D12)
+    val TrackBg = Color(0xFF0A0C10)
+    val SegmentedTrack = Color(0xFF07080B)
 }
 
 /**
- * Next-gen 3D Tactile Lift & Specular Tilt focus halo:
- * - Reads [LocalNavDirectionImpulse] on focus arrival to give a crisp ~5° directional micro-tilt
- *   that springs smoothly into a poised floating lift (`tiltX = 1.8°`, `tiltY = 0°`).
+ * Next-gen Console OS optical focus halo:
+ * - Reads [LocalNavDirectionImpulse] on focus arrival for a crisp directional micro-tilt
+ *   that springs smoothly into a poised floating lift.
  * - Draws a purely outside-only feathered luminous accent aura via `ClipOp.Difference` so zero
- *   shadow umbra ever bleeds into translucent Obsidian Acrylic controls.
- * - Fires a single diagonal glass sheen sweep across the focused surface + dual-layer bezel
- *   (outer breathing accent ring + delicate inner white specular hairline).
- * - Infinite animation states are strictly read in the draw phase and completely skipped when [reduceMotion] is true.
+ *   shadow umbra ever bleeds into Matte Anodized Carbon surfaces.
+ * - Tight luminous rim + delicate inner hairline + 4 precision optical reticle corner brackets.
+ * - Infinite animation states are strictly read in the draw phase and skipped when [reduceMotion] is true.
  */
 fun Modifier.koreConsoleFocusHalo(
     focused: Boolean,
@@ -142,7 +143,8 @@ fun Modifier.koreConsoleFocusHalo(
     restingBorderWidth: Dp = 1.dp,
     enableShimmer: Boolean = true,
     enable3dTilt: Boolean = true,
-    enableUnderGlow: Boolean = true
+    enableUnderGlow: Boolean = true,
+    enableReticleCorners: Boolean = true
 ): Modifier = composed {
     val osTheme = LocalKoreOsTheme.current
     val resolvedAccent = accentColor ?: osTheme.accent
@@ -217,7 +219,7 @@ fun Modifier.koreConsoleFocusHalo(
     val breathingAlphaState: State<Float>? = if (focused && !reduceMotion) {
         val transition = rememberInfiniteTransition(label = "kore_focus_breath")
         transition.animateFloat(
-            initialValue = 0.76f,
+            initialValue = 0.78f,
             targetValue = 1.0f,
             animationSpec = infiniteRepeatable(
                 animation = tween(durationMillis = 1_150, easing = FastOutSlowInEasing),
@@ -254,37 +256,38 @@ fun Modifier.koreConsoleFocusHalo(
                     focusClipPath.reset()
                     focusClipPath.addOutline(outline)
                     val clipPath = focusClipPath
+                    val rimWidth = borderWidth.coerceAtMost(1.8.dp)
 
-                    // Purely outside-only 3-layer feathered luminous aura (0% bleed into translucent glass)
+                    // Purely outside-only 3-layer feathered luminous aura (0% bleed into surfaces)
                     if (enableUnderGlow) {
                         clipPath(path = clipPath, clipOp = ClipOp.Difference) {
                             drawOutline(
                                 outline = outline,
-                                color = resolvedAccent.copy(alpha = 0.14f * strokeAlpha),
-                                style = Stroke(width = (borderWidth + 11.dp).toPx())
+                                color = resolvedAccent.copy(alpha = 0.12f * strokeAlpha),
+                                style = Stroke(width = (rimWidth + 11.dp).toPx())
                             )
                             drawOutline(
                                 outline = outline,
-                                color = resolvedAccent.copy(alpha = 0.26f * strokeAlpha),
-                                style = Stroke(width = (borderWidth + 5.5.dp).toPx())
+                                color = resolvedAccent.copy(alpha = 0.24f * strokeAlpha),
+                                style = Stroke(width = (rimWidth + 5.5.dp).toPx())
                             )
                             drawOutline(
                                 outline = outline,
-                                color = resolvedAccent.copy(alpha = 0.42f * strokeAlpha),
-                                style = Stroke(width = (borderWidth + 2.dp).toPx())
+                                color = resolvedAccent.copy(alpha = 0.38f * strokeAlpha),
+                                style = Stroke(width = (rimWidth + 2.dp).toPx())
                             )
                         }
                     }
 
                     drawContent()
 
-                    // Subtle top-edge overhead acrylic specular catch-light
+                    // Subtle top-edge overhead specular catch-light + arrival sheen sweep
                     clipPath(clipPath) {
-                        val catchLightHeight = (size.height * 0.16f).coerceAtMost(18.dp.toPx())
+                        val catchLightHeight = (size.height * 0.14f).coerceAtMost(16.dp.toPx())
                         drawRect(
                             brush = Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = 0.14f),
+                                    Color.White.copy(alpha = 0.12f),
                                     Color.Transparent
                                 ),
                                 startY = 0f,
@@ -292,7 +295,6 @@ fun Modifier.koreConsoleFocusHalo(
                             ),
                             size = Size(size.width, catchLightHeight)
                         )
-                        // One-shot diagonal glass sheen sweep on focus arrival
                         val sheen = arrivalSheenAnim.value
                         if (enableShimmer && sheen in 0.01f..0.99f) {
                             val bandW = size.width * 0.34f
@@ -301,9 +303,9 @@ fun Modifier.koreConsoleFocusHalo(
                                 brush = Brush.linearGradient(
                                     colors = listOf(
                                         Color.Transparent,
-                                        resolvedAccent.copy(alpha = 0.14f),
-                                        Color.White.copy(alpha = 0.24f),
-                                        resolvedAccent.copy(alpha = 0.10f),
+                                        resolvedAccent.copy(alpha = 0.13f),
+                                        Color.White.copy(alpha = 0.22f),
+                                        resolvedAccent.copy(alpha = 0.09f),
                                         Color.Transparent
                                     ),
                                     start = Offset(startX - bandW, 0f),
@@ -313,13 +315,13 @@ fun Modifier.koreConsoleFocusHalo(
                         }
                     }
 
-                    // Dual-layer focus bezel: crisp accent outer ring + fine inner white specular hairline
-                    val strokeWidthPx = borderWidth.toPx()
+                    // Dual-layer focus bezel: refined luminous rim + delicate inner hairline
+                    val strokeWidthPx = rimWidth.toPx()
                     val halfStroke = strokeWidthPx / 2f
                     inset(halfStroke, halfStroke, halfStroke, halfStroke) {
                         drawOutline(
                             outline = shape.createOutline(size, layoutDirection, this),
-                            color = resolvedAccent.copy(alpha = strokeAlpha),
+                            color = resolvedAccent.copy(alpha = 0.90f * strokeAlpha),
                             style = Stroke(width = strokeWidthPx)
                         )
                     }
@@ -328,10 +330,38 @@ fun Modifier.koreConsoleFocusHalo(
                         inset(innerInset, innerInset, innerInset, innerInset) {
                             drawOutline(
                                 outline = shape.createOutline(size, layoutDirection, this),
-                                color = Color.White.copy(alpha = 0.26f),
-                                style = Stroke(width = 0.75.dp.toPx())
+                                color = Color.White.copy(alpha = 0.22f),
+                                style = Stroke(width = 0.65.dp.toPx())
                             )
                         }
+                    }
+
+                    // 4-corner optical reticle brackets (┌ ┐ └ ┘) hugging the outer silhouette
+                    if (enableReticleCorners &&
+                        size.width >= 36.dp.toPx() &&
+                        size.height >= 28.dp.toPx()
+                    ) {
+                        val bLen = (minOf(size.width, size.height) * 0.16f)
+                            .coerceIn(7.dp.toPx(), 15.dp.toPx())
+                        val bStroke = 2.dp.toPx()
+                        val pad = -1.2.dp.toPx()
+                        val bColor = lerp(resolvedAccent, Color.White, 0.35f).copy(alpha = strokeAlpha)
+                        val l = pad
+                        val t = pad
+                        val r = size.width - pad
+                        val b = size.height - pad
+                        // Top-left ┌
+                        drawLine(bColor, Offset(l, t), Offset(l + bLen, t), bStroke, StrokeCap.Square)
+                        drawLine(bColor, Offset(l, t), Offset(l, t + bLen), bStroke, StrokeCap.Square)
+                        // Top-right ┐
+                        drawLine(bColor, Offset(r - bLen, t), Offset(r, t), bStroke, StrokeCap.Square)
+                        drawLine(bColor, Offset(r, t), Offset(r, t + bLen), bStroke, StrokeCap.Square)
+                        // Bottom-left └
+                        drawLine(bColor, Offset(l, b - bLen), Offset(l, b), bStroke, StrokeCap.Square)
+                        drawLine(bColor, Offset(l, b), Offset(l + bLen, b), bStroke, StrokeCap.Square)
+                        // Bottom-right ┘
+                        drawLine(bColor, Offset(r, b - bLen), Offset(r, b), bStroke, StrokeCap.Square)
+                        drawLine(bColor, Offset(r - bLen, b), Offset(r, b), bStroke, StrokeCap.Square)
                     }
                 }
             }
@@ -452,6 +482,12 @@ fun ConsoleLiveCanvasLayer(
                         )
                     }
                 }
+                drawWarmAmbientDustMotes(
+                    w = w,
+                    h = h,
+                    phase = phase,
+                    tintColor = tintColor
+                )
             }
 
             ConsoleBackdropStyle.AMBIENT_GLOW -> {
@@ -476,6 +512,12 @@ fun ConsoleLiveCanvasLayer(
                     ),
                     radius = maxOf(w, h) * 0.44f,
                     center = Offset(orb2X, orb2Y)
+                )
+                drawWarmAmbientDustMotes(
+                    w = w,
+                    h = h,
+                    phase = phase,
+                    tintColor = tintColor
                 )
             }
 
@@ -540,6 +582,42 @@ fun ConsoleLiveCanvasLayer(
     }
 }
 
+private val WarmSanctuaryIvory = Color(0xFFFFF6E5)
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawWarmAmbientDustMotes(
+    w: Float,
+    h: Float,
+    phase: Float,
+    tintColor: Color
+) {
+    if (w <= 0f || h <= 0f) return
+    val moteCount = 14
+    for (i in 0 until moteCount) {
+        val seedX = ((i * 73 + 19) % 100) / 100f
+        val seedY = ((i * 41 + 11) % 100) / 100f
+        val driftFreq = 1f + (i % 2)
+        val xNorm = (seedX + 0.032f * sin((phase * driftFreq + i * 0.9f).toDouble()).toFloat())
+            .coerceIn(0.02f, 0.98f)
+        val yNorm = (seedY + 0.045f * cos((phase + i * 1.15f).toDouble()).toFloat())
+            .coerceIn(0.03f, 0.96f)
+        val twinkle = (0.5f + 0.5f * sin((phase * 2f + i * 1.7f).toDouble()).toFloat())
+        val alpha = 0.06f + twinkle * 0.18f
+        val radiusDp = (1.2f + (i % 4) * 0.45f).dp.toPx()
+        val color = if (i % 3 == 0) WarmSanctuaryIvory else lerp(WarmSanctuaryIvory, tintColor, 0.55f)
+        val center = Offset(xNorm * w, yNorm * h)
+        drawCircle(
+            color = color.copy(alpha = alpha * 0.35f),
+            radius = radiusDp * 2.5f,
+            center = center
+        )
+        drawCircle(
+            color = color.copy(alpha = alpha),
+            radius = radiusDp,
+            center = center
+        )
+    }
+}
+
 /**
  * Full-bleed live atmospheric backdrop for the handheld OS shell. Cross-fades smoothly between
  * vivid blurred box art, selectable [ConsoleBackdropStyle] living canvas layers, and deep OLED black.
@@ -576,7 +654,7 @@ fun KoreAtmosphericBackdrop(
             AnimatedContent(
                 targetState = effectiveArt to resolvedTint,
                 transitionSpec = {
-                    fadeIn(tween(340)) togetherWith fadeOut(tween(260))
+                    fadeIn(tween(420)) togetherWith fadeOut(tween(300))
                 },
                 label = "kore_atmospheric_backdrop"
             ) { (art, tint) ->
@@ -679,7 +757,7 @@ private fun AtmosphericBackdropLayer(
 }
 
 /**
- * Sculpted Obsidian Acrylic card with subtle overhead top-edge specular catch-light rim.
+ * Machined Matte Anodized Carbon card with optional chamfered shape and top-edge specular rim.
  */
 @Composable
 fun KoreConsoleGlassCard(
@@ -691,15 +769,15 @@ fun KoreConsoleGlassCard(
     borderAccentAlpha: Float = 0.28f,
     contentPadding: PaddingValues = PaddingValues(12.dp),
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(8.dp),
+    shape: Shape = KoreHardwareShapes.Panel,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val resolvedAccent = accentColor ?: LocalKoreOsTheme.current.accent
-    val shape = RoundedCornerShape(cornerRadius)
     val bgBrush = if (frosted) {
         Brush.verticalGradient(
             colors = listOf(
-                KoreConsoleTokens.GlassTop.copy(alpha = 0.84f),
-                KoreConsoleTokens.GlassBottom.copy(alpha = 0.92f)
+                KoreConsoleTokens.GlassTop.copy(alpha = 0.88f),
+                KoreConsoleTokens.GlassBottom.copy(alpha = 0.94f)
             )
         )
     } else {
@@ -717,7 +795,7 @@ fun KoreConsoleGlassCard(
             width = borderWidth,
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.22f),
+                    Color.White.copy(alpha = 0.18f),
                     resolvedAccent.copy(alpha = borderAccentAlpha),
                     Color.White.copy(alpha = 0.05f)
                 )
@@ -728,18 +806,18 @@ fun KoreConsoleGlassCard(
             .background(bgBrush, shape)
             .drawWithContent {
                 drawContent()
-                // Crisp overhead acrylic specular edge along top lip
+                // Crisp overhead metallic catch-light along top lip
                 drawLine(
                     brush = Brush.horizontalGradient(
                         listOf(
                             Color.Transparent,
-                            Color.White.copy(alpha = 0.22f),
-                            resolvedAccent.copy(alpha = 0.20f),
+                            Color.White.copy(alpha = 0.20f),
+                            resolvedAccent.copy(alpha = 0.22f),
                             Color.Transparent
                         )
                     ),
                     start = Offset(cornerRadius.toPx() * 0.4f, 1f),
-                    end = Offset(size.width - cornerRadius.toPx() * 0.4f, 1f),
+                    end = Offset(size.width - cornerRadius.toPx() * 0.8f, 1f),
                     strokeWidth = 1.dp.toPx()
                 )
             }
@@ -753,7 +831,7 @@ fun KoreConsoleGlassCard(
 }
 
 /**
- * Compact 30–32.dp sculpted acrylic pill control built on non-interactive Surface + .clip().clickable()
+ * Compact 30–32.dp chamfered hardware key control built on non-interactive Surface + .clip().clickable()
  * so Material 3 does not inject hidden 48.dp touch-target margins into tight handheld chrome.
  */
 @Composable
@@ -772,12 +850,12 @@ fun KoreConsolePill(
     role: Role = Role.Button
 ) {
     val resolvedAccent = accentColor ?: LocalKoreOsTheme.current.accent
-    val shape = CircleShape
+    val shape = KoreHardwareShapes.Button
     val bgColor by animateColorAsState(
         targetValue = when {
             containerColor != null -> containerColor
             selected -> resolvedAccent.copy(alpha = 0.22f)
-            else -> KoreConsoleTokens.GlassTop.copy(alpha = 0.80f)
+            else -> KoreConsoleTokens.GlassTop.copy(alpha = 0.84f)
         },
         animationSpec = tween(140),
         label = "kore_pill_bg"
@@ -810,7 +888,7 @@ fun KoreConsolePill(
                     drawRect(
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = if (selected) 0.18f else 0.07f),
+                                Color.White.copy(alpha = if (selected) 0.16f else 0.06f),
                                 Color.Transparent
                             ),
                             startY = 0f,
@@ -850,7 +928,7 @@ fun KoreConsolePill(
             if (countBadge != null && countBadge > 0) {
                 Box(
                     modifier = Modifier
-                        .clip(CircleShape)
+                        .clip(KoreHardwareShapes.Tag)
                         .background(
                             if (selected) resolvedAccent.copy(alpha = 0.25f)
                             else Color.White.copy(alpha = 0.10f)
@@ -860,6 +938,7 @@ fun KoreConsolePill(
                     Text(
                         text = countBadge.toString(),
                         style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFamily,
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold,
                             fontFeatureSettings = "tnum"
@@ -874,7 +953,7 @@ fun KoreConsolePill(
 }
 
 /**
- * Compact circular sculpted acrylic icon button (28–34.dp) without Material 3's 48.dp IconButton bloat.
+ * Compact chamfered hardware icon key (28–34.dp) without Material 3's 48.dp IconButton bloat.
  */
 @Composable
 fun KoreConsoleIconPill(
@@ -890,10 +969,11 @@ fun KoreConsoleIconPill(
     enabled: Boolean = true
 ) {
     val resolvedAccent = accentColor ?: LocalKoreOsTheme.current.accent
+    val keyShape = KoreHardwareShapes.Keycap
     val bgColor = if (selected) {
         resolvedAccent.copy(alpha = 0.24f)
     } else {
-        KoreConsoleTokens.GlassTop.copy(alpha = 0.80f)
+        KoreConsoleTokens.GlassTop.copy(alpha = 0.84f)
     }
     val borderColor = if (selected) {
         resolvedAccent.copy(alpha = 0.88f)
@@ -901,18 +981,18 @@ fun KoreConsoleIconPill(
         Color.White.copy(alpha = 0.14f)
     }
     Surface(
-        shape = CircleShape,
+        shape = keyShape,
         color = bgColor,
         border = BorderStroke(1.dp, borderColor),
         modifier = modifier
             .size(size)
-            .clip(CircleShape)
+            .clip(keyShape)
             .drawWithContent {
                 drawContent()
                 if (enabled) {
                     drawRect(
                         brush = Brush.verticalGradient(
-                            listOf(Color.White.copy(alpha = if (selected) 0.20f else 0.08f), Color.Transparent),
+                            listOf(Color.White.copy(alpha = if (selected) 0.18f else 0.07f), Color.Transparent),
                             startY = 0f,
                             endY = this.size.height * 0.45f
                         ),
@@ -934,7 +1014,7 @@ fun KoreConsoleIconPill(
 }
 
 /**
- * Unified 32.dp recessed hardware capsule segmented control for filter tabs and mode switchers.
+ * Unified 32.dp recessed chamfered hardware segmented bar for filter tabs and mode switchers.
  */
 @Composable
 fun <T> KoreConsoleSegmentedBar(
@@ -950,7 +1030,7 @@ fun <T> KoreConsoleSegmentedBar(
     scrollable: Boolean = false
 ) {
     val resolvedAccent = accentColor ?: LocalKoreOsTheme.current.accent
-    val shape = CircleShape
+    val shape = KoreHardwareShapes.Button
     val rowModifier = if (scrollable) {
         Modifier
             .horizontalScroll(rememberScrollState())
@@ -962,7 +1042,7 @@ fun <T> KoreConsoleSegmentedBar(
     }
     Surface(
         shape = shape,
-        color = KoreConsoleTokens.SegmentedTrack.copy(alpha = 0.92f),
+        color = KoreConsoleTokens.SegmentedTrack.copy(alpha = 0.94f),
         border = BorderStroke(
             width = 1.dp,
             brush = Brush.verticalGradient(
@@ -979,7 +1059,7 @@ fun <T> KoreConsoleSegmentedBar(
             items.forEach { item ->
                 val isSelected = item == selectedItem
                 val bg by animateColorAsState(
-                    targetValue = if (isSelected) resolvedAccent.copy(alpha = 0.24f) else Color.Transparent,
+                    targetValue = if (isSelected) resolvedAccent.copy(alpha = 0.22f) else Color.Transparent,
                     animationSpec = tween(140),
                     label = "kore_seg_bg"
                 )
@@ -1027,6 +1107,7 @@ fun <T> KoreConsoleSegmentedBar(
                                 Text(
                                     text = count.toString(),
                                     style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFamily,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 10.sp,
                                         fontFeatureSettings = "tnum"
@@ -1044,7 +1125,7 @@ fun <T> KoreConsoleSegmentedBar(
 }
 
 /**
- * Rounded glowing recessed capsule progress meter shared across Downloads, Cloud, Trophies, and Updates.
+ * Sharp chamfered glowing progress laser meter shared across Downloads, Cloud, Trophies, and Updates.
  */
 @Composable
 fun KoreConsoleProgressBar(
@@ -1055,6 +1136,7 @@ fun KoreConsoleProgressBar(
     height: Dp = 7.dp
 ) {
     val resolvedAccent = accentColor ?: LocalKoreOsTheme.current.accent
+    val barShape = KoreHardwareShapes.Tag
     val clamped by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
         animationSpec = tween(220),
@@ -1064,16 +1146,16 @@ fun KoreConsoleProgressBar(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .clip(CircleShape)
+            .clip(barShape)
             .background(trackColor)
-            .border(0.6.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+            .border(0.6.dp, Color.White.copy(alpha = 0.08f), barShape)
     ) {
         if (clamped > 0f) {
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
                     .fillMaxWidth(clamped)
-                    .clip(CircleShape)
+                    .clip(barShape)
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
@@ -1086,9 +1168,8 @@ fun KoreConsoleProgressBar(
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
-                        .padding(end = (height * 0.2f).coerceAtLeast(1.dp))
-                        .size((height * 0.6f).coerceAtLeast(2.dp))
-                        .clip(CircleShape)
+                        .width(2.5.dp)
+                        .fillMaxHeight()
                         .background(Color.White.copy(alpha = 0.90f))
                 )
             }
@@ -1097,7 +1178,8 @@ fun KoreConsoleProgressBar(
 }
 
 /**
- * Upgraded (~860ms) cold-launch dual-screen hardware emblem reveal with optional startup chime.
+ * Upgraded (~860ms) cold-launch dual-screen hardware emblem reveal with locking optical reticle
+ * brackets, Space Grotesk wordmark, monospace OS eyebrow, and chamfered laser progress bar.
  * Always touch-pass-through and immediately skipped when [reduceMotion] is enabled.
  */
 @Composable
@@ -1139,9 +1221,9 @@ fun KoreConsoleBootOverlay(
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            accent.copy(alpha = 0.20f),
-                            KoreConsoleTokens.DeepScrim.copy(alpha = 0.95f),
-                            KoreConsoleTokens.CanvasBottom.copy(alpha = 0.99f)
+                            accent.copy(alpha = 0.16f),
+                            KoreConsoleTokens.DeepScrim.copy(alpha = 0.96f),
+                            KoreConsoleTokens.CanvasBottom
                         ),
                         radius = 860f
                     )
@@ -1151,77 +1233,115 @@ fun KoreConsoleBootOverlay(
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Sculpted dual-screen clamshell KoreDS emblem
-                Canvas(modifier = Modifier.size(width = 64.dp, height = 52.dp)) {
-                    val strokePx = 2.dp.toPx()
-                    val upperW = size.width * 0.86f
-                    val upperH = size.height * 0.40f
-                    val lowerW = size.width * 0.78f
-                    val lowerH = size.height * 0.36f
+                // Chamfered dual-screen clamshell KoreDS emblem framed by locking reticle corners
+                Canvas(modifier = Modifier.size(width = 86.dp, height = 70.dp)) {
                     val p = lineProgress.value.coerceIn(0f, 1f)
+                    val strokePx = 1.9.dp.toPx()
 
-                    drawRoundRect(
-                        color = accent.copy(alpha = 0.16f + 0.16f * p),
-                        topLeft = Offset((size.width - upperW) * 0.5f, 0f),
-                        size = Size(upperW, upperH),
-                        cornerRadius = CornerRadius(8.dp.toPx())
-                    )
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.75f), accent)),
-                        topLeft = Offset((size.width - upperW) * 0.5f, 0f),
-                        size = Size(upperW, upperH),
-                        cornerRadius = CornerRadius(8.dp.toPx()),
+                    // Outer optical reticle brackets locking inward
+                    val drift = (1f - p) * 14.dp.toPx()
+                    val rLen = 10.dp.toPx()
+                    val rStroke = 2.dp.toPx()
+                    val rColor = lerp(accent, Color.White, 0.35f).copy(alpha = 0.35f + 0.65f * p)
+                    val rl = -drift
+                    val rt = -drift
+                    val rr = size.width + drift
+                    val rb = size.height + drift
+                    drawLine(rColor, Offset(rl, rt), Offset(rl + rLen, rt), rStroke, StrokeCap.Square)
+                    drawLine(rColor, Offset(rl, rt), Offset(rl, rt + rLen), rStroke, StrokeCap.Square)
+                    drawLine(rColor, Offset(rr - rLen, rt), Offset(rr, rt), rStroke, StrokeCap.Square)
+                    drawLine(rColor, Offset(rr, rt), Offset(rr, rt + rLen), rStroke, StrokeCap.Square)
+                    drawLine(rColor, Offset(rl, rb - rLen), Offset(rl, rb), rStroke, StrokeCap.Square)
+                    drawLine(rColor, Offset(rl, rb), Offset(rl + rLen, rb), rStroke, StrokeCap.Square)
+                    drawLine(rColor, Offset(rr, rb - rLen), Offset(rr, rb), rStroke, StrokeCap.Square)
+                    drawLine(rColor, Offset(rr - rLen, rb), Offset(rr, rb), rStroke, StrokeCap.Square)
+
+                    val upperW = size.width * 0.72f
+                    val upperH = size.height * 0.34f
+                    val upperLeft = (size.width - upperW) * 0.5f
+                    val upperTop = size.height * 0.10f
+                    val lowerW = size.width * 0.64f
+                    val lowerH = size.height * 0.30f
+                    val lowerLeft = (size.width - lowerW) * 0.5f
+                    val lowerTop = size.height * 0.60f
+                    val cut = 5.dp.toPx()
+
+                    val upperPath = Path().apply {
+                        moveTo(upperLeft, upperTop)
+                        lineTo(upperLeft + upperW - cut, upperTop)
+                        lineTo(upperLeft + upperW, upperTop + cut)
+                        lineTo(upperLeft + upperW, upperTop + upperH)
+                        lineTo(upperLeft + cut, upperTop + upperH)
+                        lineTo(upperLeft, upperTop + upperH - cut)
+                        close()
+                    }
+                    drawPath(upperPath, color = accent.copy(alpha = 0.12f + 0.16f * p))
+                    drawPath(
+                        upperPath,
+                        brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.85f), accent)),
                         style = Stroke(strokePx)
                     )
-                    // Hinge glow seam
+                    // Hinge laser seam
                     drawLine(
-                        brush = Brush.horizontalGradient(listOf(Color.Transparent, accent, Color.Transparent)),
-                        start = Offset(size.width * 0.12f, size.height * 0.50f),
-                        end = Offset(size.width * 0.88f, size.height * 0.50f),
+                        brush = Brush.horizontalGradient(listOf(Color.Transparent, accent, Color.White.copy(alpha = 0.9f), accent, Color.Transparent)),
+                        start = Offset(size.width * 0.16f, size.height * 0.51f),
+                        end = Offset(size.width * 0.84f, size.height * 0.51f),
                         strokeWidth = 1.6.dp.toPx()
                     )
-                    drawRoundRect(
-                        color = accent.copy(alpha = 0.12f + 0.14f * p),
-                        topLeft = Offset((size.width - lowerW) * 0.5f, size.height - lowerH),
-                        size = Size(lowerW, lowerH),
-                        cornerRadius = CornerRadius(7.dp.toPx())
-                    )
-                    drawRoundRect(
-                        color = accent.copy(alpha = 0.82f),
-                        topLeft = Offset((size.width - lowerW) * 0.5f, size.height - lowerH),
-                        size = Size(lowerW, lowerH),
-                        cornerRadius = CornerRadius(7.dp.toPx()),
+                    val lowerPath = Path().apply {
+                        moveTo(lowerLeft, lowerTop)
+                        lineTo(lowerLeft + lowerW - cut, lowerTop)
+                        lineTo(lowerLeft + lowerW, lowerTop + cut)
+                        lineTo(lowerLeft + lowerW, lowerTop + lowerH)
+                        lineTo(lowerLeft + cut, lowerTop + lowerH)
+                        lineTo(lowerLeft, lowerTop + lowerH - cut)
+                        close()
+                    }
+                    drawPath(lowerPath, color = accent.copy(alpha = 0.08f + 0.14f * p))
+                    drawPath(
+                        lowerPath,
+                        color = accent.copy(alpha = 0.84f),
                         style = Stroke(strokePx * 0.9f)
                     )
                 }
 
                 Text(
                     text = "KoreDS",
-                    fontFamily = OutfitDisplayFamily,
+                    fontFamily = SpaceGroteskDisplayFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 38.sp,
-                    letterSpacing = 1.6.sp,
+                    fontSize = 36.sp,
+                    letterSpacing = 1.2.sp,
                     color = TextPrimary
+                )
+
+                Text(
+                    text = "DUAL-SCREEN CONSOLE OS",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 10.5.sp,
+                    letterSpacing = 2.2.sp,
+                    color = accent.copy(alpha = 0.82f)
                 )
 
                 Box(
                     modifier = Modifier
-                        .width(152.dp)
-                        .height(3.5.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.12f))
+                        .padding(top = 4.dp)
+                        .width(168.dp)
+                        .height(3.dp)
+                        .clip(KoreHardwareShapes.Tag)
+                        .background(Color.White.copy(alpha = 0.10f))
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
                             .fillMaxWidth(lineProgress.value.coerceIn(0f, 1f))
-                            .clip(CircleShape)
+                            .clip(KoreHardwareShapes.Tag)
                             .background(
                                 Brush.horizontalGradient(
                                     colors = listOf(
-                                        accent.copy(alpha = 0.45f),
+                                        accent.copy(alpha = 0.40f),
                                         accent,
                                         Color.White.copy(alpha = 0.95f)
                                     )
@@ -1273,7 +1393,7 @@ fun KoreGameLaunchSurgeOverlay(
     val tileScale = 0.90f + 0.22f * p
     val flashAlpha = sin(p * PI.toFloat()).coerceIn(0f, 1f) * 0.42f
     val backdropAlpha = (0.35f + 0.55f * p).coerceIn(0f, 0.92f)
-    val posterShape = RoundedCornerShape(18.dp)
+    val posterShape = KoreHardwareShapes.Poster
     val surgeClipPath = remember { Path() }
 
     Box(
@@ -1282,8 +1402,8 @@ fun KoreGameLaunchSurgeOverlay(
             .background(
                 Brush.radialGradient(
                     colors = listOf(
-                        accentColor.copy(alpha = 0.30f * backdropAlpha),
-                        Color(0xFF04060B).copy(alpha = backdropAlpha)
+                        accentColor.copy(alpha = 0.26f * backdropAlpha),
+                        KoreConsoleTokens.DeepScrim.copy(alpha = backdropAlpha)
                     ),
                     radius = 900f
                 )
@@ -1306,23 +1426,36 @@ fun KoreGameLaunchSurgeOverlay(
                     clipPath(path = surgeClipPath, clipOp = ClipOp.Difference) {
                         drawOutline(
                             outline = outline,
-                            color = accentColor.copy(alpha = 0.18f),
-                            style = Stroke(width = 18.dp.toPx())
+                            color = accentColor.copy(alpha = 0.16f),
+                            style = Stroke(width = 16.dp.toPx())
                         )
                         drawOutline(
                             outline = outline,
-                            color = accentColor.copy(alpha = 0.36f),
-                            style = Stroke(width = 8.dp.toPx())
+                            color = accentColor.copy(alpha = 0.34f),
+                            style = Stroke(width = 7.dp.toPx())
                         )
                     }
                     drawContent()
+                    // Optical reticle brackets framing the surging game cover
+                    val bLen = 16.dp.toPx()
+                    val bStroke = 2.4.dp.toPx()
+                    val bColor = lerp(accentColor, Color.White, 0.38f)
+                    val pad = -2.dp.toPx()
+                    drawLine(bColor, Offset(pad, pad), Offset(pad + bLen, pad), bStroke, StrokeCap.Square)
+                    drawLine(bColor, Offset(pad, pad), Offset(pad, pad + bLen), bStroke, StrokeCap.Square)
+                    drawLine(bColor, Offset(size.width - pad - bLen, pad), Offset(size.width - pad, pad), bStroke, StrokeCap.Square)
+                    drawLine(bColor, Offset(size.width - pad, pad), Offset(size.width - pad, pad + bLen), bStroke, StrokeCap.Square)
+                    drawLine(bColor, Offset(pad, size.height - pad - bLen), Offset(pad, size.height - pad), bStroke, StrokeCap.Square)
+                    drawLine(bColor, Offset(pad, size.height - pad), Offset(pad + bLen, size.height - pad), bStroke, StrokeCap.Square)
+                    drawLine(bColor, Offset(size.width - pad, size.height - pad - bLen), Offset(size.width - pad, size.height - pad), bStroke, StrokeCap.Square)
+                    drawLine(bColor, Offset(size.width - pad - bLen, size.height - pad), Offset(size.width - pad, size.height - pad), bStroke, StrokeCap.Square)
                 }
                 .clip(posterShape)
                 .border(
                     BorderStroke(
-                        width = 2.4.dp,
+                        width = 1.8.dp,
                         brush = Brush.verticalGradient(
-                            listOf(Color.White.copy(alpha = 0.92f), accentColor)
+                            listOf(Color.White.copy(alpha = 0.90f), accentColor)
                         )
                     ),
                     posterShape

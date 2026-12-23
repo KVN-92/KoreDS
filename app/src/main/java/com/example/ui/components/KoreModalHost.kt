@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
@@ -36,6 +35,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.ui.theme.KoreHardwareShapes
 import com.example.ui.theme.LocalKoreOsTheme
 
 internal data class HostedModalEntry(
@@ -177,7 +177,7 @@ fun KoreAlertDialog(
             containerColor = containerColor
         )
     } else {
-        val shape = RoundedCornerShape(20.dp)
+        val shape = KoreHardwareShapes.Modal
         KoreDialog(onDismissRequest = onDismissRequest) {
             Surface(
                 color = Color.Transparent,
@@ -187,8 +187,8 @@ fun KoreAlertDialog(
                     brush = Brush.verticalGradient(
                         colors = listOf(
                             Color.White.copy(alpha = 0.16f),
-                            osAccent.copy(alpha = 0.34f),
-                            Color.White.copy(alpha = 0.06f)
+                            osAccent.copy(alpha = 0.36f),
+                            Color.White.copy(alpha = 0.05f)
                         )
                     )
                 ),
@@ -205,11 +205,28 @@ fun KoreAlertDialog(
                         shape
                     )
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.5.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        osAccent.copy(alpha = 0.85f),
+                                        Color.White.copy(alpha = 0.55f),
+                                        osAccent.copy(alpha = 0.85f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                    ) {
                     if (title != null) {
                         title()
                         Spacer(modifier = Modifier.height(8.dp))
@@ -232,6 +249,7 @@ fun KoreAlertDialog(
                     ) {
                         dismissButton?.invoke()
                         confirmButton()
+                    }
                     }
                 }
             }

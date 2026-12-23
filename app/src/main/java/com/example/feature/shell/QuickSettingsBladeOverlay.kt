@@ -45,15 +45,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Bedtime
-import androidx.compose.material.icons.filled.Bluetooth
-import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DashboardCustomize
-import androidx.compose.material.icons.filled.DoNotDisturbOn
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Notifications
@@ -61,9 +53,6 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -83,7 +72,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -107,15 +95,19 @@ import com.example.service.CompanionNotificationItem
 import com.example.system.DeviceQuickStatus
 import com.example.system.HardwareTelemetrySnapshot
 import com.example.system.SystemPermissionState
+import com.example.ui.components.KoreConsoleTokens
+import com.example.ui.components.KoreOsIcons
 import com.example.ui.components.KorePercentageBatteryIcon
 import com.example.ui.components.koreConsoleFocusHalo
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
+import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.KoreHardwareShapes
 import com.example.ui.theme.LocalKoreOsTheme
-import com.example.ui.theme.ObsidianDeck
 import com.example.ui.theme.SoftcoreSky
+import com.example.ui.theme.SpaceGroteskDisplayFamily
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -743,16 +735,16 @@ fun QuickSettingsBladeOverlay(
             )
         }
 
-        // 4. Flush Right-Edge Docked Obsidian Glass Quick Settings Blade
+        // 4. Flush Right-Edge Docked Matte Carbon Quick Settings Guide Blade
         AnimatedVisibility(
             visible = isOpen,
-            enter = slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(180)),
-            exit = slideOutHorizontally(tween(180, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(140)),
+            enter = slideInHorizontally(tween(210, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(170)),
+            exit = slideOutHorizontally(tween(175, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(130)),
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
         ) {
-            val bladeShape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp)
+            val bladeShape = androidx.compose.foundation.shape.CutCornerShape(topStart = 18.dp, bottomStart = 14.dp)
             Surface(
                 shape = bladeShape,
                 color = Color.Transparent,
@@ -764,17 +756,16 @@ fun QuickSettingsBladeOverlay(
                     .background(
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                Color(0xFF141B2B).copy(alpha = 0.96f),
-                                Color(0xFF070A12).copy(alpha = 0.98f)
+                                KoreConsoleTokens.ModalTop.copy(alpha = 0.97f),
+                                KoreConsoleTokens.ModalBottom.copy(alpha = 0.99f)
                             )
                         )
                     )
                     .drawWithContent {
-                        // Subtle page-accent radial ambient glow behind header
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    osAccent.copy(alpha = 0.16f),
+                                    osAccent.copy(alpha = 0.14f),
                                     Color.Transparent
                                 ),
                                 center = Offset(size.width * 0.35f, 0f),
@@ -786,12 +777,11 @@ fun QuickSettingsBladeOverlay(
 
                         drawContent()
 
-                        // Inward translucent accent bloom ONLY along the left sliding edge
-                        val bloomW = 14.dp.toPx()
+                        val bloomW = 12.dp.toPx()
                         drawRect(
                             brush = Brush.horizontalGradient(
                                 colors = listOf(
-                                    osAccent.copy(alpha = 0.24f),
+                                    osAccent.copy(alpha = 0.20f),
                                     Color.Transparent
                                 ),
                                 startX = 0f,
@@ -800,12 +790,11 @@ fun QuickSettingsBladeOverlay(
                             topLeft = Offset.Zero,
                             size = Size(bloomW, size.height)
                         )
-                        // Delicate top-edge specular acrylic catch-light rim
                         drawRect(
                             brush = Brush.horizontalGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = 0.32f),
-                                    Color.White.copy(alpha = 0.12f),
+                                    Color.White.copy(alpha = 0.28f),
+                                    Color.White.copy(alpha = 0.10f),
                                     Color.Transparent
                                 ),
                                 startX = 0f,
@@ -814,14 +803,13 @@ fun QuickSettingsBladeOverlay(
                             topLeft = Offset.Zero,
                             size = Size(size.width, 1.dp.toPx())
                         )
-                        // Crisp vertical luminous highlight strictly on the left sliding edge
                         val edgeW = 1.5.dp.toPx()
                         drawRect(
                             brush = Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = 0.42f),
+                                    Color.White.copy(alpha = 0.40f),
                                     osAccent.copy(alpha = 0.95f),
-                                    osAccent.copy(alpha = 0.36f)
+                                    osAccent.copy(alpha = 0.34f)
                                 ),
                                 startY = 0f,
                                 endY = size.height
@@ -852,7 +840,6 @@ fun QuickSettingsBladeOverlay(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Single-Line Modern Header: Clock + Date | Bare Status Icons + Close
                     val btDevice = deviceQuickStatus.connectedBluetoothDevices.firstOrNull()
                     val batteryAccent = when {
                         isBatteryCharging || batteryPercent > 25 -> CloudEmerald
@@ -866,11 +853,12 @@ fun QuickSettingsBladeOverlay(
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(0.dp)
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
                             Text(
                                 text = clockLabel,
                                 style = MaterialTheme.typography.titleLarge.copy(
+                                    fontFamily = JetBrainsMonoFamily,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = (-0.3).sp,
                                     fontFeatureSettings = "tnum"
@@ -880,8 +868,12 @@ fun QuickSettingsBladeOverlay(
                                 modifier = Modifier.testTag("quick_blade_clock")
                             )
                             Text(
-                                text = dateLabel,
-                                style = MaterialTheme.typography.labelSmall,
+                                text = dateLabel.uppercase(Locale.US),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontSize = 9.5.sp,
+                                    letterSpacing = 0.8.sp
+                                ),
                                 color = TextMuted,
                                 maxLines = 1
                             )
@@ -898,7 +890,7 @@ fun QuickSettingsBladeOverlay(
                                     modifier = Modifier.widthIn(max = 82.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Bluetooth,
+                                        imageVector = KoreOsIcons.Bluetooth,
                                         contentDescription = null,
                                         tint = osAccent,
                                         modifier = Modifier.size(14.dp)
@@ -906,6 +898,7 @@ fun QuickSettingsBladeOverlay(
                                     Text(
                                         text = btDevice.batteryPercent?.let { "$it%" } ?: btDevice.name,
                                         style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFamily,
                                             fontWeight = FontWeight.SemiBold,
                                             fontFeatureSettings = "tnum"
                                         ),
@@ -916,7 +909,6 @@ fun QuickSettingsBladeOverlay(
                                 }
                             }
 
-                            // Bare Percentage-Fill Battery Icon + % (no pill)
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -931,6 +923,7 @@ fun QuickSettingsBladeOverlay(
                                 Text(
                                     text = "$batteryPercent%",
                                     style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = JetBrainsMonoFamily,
                                         fontWeight = FontWeight.Bold,
                                         fontFeatureSettings = "tnum"
                                     ),
@@ -939,29 +932,27 @@ fun QuickSettingsBladeOverlay(
                                 )
                             }
 
-                            // Circular Close Button
                             Surface(
                                 onClick = onClose,
-                                shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.08f),
+                                shape = KoreHardwareShapes.Keycap,
+                                color = Color.White.copy(alpha = 0.06f),
                                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(32.dp)
                                     .testTag("quick_blade_close_button")
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Default.Close,
+                                        imageVector = KoreOsIcons.Close,
                                         contentDescription = "Close Quick Settings",
                                         tint = TextSecondary,
-                                        modifier = Modifier.size(17.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
                         }
                     }
 
-                    // Compact Live Hardware Vitals Strip
                     BladeLiveVitalsStrip(
                         telemetry = telemetry,
                         accent = osAccent,
@@ -972,7 +963,6 @@ fun QuickSettingsBladeOverlay(
 
                     HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
 
-                    // Scrollable Control Stack
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -980,7 +970,6 @@ fun QuickSettingsBladeOverlay(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // Brightness Capsule Fill Slider(s): synced by default, Split/Sync toggle in dual-screen mode
                         if (effectiveBrightnessSplit) {
                             val clampedTop = topScreenBrightness.coerceIn(10, 255)
                             val topPct = ((clampedTop / 255f) * 100f).roundToInt().coerceIn(4, 100)
@@ -995,7 +984,7 @@ fun QuickSettingsBladeOverlay(
                                 title = "Top Screen",
                                 valueText = "$topPct%",
                                 progressFraction = ((clampedTop - 10f) / (255f - 10f)).coerceIn(0f, 1f),
-                                icon = Icons.Default.Brightness6,
+                                icon = KoreOsIcons.Brightness,
                                 accent = HardcoreGold,
                                 enabled = true,
                                 isDimmed = false,
@@ -1029,7 +1018,7 @@ fun QuickSettingsBladeOverlay(
                                 title = "Bottom Screen",
                                 valueText = "$bottomPct%",
                                 progressFraction = ((clampedBottom - 10f) / (255f - 10f)).coerceIn(0f, 1f),
-                                icon = Icons.Default.Brightness6,
+                                icon = KoreOsIcons.Brightness,
                                 accent = SoftcoreSky,
                                 enabled = true,
                                 isDimmed = false,
@@ -1059,7 +1048,7 @@ fun QuickSettingsBladeOverlay(
                                 title = "Brightness",
                                 valueText = "$brightnessPct%",
                                 progressFraction = ((brightnessLevel - 10f) / (255f - 10f)).coerceIn(0f, 1f),
-                                icon = Icons.Default.Brightness6,
+                                icon = KoreOsIcons.Brightness,
                                 accent = HardcoreGold,
                                 enabled = permissionState.canWriteSystemSettings,
                                 isDimmed = !permissionState.canWriteSystemSettings,
@@ -1086,7 +1075,6 @@ fun QuickSettingsBladeOverlay(
                             )
                         }
 
-                        // Media Volume Capsule Fill Slider (with quick Mute on icon tap / Confirm)
                         val isVolumeFocused = activeTarget == BladeFocusTarget.Volume
                         val volumeRequester = remember { BringIntoViewRequester() }
                         LaunchedEffect(isVolumeFocused, didInitialMount) {
@@ -1103,9 +1091,9 @@ fun QuickSettingsBladeOverlay(
                                 (deviceQuickStatus.mediaVolumePercent / 100f).coerceIn(0f, 1f)
                             },
                             icon = if (deviceQuickStatus.isMediaMuted) {
-                                Icons.AutoMirrored.Filled.VolumeOff
+                                KoreOsIcons.VolumeMuted
                             } else {
-                                Icons.AutoMirrored.Filled.VolumeUp
+                                KoreOsIcons.Volume
                             },
                             accent = osAccent,
                             enabled = true,
@@ -1127,10 +1115,8 @@ fun QuickSettingsBladeOverlay(
                                 .testTag("quick_blade_volume_slider")
                         )
 
-                        // Section Label: Quick Controls
                         BladeSectionLabel(title = "QUICK CONTROLS")
 
-                        // 2-Column Tactile Quick-Toggle Grid
                         if (isDualScreenActive) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1144,7 +1130,7 @@ fun QuickSettingsBladeOverlay(
                                 BladeQuickToggleTile(
                                     label = "Swap Screens",
                                     subtitle = if (swapScreensActive) "Swapped" else "Standard",
-                                    icon = Icons.Default.SwapHoriz,
+                                    icon = KoreOsIcons.SwapScreens,
                                     accent = osAccent,
                                     isActive = swapScreensActive,
                                     isFocused = swapFocused,
@@ -1168,7 +1154,7 @@ fun QuickSettingsBladeOverlay(
                                 BladeQuickToggleTile(
                                     label = if (isSecondaryManuallySleeping) "Wake 2nd" else "Sleep 2nd",
                                     subtitle = if (isSecondaryManuallySleeping) "Sleeping" else "Awake",
-                                    icon = if (isSecondaryManuallySleeping) Icons.Default.Visibility else Icons.Default.Bedtime,
+                                    icon = if (isSecondaryManuallySleeping) KoreOsIcons.WakeScreen else KoreOsIcons.SleepScreen,
                                     accent = SoftcoreSky,
                                     isActive = isSecondaryManuallySleeping,
                                     isFocused = sleepFocused,
@@ -1203,7 +1189,7 @@ fun QuickSettingsBladeOverlay(
                             BladeQuickToggleTile(
                                 label = "Bluetooth",
                                 subtitle = btSubtitle,
-                                icon = Icons.Default.Bluetooth,
+                                icon = KoreOsIcons.Bluetooth,
                                 accent = osAccent,
                                 isActive = btDevice != null,
                                 isFocused = btFocused,
@@ -1227,7 +1213,7 @@ fun QuickSettingsBladeOverlay(
                             BladeQuickToggleTile(
                                 label = "Wi-Fi",
                                 subtitle = "Network",
-                                icon = Icons.Default.Wifi,
+                                icon = KoreOsIcons.Wifi,
                                 accent = CloudEmerald,
                                 isActive = false,
                                 isFocused = wifiFocused,
@@ -1256,7 +1242,7 @@ fun QuickSettingsBladeOverlay(
                             BladeQuickToggleTile(
                                 label = "Gaming DND",
                                 subtitle = if (autoGamingDndActive) "Active" else "Off",
-                                icon = Icons.Default.DoNotDisturbOn,
+                                icon = KoreOsIcons.GamingDnd,
                                 accent = HardcoreGold,
                                 isActive = autoGamingDndActive,
                                 isFocused = dndFocused,
@@ -1280,7 +1266,7 @@ fun QuickSettingsBladeOverlay(
                             BladeQuickToggleTile(
                                 label = "Companion",
                                 subtitle = if (gameCompanionActive) "Active" else "Off",
-                                icon = Icons.Default.DashboardCustomize,
+                                icon = KoreOsIcons.Companion,
                                 accent = osAccent,
                                 isActive = gameCompanionActive,
                                 isFocused = compFocused,
@@ -1408,7 +1394,7 @@ fun QuickSettingsBladeOverlay(
                                                     Icon(
                                                         imageVector = if (mediaState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                                         contentDescription = if (mediaState.isPlaying) "Pause" else "Play",
-                                                        tint = ObsidianDeck,
+                                                        tint = KoreConsoleTokens.CanvasBottom,
                                                         modifier = Modifier.size(18.dp)
                                                     )
                                                 }
@@ -1672,7 +1658,7 @@ fun QuickSettingsBladeOverlay(
                                                     modifier = Modifier.size(30.dp)
                                                 ) {
                                                     Icon(
-                                                        imageVector = Icons.Default.Close,
+                                                        imageVector = KoreOsIcons.Close,
                                                         contentDescription = "Dismiss notification",
                                                         tint = TextMuted,
                                                         modifier = Modifier.size(15.dp)
@@ -1729,9 +1715,9 @@ private fun BladeLiveVitalsStrip(
     } ?: "—"
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = Color.White.copy(alpha = 0.045f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.07f)),
+        shape = KoreHardwareShapes.Button,
+        color = KoreConsoleTokens.SegmentedTrack.copy(alpha = 0.90f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
         modifier = modifier
     ) {
         Row(
@@ -1764,9 +1750,10 @@ private fun BladeVitalChip(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = JetBrainsMonoFamily,
                 fontSize = 8.5.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 0.5.sp
+                letterSpacing = 0.8.sp
             ),
             color = TextMuted,
             maxLines = 1
@@ -1774,6 +1761,7 @@ private fun BladeVitalChip(
         Text(
             text = value,
             style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = JetBrainsMonoFamily,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 fontFeatureSettings = "tnum"
@@ -1791,8 +1779,9 @@ private fun BladeSectionLabel(title: String) {
     Text(
         text = title,
         style = MaterialTheme.typography.labelSmall.copy(
+            fontFamily = JetBrainsMonoFamily,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 0.9.sp
+            letterSpacing = 1.2.sp
         ),
         color = TextMuted,
         modifier = Modifier.padding(start = 2.dp, top = 2.dp)
@@ -1830,11 +1819,11 @@ private fun BladeCapsuleSlider(
     var trackWidthPx by remember { mutableIntStateOf(1) }
     val currentOnFractionChange by rememberUpdatedState(onFractionChange)
     val effectiveAccent = if (isDimmed) TextMuted else accent
-    val shape = RoundedCornerShape(16.dp)
+    val shape = KoreHardwareShapes.Button
 
     Surface(
         shape = shape,
-        color = Color(0xFF0D1220).copy(alpha = 0.88f),
+        color = KoreConsoleTokens.SegmentedTrack.copy(alpha = 0.94f),
         border = null,
         modifier = modifier
             .fillMaxWidth()
@@ -1843,12 +1832,13 @@ private fun BladeCapsuleSlider(
                 focused = showFocusRing,
                 shape = shape,
                 accentColor = effectiveAccent,
-                borderWidth = 2.dp,
+                borderWidth = 1.8.dp,
                 focusedScale = 1.015f,
-                restingBorderColor = if (!enabled) HardcoreGold.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.08f),
+                restingBorderColor = if (!enabled) HardcoreGold.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.09f),
                 restingBorderWidth = 1.dp,
                 enableShimmer = false,
-                enable3dTilt = false
+                enable3dTilt = false,
+                enableReticleCorners = false
             )
             .clip(shape)
             .onSizeChanged { trackWidthPx = it.width.coerceAtLeast(1) }
@@ -1862,7 +1852,6 @@ private fun BladeCapsuleSlider(
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 detectHorizontalDragGestures { change, _ ->
-                    // Consume horizontal drag so right-scrubbing never triggers Blade swipe-to-close
                     change.consume()
                     val frac = (change.position.x / trackWidthPx.toFloat()).coerceIn(0f, 1f)
                     currentOnFractionChange(frac)
@@ -1870,52 +1859,53 @@ private fun BladeCapsuleSlider(
             }
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Sleek rounded inset progress track with glowing fill & vertical thumb nub
+            // Calibrated tick-bar hardware fader track with solid luminous fill & razor leading indicator
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val inset = 2.dp.toPx()
-                val trackRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
-                drawRoundRect(
-                    color = Color.White.copy(alpha = 0.03f),
-                    topLeft = Offset(inset, inset),
-                    size = Size((size.width - inset * 2).coerceAtLeast(0f), (size.height - inset * 2).coerceAtLeast(0f)),
-                    cornerRadius = trackRadius
-                )
                 val fillW = (size.width * animatedFraction).coerceIn(0f, size.width)
-                if (fillW > 4f) {
-                    drawRoundRect(
+                if (fillW > 2f) {
+                    drawRect(
                         brush = Brush.horizontalGradient(
                             colors = listOf(
-                                effectiveAccent.copy(alpha = if (isDimmed) 0.14f else 0.22f),
-                                effectiveAccent.copy(alpha = if (isDimmed) 0.22f else 0.44f)
+                                effectiveAccent.copy(alpha = if (isDimmed) 0.10f else 0.18f),
+                                effectiveAccent.copy(alpha = if (isDimmed) 0.18f else 0.38f)
                             ),
                             startX = 0f,
                             endX = fillW
                         ),
                         topLeft = Offset.Zero,
-                        size = Size(fillW, size.height),
-                        cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx())
+                        size = Size(fillW, size.height)
                     )
-                    // Glowing vertical thumb nub at fill frontier
-                    val nubW = 4.dp.toPx()
-                    val nubH = size.height * 0.46f
-                    val nubX = (fillW - nubW - 5.dp.toPx()).coerceIn(4.dp.toPx(), (size.width - nubW - 4.dp.toPx()).coerceAtLeast(4.dp.toPx()))
-                    val nubY = (size.height - nubH) * 0.5f
-                    drawRoundRect(
-                        color = effectiveAccent.copy(alpha = 0.35f),
-                        topLeft = Offset(nubX - 2.dp.toPx(), nubY - 2.dp.toPx()),
-                        size = Size(nubW + 4.dp.toPx(), nubH + 4.dp.toPx()),
-                        cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                }
+                // Calibrated precision hardware ruler ticks along bottom edge
+                val tickCount = 20
+                for (i in 1 until tickCount) {
+                    val tx = size.width * (i.toFloat() / tickCount)
+                    val isMajor = i % 5 == 0
+                    val tickH = if (isMajor) 8.dp.toPx() else 4.dp.toPx()
+                    val tickColor = if (tx <= fillW) {
+                        Color.White.copy(alpha = if (isMajor) 0.42f else 0.22f)
+                    } else {
+                        Color.White.copy(alpha = if (isMajor) 0.18f else 0.08f)
+                    }
+                    drawLine(
+                        color = tickColor,
+                        start = Offset(tx, size.height - tickH),
+                        end = Offset(tx, size.height),
+                        strokeWidth = 1.dp.toPx()
                     )
-                    drawRoundRect(
-                        color = Color.White.copy(alpha = if (isDimmed) 0.55f else 0.96f),
-                        topLeft = Offset(nubX, nubY),
-                        size = Size(nubW, nubH),
-                        cornerRadius = CornerRadius(nubW * 0.5f, nubW * 0.5f)
+                }
+                if (fillW > 2f) {
+                    // Razor white leading fader blade
+                    val bladeW = 2.5.dp.toPx()
+                    val bladeX = (fillW - bladeW).coerceIn(0f, (size.width - bladeW).coerceAtLeast(0f))
+                    drawRect(
+                        color = Color.White.copy(alpha = if (isDimmed) 0.50f else 0.94f),
+                        topLeft = Offset(bladeX, 0f),
+                        size = Size(bladeW, size.height)
                     )
                 }
             }
 
-            // Foreground icon + label + action pill + live readout / inline Unlock pill
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1924,11 +1914,11 @@ private fun BladeCapsuleSlider(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val iconBoxModifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
+                    .size(32.dp)
+                    .clip(KoreHardwareShapes.Keycap)
                     .background(
-                        color = if (isDimmed) Color.White.copy(alpha = 0.08f) else accent.copy(alpha = 0.20f),
-                        shape = CircleShape
+                        color = if (isDimmed) Color.White.copy(alpha = 0.07f) else accent.copy(alpha = 0.18f),
+                        shape = KoreHardwareShapes.Keycap
                     )
                     .let { base ->
                         if (onIconClick != null) base.clickable(role = Role.Button, onClick = onIconClick)
@@ -1942,13 +1932,16 @@ private fun BladeCapsuleSlider(
                         imageVector = icon,
                         contentDescription = iconContentDescription,
                         tint = if (isDimmed) TextSecondary else accent,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
 
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = SpaceGroteskDisplayFamily,
+                        fontWeight = FontWeight.Bold
+                    ),
                     color = if (isDimmed) TextSecondary else TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1959,7 +1952,7 @@ private fun BladeCapsuleSlider(
                     val badgeTint = actionBadgeAccent ?: accent
                     Surface(
                         onClick = onActionBadgeClick,
-                        shape = RoundedCornerShape(999.dp),
+                        shape = KoreHardwareShapes.Tag,
                         color = badgeTint.copy(alpha = 0.18f),
                         border = BorderStroke(1.dp, badgeTint.copy(alpha = 0.60f)),
                         modifier = if (actionBadgeTag != null) Modifier.testTag(actionBadgeTag) else Modifier
@@ -1967,6 +1960,7 @@ private fun BladeCapsuleSlider(
                         Text(
                             text = actionBadgeText,
                             style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFamily,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
                             ),
@@ -1980,7 +1974,7 @@ private fun BladeCapsuleSlider(
                 if (unlockBadgeText != null && onUnlockClick != null) {
                     Surface(
                         onClick = onUnlockClick,
-                        shape = RoundedCornerShape(999.dp),
+                        shape = KoreHardwareShapes.Tag,
                         color = HardcoreGold.copy(alpha = 0.20f),
                         border = BorderStroke(1.dp, HardcoreGold.copy(alpha = 0.65f)),
                         modifier = if (unlockBadgeTag != null) Modifier.testTag(unlockBadgeTag) else Modifier
@@ -1998,7 +1992,10 @@ private fun BladeCapsuleSlider(
                             )
                             Text(
                                 text = unlockBadgeText,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
                                 color = HardcoreGold
                             )
                         }
@@ -2012,13 +2009,17 @@ private fun BladeCapsuleSlider(
                         if (showFocusRing && isFocused && enabled) {
                             Text(
                                 text = "‹",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
                                 color = effectiveAccent.copy(alpha = 0.90f)
                             )
                         }
                         Text(
                             text = valueText,
                             style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = JetBrainsMonoFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontFeatureSettings = "tnum"
                             ),
@@ -2027,7 +2028,10 @@ private fun BladeCapsuleSlider(
                         if (showFocusRing && isFocused && enabled) {
                             Text(
                                 text = "›",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
                                 color = effectiveAccent.copy(alpha = 0.90f)
                             )
                         }
@@ -2052,23 +2056,23 @@ private fun BladeQuickToggleTile(
 ) {
     val topBg by animateColorAsState(
         targetValue = when {
-            showFocusRing -> lerp(Color(0xFF1A2236), accent, 0.28f).copy(alpha = 0.94f)
-            isActive -> accent.copy(alpha = 0.18f)
-            else -> Color(0xFF171E2E).copy(alpha = 0.72f)
+            showFocusRing -> lerp(KoreConsoleTokens.GlassTop, accent, 0.22f).copy(alpha = 0.96f)
+            isActive -> accent.copy(alpha = 0.16f)
+            else -> KoreConsoleTokens.GlassTop.copy(alpha = 0.86f)
         },
         animationSpec = tween(durationMillis = 150),
         label = "blade_tile_top_bg"
     )
     val bottomBg by animateColorAsState(
         targetValue = when {
-            showFocusRing -> lerp(Color(0xFF0E131F), accent, 0.14f).copy(alpha = 0.96f)
+            showFocusRing -> lerp(KoreConsoleTokens.GlassBottom, accent, 0.10f).copy(alpha = 0.98f)
             isActive -> accent.copy(alpha = 0.08f)
-            else -> Color(0xFF0E131F).copy(alpha = 0.85f)
+            else -> KoreConsoleTokens.GlassBottom.copy(alpha = 0.94f)
         },
         animationSpec = tween(durationMillis = 150),
         label = "blade_tile_bot_bg"
     )
-    val tileShape = RoundedCornerShape(14.dp)
+    val tileShape = KoreHardwareShapes.Button
 
     Box(
         modifier = modifier
@@ -2077,33 +2081,31 @@ private fun BladeQuickToggleTile(
                 focused = showFocusRing,
                 shape = tileShape,
                 accentColor = accent,
-                borderWidth = 1.8.dp,
+                borderWidth = 1.6.dp,
                 focusedScale = 1.02f,
-                restingBorderColor = if (isActive) accent.copy(alpha = 0.36f) else Color.White.copy(alpha = 0.08f),
+                restingBorderColor = if (isActive) accent.copy(alpha = 0.42f) else Color.White.copy(alpha = 0.09f),
                 restingBorderWidth = 1.dp,
                 enableShimmer = false,
-                enable3dTilt = false
+                enable3dTilt = false,
+                enableReticleCorners = false
             )
             .clip(tileShape)
             .background(Brush.verticalGradient(listOf(topBg, bottomBg)))
             .clickable(role = Role.Button, onClick = onClick)
     ) {
-        // Left active indicator bar
-        if (isActive) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(vertical = 10.dp)
-                    .width(3.dp)
-                    .height(28.dp)
-                    .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
-                    .background(accent)
-            )
-        }
+        // Hardware LED status indicator dot in top-right corner
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 7.dp, end = 8.dp)
+                .size(5.dp)
+                .clip(CircleShape)
+                .background(if (isActive) accent else Color.White.copy(alpha = 0.14f))
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
+                .padding(start = 11.dp, end = 12.dp, top = 9.dp, bottom = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -2111,8 +2113,8 @@ private fun BladeQuickToggleTile(
                 modifier = Modifier
                     .size(30.dp)
                     .background(
-                        color = if (isActive || showFocusRing) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.07f),
-                        shape = CircleShape
+                        color = if (isActive || showFocusRing) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
+                        shape = KoreHardwareShapes.Keycap
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -2130,6 +2132,7 @@ private fun BladeQuickToggleTile(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = SpaceGroteskDisplayFamily,
                         fontWeight = if (isActive || isFocused) FontWeight.Bold else FontWeight.SemiBold
                     ),
                     color = TextPrimary,
@@ -2138,7 +2141,10 @@ private fun BladeQuickToggleTile(
                 )
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 9.5.sp
+                    ),
                     color = when {
                         isActive -> accent
                         showFocusRing -> TextPrimary.copy(alpha = 0.82f)
@@ -2160,7 +2166,6 @@ private fun BladeControllerFooter(
     isDualScreenActive: Boolean = false,
     buttonLayout: FaceButtonLayout = FaceButtonLayout.NINTENDO
 ) {
-    // Physical printed keycaps: Nintendo/AYN auto-swaps signals so A=Confirm, B=Close; Xbox also displays A=Confirm, B=Close
     val confirmKey = "A"
     val closeKey = "B"
     val hints: List<Pair<String, String>> = when (activeTarget) {
@@ -2206,7 +2211,6 @@ private fun BladeControllerFooter(
         verticalAlignment = Alignment.CenterVertically
     ) {
         hints.forEach { (key, label) ->
-            val isSingleLetter = key.length == 1
             val keyAccent = when (key) {
                 confirmKey -> confirmTint
                 closeKey -> closeTint
@@ -2217,25 +2221,21 @@ private fun BladeControllerFooter(
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Surface(
-                    shape = if (isSingleLetter) CircleShape else RoundedCornerShape(999.dp),
-                    color = keyAccent.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, keyAccent.copy(alpha = 0.50f)),
-                    modifier = if (isSingleLetter) Modifier.size(19.dp) else Modifier
+                    shape = KoreHardwareShapes.Keycap,
+                    color = keyAccent.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, keyAccent.copy(alpha = 0.50f))
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = if (isSingleLetter) Modifier else Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = key,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            ),
-                            color = if (isSingleLetter) keyAccent else TextPrimary,
-                            maxLines = 1
-                        )
-                    }
+                    Text(
+                        text = key,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = if (key.length == 1) keyAccent else TextPrimary,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
                 }
                 Text(
                     text = label,

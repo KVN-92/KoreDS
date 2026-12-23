@@ -1,25 +1,11 @@
 package com.example.core.plugins
 
 import androidx.annotation.StringRes
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Android
-import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SportsEsports
-import androidx.compose.material.icons.outlined.Android
-import androidx.compose.material.icons.outlined.Cloud
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.EmojiEvents
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.R
+import com.example.ui.components.KoreOsIcons
 import com.example.data.local.GameEntity
 import com.example.ui.theme.AndroidGreen
 import com.example.ui.theme.CloudEmerald
@@ -153,8 +139,8 @@ class KoreTabRegistry(
                 tab = KoreTab.HOME,
                 labelRes = R.string.tab_home,
                 railLabel = "Home",
-                selectedIcon = Icons.Filled.Home,
-                unselectedIcon = Icons.Outlined.Home,
+                selectedIcon = KoreOsIcons.HomeFilled,
+                unselectedIcon = KoreOsIcons.Home,
                 testTag = "tab_home",
                 accentColor = KoreCyan
             ),
@@ -163,8 +149,8 @@ class KoreTabRegistry(
                 tab = KoreTab.LOCAL_LIBRARY,
                 labelRes = R.string.tab_local_library,
                 railLabel = "Library",
-                selectedIcon = Icons.Filled.SportsEsports,
-                unselectedIcon = Icons.Outlined.SportsEsports,
+                selectedIcon = KoreOsIcons.LibraryFilled,
+                unselectedIcon = KoreOsIcons.Library,
                 testTag = "tab_local_library",
                 accentColor = LuminousIndigo
             ),
@@ -173,8 +159,8 @@ class KoreTabRegistry(
                 tab = KoreTab.ANDROID_APPS,
                 labelRes = R.string.tab_android,
                 railLabel = "Android",
-                selectedIcon = Icons.Filled.Android,
-                unselectedIcon = Icons.Outlined.Android,
+                selectedIcon = KoreOsIcons.AppsFilled,
+                unselectedIcon = KoreOsIcons.Apps,
                 testTag = "tab_android",
                 accentColor = AndroidGreen
             ),
@@ -183,8 +169,8 @@ class KoreTabRegistry(
                 tab = KoreTab.CLOUD_LIBRARY,
                 labelRes = R.string.tab_cloud_library,
                 railLabel = "Cloud",
-                selectedIcon = Icons.Filled.Cloud,
-                unselectedIcon = Icons.Outlined.Cloud,
+                selectedIcon = KoreOsIcons.CloudFilled,
+                unselectedIcon = KoreOsIcons.Cloud,
                 testTag = "tab_cloud_library",
                 accentColor = CloudEmerald
             ),
@@ -193,8 +179,8 @@ class KoreTabRegistry(
                 tab = KoreTab.RETRO_ACHIEVEMENTS,
                 labelRes = R.string.tab_retro_achievements,
                 railLabel = "Trophies",
-                selectedIcon = Icons.Filled.EmojiEvents,
-                unselectedIcon = Icons.Outlined.EmojiEvents,
+                selectedIcon = KoreOsIcons.TrophiesFilled,
+                unselectedIcon = KoreOsIcons.Trophies,
                 testTag = "tab_retro_achievements",
                 accentColor = HardcoreGold
             ),
@@ -203,8 +189,8 @@ class KoreTabRegistry(
                 tab = KoreTab.DOWNLOADS,
                 labelRes = R.string.tab_downloads,
                 railLabel = "Downloads",
-                selectedIcon = Icons.Filled.Download,
-                unselectedIcon = Icons.Outlined.Download,
+                selectedIcon = KoreOsIcons.DownloadsFilled,
+                unselectedIcon = KoreOsIcons.Downloads,
                 testTag = "tab_downloads",
                 accentColor = SoftcoreSky
             ),
@@ -213,8 +199,8 @@ class KoreTabRegistry(
                 tab = KoreTab.SETTINGS,
                 labelRes = R.string.tab_settings,
                 railLabel = "Settings",
-                selectedIcon = Icons.Filled.Settings,
-                unselectedIcon = Icons.Outlined.Settings,
+                selectedIcon = KoreOsIcons.SettingsFilled,
+                unselectedIcon = KoreOsIcons.Settings,
                 testTag = "tab_settings",
                 accentColor = ScrapeLavender
             )

@@ -2,6 +2,7 @@ package com.example.ui.theme
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -46,6 +47,21 @@ fun accentColorForTab(tab: KoreTab): Color = when (tab) {
     KoreTab.SETTINGS -> Color(0xFFC084FC)           // Soft Lavender
 }
 
+/**
+ * Shared machined industrial hardware geometry across panels, console plates, action keys,
+ * keycaps, modals, and frameless game posters.
+ */
+object KoreHardwareShapes {
+    val Panel = CutCornerShape(topEnd = 12.dp, bottomStart = 10.dp)
+    val ConsolePlate = CutCornerShape(topEnd = 14.dp, bottomStart = 10.dp)
+    val Button = CutCornerShape(topEnd = 7.dp, bottomStart = 7.dp)
+    val Keycap = CutCornerShape(topEnd = 5.dp, bottomStart = 5.dp)
+    val Tag = CutCornerShape(topEnd = 4.dp, bottomStart = 4.dp)
+    val Modal = CutCornerShape(topEnd = 16.dp, bottomStart = 14.dp)
+    val Poster = RoundedCornerShape(4.dp)
+    val Rail = CutCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 6.dp, bottomEnd = 6.dp)
+}
+
 @Immutable
 data class KoreOsThemeConfig(
     val accent: Color = KoreCyan,
@@ -61,14 +77,14 @@ val LocalKoreOsTheme = staticCompositionLocalOf { KoreOsThemeConfig() }
 
 private val KoreSurfaceContainerLowest = AmoledBlack
 private val KoreSurfaceContainerLow = ObsidianDeck
-private val KoreSurfaceContainer = Color(0xFF0E131F)
+private val KoreSurfaceContainer = Color(0xFF0F1116)
 private val KoreSurfaceContainerHigh = SlateElevated
-private val KoreSurfaceContainerHighest = Color(0xFF21293B)
+private val KoreSurfaceContainerHighest = Color(0xFF222631)
 
 private val KoreShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp)
+    small = CutCornerShape(topEnd = 6.dp, bottomStart = 6.dp),
+    medium = RoundedCornerShape(6.dp),
+    large = CutCornerShape(topEnd = 12.dp, bottomStart = 12.dp)
 )
 
 @Composable

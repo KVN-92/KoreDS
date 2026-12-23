@@ -1,8 +1,19 @@
 package com.example.feature.home
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,22 +29,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DashboardCustomize
-import androidx.compose.material.icons.filled.Opacity
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,17 +58,25 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.data.local.GameEntity
 import com.example.data.scanner.InstalledAppInfo
 import com.example.feature.library.LocalLibraryUiState
@@ -73,6 +86,7 @@ import com.example.feature.shell.GridNavEvent
 import com.example.feature.shell.PageShortcutAction
 import com.example.model.ConsoleCatalog
 import com.example.system.HardwareTelemetrySnapshot
+import com.example.system.PlaytimeTracker
 import com.example.system.VoiceSearchState
 import com.example.ui.adaptive.KoreAdaptiveLayout
 import com.example.ui.components.GamePosterCard
@@ -80,15 +94,26 @@ import com.example.ui.components.KoreConsoleIconPill
 import com.example.ui.components.KoreConsolePill
 import com.example.ui.components.KoreConsoleTokens
 import com.example.ui.components.KoreExpandableSearchField
+import com.example.ui.components.KoreOsIcons
+import com.example.ui.components.koreConsoleFocusHalo
+import com.example.ui.theme.CloudEmerald
+import com.example.ui.theme.HardcoreGold
+import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.KoreHardwareShapes
 import com.example.ui.theme.LocalKoreOsTheme
 import com.example.ui.theme.LuminousIndigo
 import com.example.ui.theme.ObsidianDeck
+import com.example.ui.theme.SpaceGroteskDisplayFamily
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.consoleAccentColor
 import com.example.util.HapticHelper
 import com.example.util.UiSoundEffect
 import com.example.util.UiSoundEngine
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import java.util.Calendar
 import java.util.Locale
 
 @Immutable
@@ -203,7 +228,7 @@ fun HomeTopBarActions(
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         KoreConsoleIconPill(
-            icon = if (searchActive) Icons.Default.Close else Icons.Default.Search,
+            icon = if (searchActive) KoreOsIcons.Close else KoreOsIcons.Search,
             contentDescription = if (searchActive) "Close search" else "Search games and apps",
             onClick = onToggleSearch,
             size = 32.dp,
@@ -215,7 +240,7 @@ fun HomeTopBarActions(
         )
 
         KoreConsoleIconPill(
-            icon = if (isEditMode) Icons.Default.Check else Icons.Default.DashboardCustomize,
+            icon = if (isEditMode) KoreOsIcons.Check else KoreOsIcons.Widgets,
             contentDescription = if (isEditMode) "Finish editing Home" else "Add or edit Home widgets",
             onClick = onToggleEditMode,
             size = 32.dp,
@@ -229,12 +254,13 @@ fun HomeTopBarActions(
 }
 
 /**
- * Reworked Customizable Bento Home Hub (Page 1 & Startup Default).
- *
- * - Responsive 2-column / 4-column Bento grid with Small, Medium, and Wide cards.
- * - Dual-screen partitioning with smooth single-screen fold-in of Companion/Auto widgets.
- * - Search (Y button shortcut) & Edit Home (long-press any widget) hoisted into the top pages bar.
- * - Seamless 2D controller D-pad / stick focus across Bento rows and poster shelves.
+ * Console OS Cinema Hero Home:
+ * - Upper ~58% open full-bleed stage bathing the screen in the highlighted game's atmosphere,
+ *   warm ambient particles, title, telemetry, and inviting `[A] PLAY/RESUME` CTA.
+ * - Lower ~42% unobstructed horizontal game ribbon with zero-cutoff posters and trailing
+ *   `ALL CONSOLES` quick-jump plate (unfocused items ease to 0.82f alpha so the hero shines).
+ * - Dual-Screen mode keeps Bento widgets live on Screen 2; Single-Screen mode slides them up
+ *   cleanly in the Hardware Utility Dock via Down, `DESK`, or top-bar Edit Mode.
  */
 @Composable
 fun HomeScreen(
@@ -277,6 +303,13 @@ fun HomeScreen(
     onCornerOverlapChanged: (Boolean, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
+    @Suppress("UNUSED_EXPRESSION")
+    showCloudPage
+    @Suppress("UNUSED_EXPRESSION")
+    onNavigateToAndroid
+    @Suppress("UNUSED_EXPRESSION")
+    onNavigateToCloud
+
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -307,6 +340,22 @@ fun HomeScreen(
     }
     val visibleGamesById = remember(visibleGames) {
         visibleGames.associateBy { it.id }
+    }
+    val heroRibbonGames = remember(uiState.libraryStats.recentGames, favoriteGames, visibleGames) {
+        val seen = LinkedHashSet<String>()
+        val result = ArrayList<GameEntity>(16)
+        val sources = sequence {
+            yieldAll(uiState.libraryStats.recentGames)
+            yieldAll(favoriteGames)
+            yieldAll(visibleGames.sortedByDescending { it.launchCount })
+        }
+        for (game in sources) {
+            if (seen.add(game.id)) {
+                result.add(game)
+                if (result.size >= 16) break
+            }
+        }
+        result
     }
 
     fun shelfGamesFor(widget: HomeWidgetItem): List<GameEntity> = when (widget.type) {
@@ -370,12 +419,36 @@ fun HomeScreen(
     }
 
     val listState = rememberLazyListState()
+    val heroListState = rememberLazyListState()
     val searchGridState = rememberLazyGridState()
 
+    var heroFocusedIndex by rememberSaveable { mutableIntStateOf(0) }
+    var isUtilityDockOpen by rememberSaveable { mutableStateOf(false) }
     var focusedRowIndex by rememberSaveable { mutableIntStateOf(0) }
     var focusedSlotIndex by rememberSaveable { mutableIntStateOf(0) }
     var focusedShelfItemIndex by rememberSaveable { mutableIntStateOf(0) }
     var searchFocusedIndex by rememberSaveable { mutableIntStateOf(0) }
+
+    LaunchedEffect(hubState.isEditMode, isDualCompanionVisible) {
+        if (hubState.isEditMode && !isDualCompanionVisible) {
+            isUtilityDockOpen = true
+        }
+    }
+    LaunchedEffect(isDualCompanionVisible) {
+        if (isDualCompanionVisible) {
+            isUtilityDockOpen = false
+        }
+    }
+    LaunchedEffect(heroRibbonGames.size) {
+        heroFocusedIndex = heroFocusedIndex.coerceIn(0, heroRibbonGames.size)
+    }
+
+    BackHandler(enabled = isUtilityDockOpen && !isSearchActive && hubState.activeSheet == HomeHubSheet.None) {
+        isUtilityDockOpen = false
+        if (hubState.isEditMode) {
+            hubActions.onSetEditMode(false)
+        }
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -416,19 +489,25 @@ fun HomeScreen(
             currentFocusedWidget?.let { shelfGamesFor(it) }.orEmpty()
         }
 
+        val focusedHeroGame = remember(heroRibbonGames, heroFocusedIndex) {
+            heroRibbonGames.getOrNull(heroFocusedIndex)
+        }
+
         val currentFocusedGame: GameEntity? = remember(
             isSearchActive,
+            isUtilityDockOpen,
             searchResults,
             searchFocusedIndex,
             currentFocusedShelfGames,
-            focusedShelfItemIndex
+            focusedShelfItemIndex,
+            focusedHeroGame
         ) {
-            if (isSearchActive) {
-                searchResults.getOrNull(searchFocusedIndex)
-            } else {
-                currentFocusedShelfGames.getOrNull(
+            when {
+                isSearchActive -> searchResults.getOrNull(searchFocusedIndex)
+                isUtilityDockOpen -> currentFocusedShelfGames.getOrNull(
                     focusedShelfItemIndex.coerceIn(0, (currentFocusedShelfGames.size - 1).coerceAtLeast(0))
                 )
+                else -> focusedHeroGame
             }
         }
 
@@ -441,9 +520,12 @@ fun HomeScreen(
 
         val latestBentoRows by rememberUpdatedState(bentoRows)
         val latestSearchActive by rememberUpdatedState(isSearchActive)
+        val latestUtilityDockOpen by rememberUpdatedState(isUtilityDockOpen)
+        val latestHeroGames by rememberUpdatedState(heroRibbonGames)
         val latestSearchResults by rememberUpdatedState(searchResults)
         val latestFocusedGame by rememberUpdatedState(currentFocusedGame)
         val latestHubState by rememberUpdatedState(hubState)
+        val latestDualVisible by rememberUpdatedState(isDualCompanionVisible)
 
         LaunchedEffect(gridNavEvents, searchColumns) {
             gridNavEvents.collect { event ->
@@ -469,6 +551,58 @@ fun HomeScreen(
                         columns = searchColumns,
                         movingDown = event == GridNavEvent.MOVE_DOWN || event == GridNavEvent.PAGE_DOWN
                     )
+                    return@collect
+                }
+
+                if (!latestUtilityDockOpen) {
+                    val games = latestHeroGames
+                    val totalRibbonItems = games.size + 1 // + trailing ALL CONSOLES plate
+                    when (event) {
+                        GridNavEvent.MOVE_LEFT -> {
+                            if (heroFocusedIndex > 0) {
+                                heroFocusedIndex -= 1
+                                heroListState.animateScrollToItem(heroFocusedIndex)
+                            }
+                        }
+
+                        GridNavEvent.MOVE_RIGHT -> {
+                            if (heroFocusedIndex < totalRibbonItems - 1) {
+                                heroFocusedIndex += 1
+                                heroListState.animateScrollToItem(heroFocusedIndex)
+                            }
+                        }
+
+                        GridNavEvent.PAGE_UP -> {
+                            heroFocusedIndex = (heroFocusedIndex - 4).coerceAtLeast(0)
+                            heroListState.animateScrollToItem(heroFocusedIndex)
+                        }
+
+                        GridNavEvent.PAGE_DOWN -> {
+                            heroFocusedIndex = (heroFocusedIndex + 4).coerceAtMost(totalRibbonItems - 1)
+                            heroListState.animateScrollToItem(heroFocusedIndex)
+                        }
+
+                        GridNavEvent.MOVE_DOWN -> {
+                            if (!latestDualVisible) {
+                                isUtilityDockOpen = true
+                            }
+                        }
+
+                        GridNavEvent.MOVE_UP -> Unit
+
+                        GridNavEvent.CONFIRM -> {
+                            val selected = games.getOrNull(heroFocusedIndex)
+                            if (selected != null) {
+                                onLaunchGame(selected)
+                            } else {
+                                onNavigateToLibrary()
+                            }
+                            UiSoundEngine.play(UiSoundEffect.CONFIRM, uiSoundsEnabled)
+                            return@collect
+                        }
+                    }
+                    HapticHelper.performFocusTick(context, hapticsEnabled)
+                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, uiSoundsEnabled)
                     return@collect
                 }
 
@@ -506,6 +640,11 @@ fun HomeScreen(
                             focusedSlotIndex = safeSlot.coerceIn(0, targetRow.slots.lastIndex)
                             focusedShelfItemIndex = 0
                             listState.animateScrollToItem(focusedRowIndex)
+                        } else {
+                            isUtilityDockOpen = false
+                            if (latestHubState.isEditMode) {
+                                hubActions.onSetEditMode(false)
+                            }
                         }
                     }
 
@@ -626,7 +765,10 @@ fun HomeScreen(
             )
         }
 
-        val osAccent = LocalKoreOsTheme.current.accent
+        val osTheme = LocalKoreOsTheme.current
+        val osAccent = osTheme.accent
+        val reduceMotion = osTheme.reduceMotion
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -654,59 +796,6 @@ fun HomeScreen(
                 voiceButtonTestTag = "home_voice_search_button",
                 modifier = Modifier.padding(top = 2.dp)
             )
-
-            AnimatedVisibility(visible = hubState.isEditMode) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = KoreConsoleTokens.GlassTop.copy(alpha = 0.86f),
-                    border = BorderStroke(1.dp, osAccent.copy(alpha = 0.45f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 2.dp, bottom = 6.dp)
-                        .testTag("home_edit_toolbar")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        EditToolbarPill(
-                            label = "Add",
-                            icon = Icons.Default.Add,
-                            accent = osAccent,
-                            onClick = { hubActions.onOpenSheet(HomeHubSheet.AddWidget) },
-                            modifier = Modifier.testTag("home_edit_add_widget_button")
-                        )
-                        EditToolbarPill(
-                            label = "Presets",
-                            icon = Icons.Default.AutoAwesome,
-                            accent = LuminousIndigo,
-                            onClick = { hubActions.onOpenSheet(HomeHubSheet.Presets) },
-                            modifier = Modifier.testTag("home_edit_presets_button")
-                        )
-                        EditToolbarPill(
-                            label = if (hubState.config.useTransparentCards) "Glass On" else "Glass",
-                            icon = Icons.Default.Opacity,
-                            accent = if (hubState.config.useTransparentCards) osAccent else TextSecondary,
-                            onClick = hubActions.onToggleTransparentCards,
-                            modifier = Modifier.testTag("home_edit_glass_toggle")
-                        )
-                        Spacer(Modifier.weight(1f))
-                        KoreConsolePill(
-                            label = "Done",
-                            selected = true,
-                            accentColor = osAccent,
-                            containerColor = osAccent,
-                            contentColor = Color.Black,
-                            height = 30.dp,
-                            onClick = { hubActions.onSetEditMode(false) },
-                            modifier = Modifier.testTag("home_edit_done_button")
-                        )
-                    }
-                }
-            }
 
             if (isSearchActive) {
                 if (searchResults.isEmpty()) {
@@ -748,59 +837,199 @@ fun HomeScreen(
                     }
                 }
             } else {
-                val allWidgetOrder = hubState.config.widgets
-                LazyColumn(
-                    state = listState,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 36.dp),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("home_bento_grid")
-                ) {
-                    itemsIndexed(
-                        items = bentoRows,
-                        key = { idx, row -> "row_${idx}_${row.slots.joinToString("_") { it.widget.id }}" }
-                    ) { rowIdx, row ->
-                        val canMatchHeight = row.slots.size > 1 && row.slots.none { it.widget.type.usesLazyShelf() }
-                        Row(
+                val content: @Composable (Boolean) -> Unit = { showDock ->
+                    if (!showDock) {
+                        HomeCinemaHeroStage(
+                            heroGames = heroRibbonGames,
+                            focusedIndex = heroFocusedIndex,
+                            listState = heroListState,
+                            isDualCompanionVisible = isDualCompanionVisible,
+                            hapticsEnabled = hapticsEnabled,
+                            uiSoundsEnabled = uiSoundsEnabled,
+                            osAccent = osAccent,
+                            reduceMotion = reduceMotion,
+                            onFocusIndex = { heroFocusedIndex = it },
+                            onLaunchGame = onLaunchGame,
+                            onNavigateToLibrary = onNavigateToLibrary,
+                            onTriggerSurpriseMe = onTriggerSurpriseMe,
+                            onOpenUtilityDock = { isUtilityDockOpen = true },
+                            onScanLibrary = onScanLibrary,
+                            onNavigateToStorageSettings = onNavigateToStorageSettings
+                        )
+                    } else {
+                        val allWidgetOrder = hubState.config.widgets
+                        Column(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .let { if (canMatchHeight) it.height(IntrinsicSize.Max) else it },
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.Top
+                                .fillMaxSize()
+                                .testTag("home_utility_dock")
                         ) {
-                            row.slots.forEachIndexed { slotIdx, slot ->
-                                val w = slot.widget
-                                val globalIdx = allWidgetOrder.indexOfFirst { it.id == w.id }
-                                val isSlotFocused = !hubState.isEditMode &&
-                                    rowIdx == focusedRowIndex &&
-                                    slotIdx == focusedSlotIndex
-
-                                HomeBentoWidgetRenderer(
-                                    widget = w,
-                                    hubState = hubState,
-                                    libraryState = uiState,
-                                    raState = raState,
-                                    telemetry = telemetry,
-                                    showHiddenGames = showHiddenGames,
-                                    isFocused = isSlotFocused,
-                                    focusedShelfItemIndex = if (isSlotFocused) focusedShelfItemIndex else null,
-                                    canMoveUp = globalIdx > 0,
-                                    canMoveDown = globalIdx in 0 until allWidgetOrder.lastIndex,
-                                    canRemove = allWidgetOrder.size > 1,
-                                    callbacks = widgetCallbacks,
-                                    modifier = Modifier
-                                        .weight(slot.weight)
-                                        .let { if (canMatchHeight) it.fillMaxHeight() else it }
+                            // Slim Hardware Desk header strip
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = KoreOsIcons.Widgets,
+                                    contentDescription = null,
+                                    tint = osAccent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "HARDWARE DESK",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = SpaceGroteskDisplayFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.8.sp
+                                    ),
+                                    color = TextPrimary
+                                )
+                                Spacer(Modifier.weight(1f))
+                                EditToolbarPill(
+                                    label = "Stage",
+                                    icon = KoreOsIcons.Close,
+                                    accent = osAccent,
+                                    onClick = {
+                                        isUtilityDockOpen = false
+                                        if (hubState.isEditMode) {
+                                            hubActions.onSetEditMode(false)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("home_utility_dock_close")
                                 )
                             }
+
+                            AnimatedVisibility(visible = hubState.isEditMode) {
+                                Surface(
+                                    shape = KoreHardwareShapes.Panel,
+                                    color = KoreConsoleTokens.GlassTop.copy(alpha = 0.90f),
+                                    border = BorderStroke(1.dp, osAccent.copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 2.dp, bottom = 6.dp, start = 6.dp, end = 6.dp)
+                                        .testTag("home_edit_toolbar")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        EditToolbarPill(
+                                            label = "Add",
+                                            icon = KoreOsIcons.Add,
+                                            accent = osAccent,
+                                            onClick = { hubActions.onOpenSheet(HomeHubSheet.AddWidget) },
+                                            modifier = Modifier.testTag("home_edit_add_widget_button")
+                                        )
+                                        EditToolbarPill(
+                                            label = "Presets",
+                                            icon = KoreOsIcons.Sparkle,
+                                            accent = LuminousIndigo,
+                                            onClick = { hubActions.onOpenSheet(HomeHubSheet.Presets) },
+                                            modifier = Modifier.testTag("home_edit_presets_button")
+                                        )
+                                        EditToolbarPill(
+                                            label = if (hubState.config.useTransparentCards) "Glass On" else "Glass",
+                                            icon = KoreOsIcons.Appearance,
+                                            accent = if (hubState.config.useTransparentCards) osAccent else TextSecondary,
+                                            onClick = hubActions.onToggleTransparentCards,
+                                            modifier = Modifier.testTag("home_edit_glass_toggle")
+                                        )
+                                        Spacer(Modifier.weight(1f))
+                                        KoreConsolePill(
+                                            label = "Done",
+                                            selected = true,
+                                            accentColor = osAccent,
+                                            containerColor = osAccent,
+                                            contentColor = Color.Black,
+                                            height = 30.dp,
+                                            onClick = { hubActions.onSetEditMode(false) },
+                                            modifier = Modifier.testTag("home_edit_done_button")
+                                        )
+                                    }
+                                }
+                            }
+
+                            LazyColumn(
+                                state = listState,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 36.dp),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("home_bento_grid")
+                            ) {
+                                itemsIndexed(
+                                    items = bentoRows,
+                                    key = { idx, row -> "row_${idx}_${row.slots.joinToString("_") { it.widget.id }}" }
+                                ) { rowIdx, row ->
+                                    val canMatchHeight = row.slots.size > 1 && row.slots.none { it.widget.type.usesLazyShelf() }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .let { if (canMatchHeight) it.height(IntrinsicSize.Max) else it },
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        row.slots.forEachIndexed { slotIdx, slot ->
+                                            val w = slot.widget
+                                            val globalIdx = allWidgetOrder.indexOfFirst { it.id == w.id }
+                                            val isSlotFocused = !hubState.isEditMode &&
+                                                rowIdx == focusedRowIndex &&
+                                                slotIdx == focusedSlotIndex
+
+                                            HomeBentoWidgetRenderer(
+                                                widget = w,
+                                                hubState = hubState,
+                                                libraryState = uiState,
+                                                raState = raState,
+                                                telemetry = telemetry,
+                                                showHiddenGames = showHiddenGames,
+                                                isFocused = isSlotFocused,
+                                                focusedShelfItemIndex = if (isSlotFocused) focusedShelfItemIndex else null,
+                                                canMoveUp = globalIdx > 0,
+                                                canMoveDown = globalIdx in 0 until allWidgetOrder.lastIndex,
+                                                canRemove = allWidgetOrder.size > 1,
+                                                callbacks = widgetCallbacks,
+                                                modifier = Modifier
+                                                    .weight(slot.weight)
+                                                    .let { if (canMatchHeight) it.fillMaxHeight() else it }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
+                    }
+                }
+
+                if (reduceMotion) {
+                    content(isUtilityDockOpen)
+                } else {
+                    AnimatedContent(
+                        targetState = isUtilityDockOpen,
+                        transitionSpec = {
+                            if (targetState) {
+                                (slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 6 } + fadeIn(tween(190))) togetherWith
+                                    fadeOut(tween(140))
+                            } else {
+                                fadeIn(tween(180)) togetherWith
+                                    (slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it / 8 } + fadeOut(tween(140)))
+                            }
+                        },
+                        label = "home_stage_dock_transition",
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                    ) { showDock ->
+                        content(showDock)
                     }
                 }
             }
         }
 
-        // 5-second Undo pill bar for widget removal, preset switch, or reset
+        // 5-second Undo bar for widget removal, preset switch, or reset
         AnimatedVisibility(
             visible = hubState.undoBanner != null,
             modifier = Modifier
@@ -810,10 +1039,9 @@ fun HomeScreen(
             val banner = hubState.undoBanner
             if (banner != null) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = KoreConsoleTokens.GlassTop.copy(alpha = 0.90f),
+                    shape = KoreHardwareShapes.Panel,
+                    color = KoreConsoleTokens.GlassTop.copy(alpha = 0.92f),
                     border = BorderStroke(1.dp, osAccent.copy(alpha = 0.7f)),
-                    tonalElevation = 8.dp,
                     modifier = Modifier.testTag("home_undo_banner")
                 ) {
                     Row(
@@ -824,7 +1052,7 @@ fun HomeScreen(
                         Text(
                             text = banner.message,
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            color = Color.White,
+                            color = TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -834,7 +1062,10 @@ fun HomeScreen(
                         ) {
                             Text(
                                 text = "UNDO",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
                                 color = osAccent
                             )
                         }
@@ -843,7 +1074,7 @@ fun HomeScreen(
                             modifier = Modifier.testTag("home_undo_dismiss_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Close,
+                                imageVector = KoreOsIcons.Close,
                                 contentDescription = "Dismiss undo notice",
                                 tint = TextSecondary,
                                 modifier = Modifier.size(18.dp)
@@ -893,14 +1124,562 @@ fun HomeScreen(
 }
 
 @Composable
-private fun EditToolbarPill(
+private fun HomeCinemaHeroStage(
+    heroGames: List<GameEntity>,
+    focusedIndex: Int,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    isDualCompanionVisible: Boolean,
+    hapticsEnabled: Boolean,
+    uiSoundsEnabled: Boolean,
+    osAccent: Color,
+    reduceMotion: Boolean,
+    onFocusIndex: (Int) -> Unit,
+    onLaunchGame: (GameEntity) -> Unit,
+    onNavigateToLibrary: () -> Unit,
+    onTriggerSurpriseMe: (excludeGameId: String?) -> Unit,
+    onOpenUtilityDock: () -> Unit,
+    onScanLibrary: () -> Unit,
+    onNavigateToStorageSettings: () -> Unit
+) {
+    val context = LocalContext.current
+    val focusedGame = heroGames.getOrNull(focusedIndex)
+    val consoleSystem = remember(focusedGame?.consoleSlug) {
+        focusedGame?.let { ConsoleCatalog.getBySlug(it.consoleSlug) }
+    }
+    val heroAccent = consoleSystem?.accentColorHex?.let(::consoleAccentColor) ?: osAccent
+    val greeting = remember {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        when (hour) {
+            in 5..11 -> "GOOD MORNING"
+            in 12..16 -> "GOOD AFTERNOON"
+            in 17..21 -> "GOOD EVENING"
+            else -> "LATE NIGHT SESSION"
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Upper ~58% Full-Bleed Cinema Hero Showcase
+        Box(
+            modifier = Modifier
+                .weight(0.58f)
+                .fillMaxWidth()
+                .testTag("home_cinema_hero")
+        ) {
+            if (focusedGame != null) {
+                val heroArtUrl = focusedGame.boxartUrl ?: focusedGame.titleScreenUrl
+                if (!heroArtUrl.isNullOrBlank()) {
+                    val heroArtRequest = remember(heroArtUrl) {
+                        ImageRequest.Builder(context)
+                            .data(heroArtUrl)
+                            .size(640, 640)
+                            .crossfade(true)
+                            .build()
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .fillMaxHeight()
+                            .fillMaxWidth(0.52f)
+                            .padding(end = 10.dp, top = 6.dp)
+                    ) {
+                        AsyncImage(
+                            model = heroArtRequest,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(0.58f)
+                        )
+                        // Soft horizontal carbon dissolve into hero typography
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colorStops = arrayOf(
+                                            0.0f to KoreConsoleTokens.CanvasBottom.copy(alpha = 0.94f),
+                                            0.45f to KoreConsoleTokens.CanvasBottom.copy(alpha = 0.36f),
+                                            1.0f to KoreConsoleTokens.CanvasBottom.copy(alpha = 0.14f)
+                                        )
+                                    )
+                                )
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colorStops = arrayOf(
+                                            0.0f to KoreConsoleTokens.CanvasTop.copy(alpha = 0.25f),
+                                            0.72f to Color.Transparent,
+                                            1.0f to KoreConsoleTokens.CanvasBottom.copy(alpha = 0.96f)
+                                        )
+                                    )
+                                )
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .widthIn(max = 540.dp)
+                        .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // Eyebrow telemetry row
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = KoreHardwareShapes.Tag,
+                            color = heroAccent.copy(alpha = 0.20f),
+                            border = BorderStroke(1.dp, heroAccent.copy(alpha = 0.72f))
+                        ) {
+                            Text(
+                                text = consoleSystem?.shortBadge ?: focusedGame.consoleSlug.uppercase(Locale.US),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp
+                                ),
+                                color = heroAccent,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                        val statusTag = if (focusedGame.lastPlayedAt != null) "CONTINUE PLAYING" else "FEATURED"
+                        val playTime = PlaytimeTracker.formatPlayTime(focusedGame.totalPlayTimeMs)
+                        val telemetryLine = buildString {
+                            append(statusTag)
+                            if (playTime.isNotBlank()) {
+                                append("  •  ")
+                                append(playTime.uppercase(Locale.US))
+                            }
+                            if (focusedGame.launchCount > 0) {
+                                append("  •  ")
+                                append("${focusedGame.launchCount}X")
+                            }
+                        }
+                        Text(
+                            text = telemetryLine,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 10.5.sp,
+                                letterSpacing = 0.7.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (focusedGame.raTotalAchievements > 0) {
+                            Surface(
+                                shape = KoreHardwareShapes.Tag,
+                                color = HardcoreGold.copy(alpha = 0.14f),
+                                border = BorderStroke(0.8.dp, HardcoreGold.copy(alpha = 0.48f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = KoreOsIcons.Trophies,
+                                        contentDescription = null,
+                                        tint = HardcoreGold,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                    Text(
+                                        text = "${maxOf(focusedGame.raUnlockedHardcore, focusedGame.raUnlockedSoftcore)}/${focusedGame.raTotalAchievements}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFamily,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = HardcoreGold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = focusedGame.displayTitle,
+                        style = MaterialTheme.typography.headlineLarge.copy(
+                            fontFamily = SpaceGroteskDisplayFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 28.sp,
+                            lineHeight = 33.sp,
+                            letterSpacing = (-0.5).sp
+                        ),
+                        color = TextPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        // Primary Play/Resume hardware gate button
+                        Surface(
+                            shape = KoreHardwareShapes.Button,
+                            color = heroAccent,
+                            modifier = Modifier
+                                .clip(KoreHardwareShapes.Button)
+                                .clickable {
+                                    HapticHelper.performConfirmClick(context, hapticsEnabled)
+                                    UiSoundEngine.play(UiSoundEffect.CONFIRM, uiSoundsEnabled)
+                                    onLaunchGame(focusedGame)
+                                }
+                                .testTag("home_resume_last_game_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(KoreHardwareShapes.Keycap)
+                                        .background(Color.Black.copy(alpha = 0.85f))
+                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = "A",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.sp
+                                        ),
+                                        color = heroAccent
+                                    )
+                                }
+                                Icon(
+                                    imageVector = KoreOsIcons.Play,
+                                    contentDescription = null,
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = if (focusedGame.lastPlayedAt != null) "RESUME" else "PLAY",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = SpaceGroteskDisplayFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.8.sp
+                                    ),
+                                    color = Color.Black
+                                )
+                            }
+                        }
+
+                        HeroSecondaryActionButton(
+                            label = "LIBRARY",
+                            icon = KoreOsIcons.Library,
+                            accent = osAccent,
+                            onClick = onNavigateToLibrary
+                        )
+
+                        HeroSecondaryActionButton(
+                            label = "SURPRISE",
+                            icon = KoreOsIcons.Sparkle,
+                            accent = LuminousIndigo,
+                            onClick = { onTriggerSurpriseMe(focusedGame.id) }
+                        )
+
+                        if (!isDualCompanionVisible) {
+                            HeroSecondaryActionButton(
+                                label = "DESK",
+                                icon = KoreOsIcons.Widgets,
+                                accent = osAccent,
+                                onClick = onOpenUtilityDock,
+                                modifier = Modifier.testTag("home_utility_dock_toggle")
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Warm cozy sanctuary greeting when library is empty or browsing ALL CONSOLES
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .widthIn(max = 520.dp)
+                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "$greeting  •  KOREDS SANCTUARY",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 10.5.sp,
+                            letterSpacing = 1.4.sp
+                        ),
+                        color = osAccent.copy(alpha = 0.86f)
+                    )
+                    Text(
+                        text = if (heroGames.isEmpty()) "Welcome to KoreDS" else "All Consoles",
+                        style = MaterialTheme.typography.headlineLarge.copy(
+                            fontFamily = SpaceGroteskDisplayFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 28.sp
+                        ),
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = if (heroGames.isEmpty()) {
+                            "Point KoreDS to your game library and settle into your dual-screen handheld console."
+                        } else {
+                            "Browse every platform, studio hardware silhouette, and full cover wall."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (heroGames.isEmpty()) {
+                            HeroSecondaryActionButton(
+                                label = "SCAN LIBRARY",
+                                icon = KoreOsIcons.Sparkle,
+                                accent = osAccent,
+                                onClick = onScanLibrary
+                            )
+                            HeroSecondaryActionButton(
+                                label = "STORAGE SETUP",
+                                icon = KoreOsIcons.Storage,
+                                accent = CloudEmerald,
+                                onClick = onNavigateToStorageSettings
+                            )
+                        } else {
+                            HeroSecondaryActionButton(
+                                label = "OPEN LIBRARY",
+                                icon = KoreOsIcons.Library,
+                                accent = osAccent,
+                                onClick = onNavigateToLibrary
+                            )
+                        }
+                        if (!isDualCompanionVisible) {
+                            HeroSecondaryActionButton(
+                                label = "DESK",
+                                icon = KoreOsIcons.Widgets,
+                                accent = osAccent,
+                                onClick = onOpenUtilityDock,
+                                modifier = Modifier.testTag("home_utility_dock_toggle")
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Lower ~42% Frameless Horizontal Game Ribbon (Xbox Series / Switch 2 clean shelf)
+        Column(
+            modifier = Modifier
+                .weight(0.42f)
+                .fillMaxWidth()
+                .testTag("home_hero_ribbon"),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (heroGames.any { it.lastPlayedAt != null }) "RECENT & FEATURED" else "GAME DECK",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 10.5.sp,
+                        letterSpacing = 1.4.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = TextMuted
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (!isDualCompanionVisible) {
+                        Text(
+                            text = "↓ DESK",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 10.sp,
+                                letterSpacing = 0.8.sp
+                            ),
+                            color = TextMuted.copy(alpha = 0.85f)
+                        )
+                    }
+                    Text(
+                        text = String.format(
+                            Locale.US,
+                            "%02d / %02d",
+                            (focusedIndex + 1).coerceAtMost(heroGames.size + 1),
+                            heroGames.size + 1
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 10.5.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = osAccent.copy(alpha = 0.88f)
+                    )
+                }
+            }
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                val cardHeight = (maxHeight - 16.dp).coerceIn(96.dp, 188.dp)
+                val cardWidth = (cardHeight * 0.74f).coerceIn(78.dp, 146.dp)
+                LazyRow(
+                    state = listState,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    itemsIndexed(heroGames, key = { _, g -> g.id }) { idx, game ->
+                        val isFocusedItem = idx == focusedIndex
+                        val itemAlpha by animateFloatAsState(
+                            targetValue = if (isFocusedItem) 1.0f else 0.82f,
+                            animationSpec = tween(if (reduceMotion) 0 else 160),
+                            label = "hero_ribbon_alpha_${game.id}"
+                        )
+                        GamePosterCard(
+                            game = game,
+                            consoleSystem = ConsoleCatalog.getBySlug(game.consoleSlug),
+                            isHighlighted = isFocusedItem,
+                            hapticsEnabled = hapticsEnabled,
+                            uiSoundsEnabled = uiSoundsEnabled,
+                            pureArtMode = true,
+                            cardHeight = cardHeight,
+                            onFocused = { onFocusIndex(idx) },
+                            onClick = {
+                                if (isFocusedItem) {
+                                    onLaunchGame(game)
+                                } else {
+                                    onFocusIndex(idx)
+                                    onLaunchGame(game)
+                                }
+                            },
+                            modifier = Modifier
+                                .width(cardWidth)
+                                .graphicsLayer { alpha = itemAlpha }
+                        )
+                    }
+
+                    item(key = "home_all_consoles_plate") {
+                        val isPlateFocused = focusedIndex == heroGames.size
+                        val plateAlpha by animateFloatAsState(
+                            targetValue = if (isPlateFocused) 1.0f else 0.82f,
+                            animationSpec = tween(if (reduceMotion) 0 else 160),
+                            label = "hero_all_consoles_alpha"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(cardWidth)
+                                .height(cardHeight)
+                                .graphicsLayer { alpha = plateAlpha }
+                                .koreConsoleFocusHalo(
+                                    focused = isPlateFocused,
+                                    shape = KoreHardwareShapes.ConsolePlate,
+                                    accentColor = osAccent,
+                                    focusedScale = 1.03f,
+                                    restingBorderColor = Color.White.copy(alpha = 0.14f)
+                                )
+                                .clip(KoreHardwareShapes.ConsolePlate)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(KoreConsoleTokens.GlassTop, KoreConsoleTokens.GlassBottom)
+                                    )
+                                )
+                                .clickable {
+                                    onFocusIndex(heroGames.size)
+                                    onNavigateToLibrary()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = KoreOsIcons.Library,
+                                    contentDescription = "All Consoles",
+                                    tint = if (isPlateFocused) osAccent else TextSecondary,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                                Text(
+                                    text = "ALL\nCONSOLES",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = SpaceGroteskDisplayFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.8.sp
+                                    ),
+                                    color = if (isPlateFocused) TextPrimary else TextSecondary,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroSecondaryActionButton(
     label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     accent: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(8.dp)
+    val shape = KoreHardwareShapes.Button
+    Surface(
+        shape = shape,
+        color = KoreConsoleTokens.GlassTop.copy(alpha = 0.82f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+        modifier = modifier
+            .clip(shape)
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = SpaceGroteskDisplayFamily,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp
+                ),
+                color = TextPrimary,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun EditToolbarPill(
+    label: String,
+    icon: ImageVector,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = KoreHardwareShapes.Button
     Surface(
         shape = shape,
         color = ObsidianDeck,
@@ -914,11 +1693,14 @@ private fun EditToolbarPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = Color.White,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = SpaceGroteskDisplayFamily,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = TextPrimary,
                 maxLines = 1
             )
         }
