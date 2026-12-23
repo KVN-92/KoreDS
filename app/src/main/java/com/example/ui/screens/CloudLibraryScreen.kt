@@ -76,8 +76,11 @@ import com.example.data.remote.RommPlatform
 import com.example.data.remote.RommRomItem
 import com.example.feature.shell.GridNavEvent
 import com.example.model.ConsoleCatalog
+import androidx.compose.ui.focus.FocusRequester
 import com.example.ui.adaptive.KoreAdaptiveLayout
 import com.example.ui.components.IllustratedServiceLoginCard
+import com.example.ui.components.KoreCompactSearchToggleButton
+import com.example.ui.components.KoreExpandableSearchField
 import com.example.ui.components.ServiceLoginFieldSpec
 import com.example.ui.components.ServiceLoginModeOption
 import com.example.ui.components.formatBytes
@@ -116,6 +119,7 @@ fun CloudLibraryScreen(
     adaptiveLayout: KoreAdaptiveLayout,
     gridNavEvents: SharedFlow<GridNavEvent> = remember { MutableSharedFlow() },
     pageShortcutEvents: SharedFlow<com.example.feature.shell.PageShortcutAction> = remember { MutableSharedFlow() },
+    focusSearchRequestTick: Int = 0,
     quickActionBarRequestTick: Int = 0,
     onSetTextEditing: (Boolean) -> Unit = {},
     onLogin: (
@@ -310,6 +314,28 @@ fun CloudLibraryScreen(
 
         Spacer(modifier = Modifier.height(if (adaptiveLayout.isCompactHeight) 6.dp else 10.dp))
 
+        var searchQuery by rememberSaveable(selectedPlatform?.id) { mutableStateOf("") }
+        var isSearchExpanded by remember(selectedPlatform?.id) { mutableStateOf(false) }
+        val searchFocusRequester = remember { FocusRequester() }
+
+        LaunchedEffect(focusSearchRequestTick) {
+            if (focusSearchRequestTick > 0) {
+                isSearchExpanded = true
+                onSetTextEditing(true)
+            }
+        }
+
+        val filteredPlatforms = remember(platforms, searchQuery) {
+            val q = searchQuery.trim()
+            if (q.isEmpty()) platforms else platforms.filter { it.name.contains(q, ignoreCase = true) }
+        }
+        val filteredRoms = remember(cloudRoms, searchQuery) {
+            val q = searchQuery.trim()
+            if (q.isEmpty()) cloudRoms else cloudRoms.filter {
+                it.name.contains(q, ignoreCase = true) || it.fileName.contains(q, ignoreCase = true)
+            }
+        }
+
         // Signed-In Header Bar
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -357,6 +383,23 @@ fun CloudLibraryScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                KoreCompactSearchToggleButton(
+                    isExpanded = isSearchExpanded,
+                    hasActiveQuery = searchQuery.isNotBlank(),
+                    onToggle = {
+                        val next = !(isSearchExpanded || searchQuery.isNotBlank())
+                        isSearchExpanded = next
+                        if (!next) {
+                            searchQuery = ""
+                            onSetTextEditing(false)
+                        } else {
+                            onSetTextEditing(true)
+                        }
+                    },
+                    testTag = "cloud_search_toggle_button",
+                    contentDescription = "Search cloud library",
+                    accentColor = CloudEmerald
+                )
                 FilledTonalButton(
                     onClick = {
                         if (selectedPlatform != null) onOpenPlatform(selectedPlatform)
@@ -399,6 +442,25 @@ fun CloudLibraryScreen(
             }
         }
 
+        KoreExpandableSearchField(
+            isExpanded = isSearchExpanded,
+            query = searchQuery,
+            placeholder = if (selectedPlatform != null) {
+                "Search ${selectedPlatform.name} ROMs…"
+            } else {
+                "Search RomM platforms…"
+            },
+            onQueryChange = { searchQuery = it },
+            onClose = {
+                isSearchExpanded = false
+                searchQuery = ""
+            },
+            focusRequester = searchFocusRequester,
+            inputTestTag = "cloud_search_input",
+            accentColor = CloudEmerald,
+            onTextEditingChanged = onSetTextEditing
+        )
+
         if (!isDualCompanionVisible && downloads.isNotEmpty()) {
             Spacer(modifier = Modifier.height(10.dp))
             DownloadQueuePanel(downloads = downloads.takeLast(3))
@@ -437,7 +499,7 @@ fun CloudLibraryScreen(
                     .fillMaxSize()
                     .testTag("romm_platforms_grid")
             ) {
-                items(platforms, key = { it.id }) { platform ->
+                items(filteredPlatforms, key = { it.id }) { platform ->
                     RommPlatformCard(
                         platform = platform,
                         isHighlighted = highlightedPlatformId == platform.id,
@@ -461,7 +523,7 @@ fun CloudLibraryScreen(
                     .fillMaxSize()
                     .testTag("romm_roms_grid")
             ) {
-                items(cloudRoms, key = { it.id }) { rom ->
+                items(filteredRoms, key = { it.id }) { rom ->
                     val exactKey = "${rom.mappedLocalSlug}::${rom.fileName.lowercase()}"
                     val titleKey = "${rom.mappedLocalSlug}::${TitleNormalizer.normalizeForMatch(rom.name)}"
                     val isDownloaded = exactKey in downloadedLookup || titleKey in downloadedTitleLookup

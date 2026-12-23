@@ -47,67 +47,18 @@ internal fun InstalledAndroidPickerDialog(
     onToggleApp: (InstalledAppInfo, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var filter by remember { mutableStateOf("") }
-    val filtered = remember(apps, filter) {
-        if (filter.isBlank()) apps
-        else apps.filter {
-            it.label.contains(filter, ignoreCase = true) ||
-                it.packageName.contains(filter, ignoreCase = true)
-        }
-    }
-
-    KoreAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Curate Installed Android Games") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = filter,
-                    onValueChange = { filter = it },
-                    placeholder = { Text("Search installed apps…") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = maxListHeight)
-                ) {
-                    items(filtered, key = { it.packageName }) { app ->
-                        val checked = app.packageName in includedPackages
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onToggleApp(app, !checked) }
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = checked,
-                                onCheckedChange = { onToggleApp(app, it) }
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(app.label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                                Text(
-                                    app.packageName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Done")
-            }
-        }
+    com.example.ui.components.UnifiedAppPickerDialog(
+        title = "Curate Android Games",
+        subtitle = "Choose installed Android games to show in your Library",
+        apps = apps,
+        selectedPackages = includedPackages,
+        onToggleApp = onToggleApp,
+        onDismiss = onDismiss,
+        defaultFilter = com.example.ui.components.UnifiedAppFilter.GAMES,
+        selectedBadgeLabel = "In Library",
+        unselectedBadgeLabel = "+ Add",
+        maxListHeight = maxListHeight,
+        testTag = "library_android_games_picker"
     )
 }
 

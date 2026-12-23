@@ -38,8 +38,10 @@ data class PortableNonSecretSettings(
     val landscapeTopBarMode: String = LandscapeTopBarMode.AUTO.name,
     val immersiveMode: Boolean = true,
     val swapPhysicalAbSignals: Boolean = false,
+    val showAppsPage: Boolean = true,
     val showCloudPage: Boolean = true,
     val showTrophiesPage: Boolean = true,
+    val showDownloadsPage: Boolean = true,
     val hiddenAndroidPackages: List<String> = emptyList(),
     val walkthroughSearchEngine: String = "GOOGLE",
     val companionRaAutoRefresh: Boolean = false,
@@ -51,7 +53,8 @@ data class PortableNonSecretSettings(
     val useCustomMediaPath: Boolean? = null,
     val customMediaPath: String? = null,
     val useSecondaryRomsPath: Boolean? = null,
-    val secondaryRomsPath: String? = null
+    val secondaryRomsPath: String? = null,
+    val homeHubConfigJson: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -156,8 +159,10 @@ object FullBackupCodec {
             landscapeTopBarMode = settings.landscapeTopBarMode.name,
             immersiveMode = settings.immersiveMode,
             swapPhysicalAbSignals = settings.swapPhysicalAbSignals,
+            showAppsPage = settings.showAppsPage,
             showCloudPage = settings.showCloudPage,
             showTrophiesPage = settings.showTrophiesPage,
+            showDownloadsPage = settings.showDownloadsPage,
             hiddenAndroidPackages = settings.hiddenAndroidPackages
                 .map { it.trim() }
                 .filter { it.isNotBlank() }
@@ -173,7 +178,8 @@ object FullBackupCodec {
             useCustomMediaPath = settings.useCustomMediaPath,
             customMediaPath = settings.customMediaPath,
             useSecondaryRomsPath = settings.useSecondaryRomsPath,
-            secondaryRomsPath = settings.secondaryRomsPath
+            secondaryRomsPath = settings.secondaryRomsPath,
+            homeHubConfigJson = settings.homeHubConfigJson.takeIf { it.isNotBlank() }
         )
 
         val portableConsoles = consoleOverrides

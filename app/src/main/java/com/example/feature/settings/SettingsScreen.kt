@@ -133,8 +133,10 @@ fun SettingsScreen(
     @Suppress("UNUSED_PARAMETER")
     onSetHideEmptyConsoles: (Boolean) -> Unit = {},
     onSetShowHiddenGames: (Boolean) -> Unit = {},
+    onSetShowAppsPage: (Boolean) -> Unit = {},
     onSetShowCloudPage: (Boolean) -> Unit = {},
     onSetShowTrophiesPage: (Boolean) -> Unit = {},
+    onSetShowDownloadsPage: (Boolean) -> Unit = {},
     onSetCompanionOledDimSeconds: (Int) -> Unit = {},
     onSetButtonLayout: (FaceButtonLayout) -> Unit,
     onSetSwapPhysicalAbSignals: (Boolean) -> Unit = {},
@@ -194,7 +196,8 @@ fun SettingsScreen(
     onFocusedSettingRowChanged: (String?) -> Unit = {},
     onToggleControllerTestCapturing: (Boolean) -> Unit = {},
     onCornerOverlapChanged: (Boolean, Boolean) -> Unit = { _, _ -> },
-    gameCompanionStudioContent: @Composable () -> Unit = {}
+    gameCompanionStudioContent: @Composable () -> Unit = {},
+    homeHubSettingsContent: @Composable () -> Unit = {}
 ) {
     // Back inside right pane returns focus to the 30% category rail; Back on the rail is a strict no-op (never jumps pages).
     BackHandler(enabled = focusZone == SettingsFocusZone.CATEGORY_CONTENT && !isSettingsTextEditing) {
@@ -382,8 +385,10 @@ fun SettingsScreen(
                     )
                 )
                 add(SettingsRowSpec("show_hidden_games", SettingsRowBehavior.Toggle({ settings.showHiddenGames }, onSetShowHiddenGames)))
+                add(SettingsRowSpec("show_apps_page", SettingsRowBehavior.Toggle({ settings.showAppsPage }, onSetShowAppsPage)))
                 add(SettingsRowSpec("show_cloud_page", SettingsRowBehavior.Toggle({ settings.showCloudPage }, onSetShowCloudPage)))
                 add(SettingsRowSpec("show_trophies_page", SettingsRowBehavior.Toggle({ settings.showTrophiesPage }, onSetShowTrophiesPage)))
+                add(SettingsRowSpec("show_downloads_page", SettingsRowBehavior.Toggle({ settings.showDownloadsPage }, onSetShowDownloadsPage)))
 
                 // Permissions Hub rows
                 add(SettingsRowSpec("perm_default_home", SettingsRowBehavior.ActionGroup(subActionCount = 2)))
@@ -400,6 +405,8 @@ fun SettingsScreen(
                 add(SettingsRowSpec("perm_bluetooth", SettingsRowBehavior.ActionGroup()))
                 add(SettingsRowSpec("perm_notification_listener", SettingsRowBehavior.ActionGroup()))
                 add(SettingsRowSpec("perm_microphone", SettingsRowBehavior.ActionGroup()))
+                add(SettingsRowSpec("perm_weather_location", SettingsRowBehavior.ActionGroup()))
+                add(SettingsRowSpec("perm_calendar_read", SettingsRowBehavior.ActionGroup()))
 
                 if (isDualScreenModeActive) {
                     add(
@@ -460,6 +467,11 @@ fun SettingsScreen(
                         )
                     )
                 )
+
+                // Home Hub rows
+                add(SettingsRowSpec("home_hub_presets", SettingsRowBehavior.ActionGroup(subActionCount = com.example.feature.home.HomeHubPreset.entries.size)))
+                add(SettingsRowSpec("home_hub_transparent_cards", SettingsRowBehavior.ActionGroup()))
+                add(SettingsRowSpec("home_hub_actions", SettingsRowBehavior.ActionGroup(subActionCount = 2)))
             }
 
             SettingsCategory.CONTROLLER -> {
@@ -512,12 +524,24 @@ fun SettingsScreen(
             }
 
             SettingsCategory.GAME_COMPANION -> {
-                add(SettingsRowSpec("companion_overlay_setup", SettingsRowBehavior.ActionGroup(subActionCount = 2)))
-                add(SettingsRowSpec("companion_ra_auto_refresh", SettingsRowBehavior.ActionGroup()))
-                add(SettingsRowSpec("companion_walkthrough_engine", SettingsRowBehavior.ActionGroup()))
-                add(SettingsRowSpec("companion_speedrun_centiseconds", SettingsRowBehavior.ActionGroup()))
-                add(SettingsRowSpec("companion_speedrun_haptics", SettingsRowBehavior.ActionGroup()))
-                add(SettingsRowSpec("companion_studio_actions", SettingsRowBehavior.ActionGroup(subActionCount = 2)))
+                add(
+                    SettingsRowSpec(
+                        "companion_widget_category",
+                        SettingsRowBehavior.ActionGroup(subActionCount = com.example.feature.gamecompanion.CompanionSettingsCategory.entries.size)
+                    )
+                )
+                add(
+                    SettingsRowSpec(
+                        "companion_overlay_setup",
+                        SettingsRowBehavior.ActionGroup(subActionCount = if (uiState.permissionState.canDrawOverlays) 1 else 2)
+                    )
+                )
+                add(
+                    SettingsRowSpec(
+                        "companion_playstyle_presets",
+                        SettingsRowBehavior.ActionGroup(subActionCount = com.example.feature.gamecompanion.CompanionPlaystylePreset.entries.size)
+                    )
+                )
             }
 
             SettingsCategory.EMULATORS -> {
@@ -711,8 +735,10 @@ fun SettingsScreen(
             onSetAppRefreshRate = onSetAppRefreshRate,
             onSetGridDensity = onSetGridDensity,
             onSetShowHiddenGames = onSetShowHiddenGames,
+            onSetShowAppsPage = onSetShowAppsPage,
             onSetShowCloudPage = onSetShowCloudPage,
             onSetShowTrophiesPage = onSetShowTrophiesPage,
+            onSetShowDownloadsPage = onSetShowDownloadsPage,
             onSetCompanionOledDimSeconds = onSetCompanionOledDimSeconds
         )
     }
@@ -938,6 +964,7 @@ fun SettingsScreen(
                             SettingsCategory.GENERAL -> {
                                 Box(modifier = Modifier.fillMaxWidth()) { displayAndControlsCard() }
                                 Box(modifier = Modifier.fillMaxWidth()) { permissionsHubCard() }
+                                Box(modifier = Modifier.fillMaxWidth()) { homeHubSettingsContent() }
                             }
 
                             SettingsCategory.CONTROLLER -> {

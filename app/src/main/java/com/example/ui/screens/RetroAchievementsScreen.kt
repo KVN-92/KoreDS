@@ -61,8 +61,11 @@ import com.example.data.remote.RaPlayedGameProgress
 import com.example.data.remote.RaRecentUnlock
 import com.example.data.remote.RaUserProfile
 import com.example.feature.shell.GridNavEvent
+import androidx.compose.ui.focus.FocusRequester
 import com.example.ui.adaptive.KoreAdaptiveLayout
 import com.example.ui.components.IllustratedServiceLoginCard
+import com.example.ui.components.KoreCompactSearchToggleButton
+import com.example.ui.components.KoreExpandableSearchField
 import com.example.ui.components.ServiceLoginFieldSpec
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
@@ -88,6 +91,7 @@ fun RetroAchievementsScreen(
     adaptiveLayout: KoreAdaptiveLayout,
     gridNavEvents: SharedFlow<GridNavEvent> = remember { MutableSharedFlow() },
     pageShortcutEvents: SharedFlow<com.example.feature.shell.PageShortcutAction> = remember { MutableSharedFlow() },
+    focusSearchRequestTick: Int = 0,
     quickActionBarRequestTick: Int = 0,
     onSetTextEditing: (Boolean) -> Unit = {},
     onLogin: (username: String, webApiKey: String) -> Unit = { _, _ -> },
@@ -178,6 +182,33 @@ fun RetroAchievementsScreen(
         return
     }
 
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var isSearchExpanded by remember { mutableStateOf(false) }
+    val searchFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(focusSearchRequestTick) {
+        if (focusSearchRequestTick > 0) {
+            isSearchExpanded = true
+            onSetTextEditing(true)
+        }
+    }
+
+    val normalizedQuery = searchQuery.trim()
+    val filteredUnlocks = remember(profile?.recentUnlocks, normalizedQuery) {
+        val list = profile?.recentUnlocks.orEmpty()
+        if (normalizedQuery.isEmpty()) list else list.filter {
+            it.title.contains(normalizedQuery, ignoreCase = true) ||
+                it.gameTitle.contains(normalizedQuery, ignoreCase = true)
+        }
+    }
+    val filteredPlayedGames = remember(profile?.playedGames, normalizedQuery) {
+        val list = profile?.playedGames.orEmpty()
+        if (normalizedQuery.isEmpty()) list else list.filter {
+            it.title.contains(normalizedQuery, ignoreCase = true) ||
+                it.consoleName.contains(normalizedQuery, ignoreCase = true)
+        }
+    }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -204,6 +235,23 @@ fun RetroAchievementsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    KoreCompactSearchToggleButton(
+                        isExpanded = isSearchExpanded,
+                        hasActiveQuery = searchQuery.isNotBlank(),
+                        onToggle = {
+                            val next = !(isSearchExpanded || searchQuery.isNotBlank())
+                            isSearchExpanded = next
+                            if (!next) {
+                                searchQuery = ""
+                                onSetTextEditing(false)
+                            } else {
+                                onSetTextEditing(true)
+                            }
+                        },
+                        testTag = "ra_search_toggle_button",
+                        contentDescription = "Search RetroAchievements",
+                        accentColor = HardcoreGold
+                    )
                     FilledTonalButton(
                         onClick = onRefresh,
                         modifier = Modifier
@@ -226,6 +274,20 @@ fun RetroAchievementsScreen(
                     }
                 }
             }
+            KoreExpandableSearchField(
+                isExpanded = isSearchExpanded,
+                query = searchQuery,
+                placeholder = "Search trophies & games…",
+                onQueryChange = { searchQuery = it },
+                onClose = {
+                    isSearchExpanded = false
+                    searchQuery = ""
+                },
+                focusRequester = searchFocusRequester,
+                inputTestTag = "ra_search_input",
+                accentColor = HardcoreGold,
+                onTextEditingChanged = onSetTextEditing
+            )
         }
 
         if (errorMessage != null) {
@@ -260,13 +322,13 @@ fun RetroAchievementsScreen(
         }
 
         profile?.let { user ->
-            if (!isDualCompanionVisible) {
+            if (!isDualCompanionVisible && normalizedQuery.isEmpty()) {
                 item {
                     RaProfileHeroCard(user)
                 }
             }
 
-            if (user.recentUnlocks.isNotEmpty()) {
+            if (filteredUnlocks.isNotEmpty()) {
                 item {
                     Text(
                         text = stringResource(R.string.ra_recent_unlocks),
@@ -275,14 +337,14 @@ fun RetroAchievementsScreen(
                 }
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(user.recentUnlocks, key = { "${it.achievementId}_${it.dateUnlocked}" }) { unlock ->
+                        items(filteredUnlocks, key = { "${it.achievementId}_${it.dateUnlocked}" }) { unlock ->
                             RecentUnlockCard(unlock)
                         }
                     }
                 }
             }
 
-            if (user.playedGames.isNotEmpty()) {
+            if (filteredPlayedGames.isNotEmpty()) {
                 item {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
@@ -291,7 +353,7 @@ fun RetroAchievementsScreen(
                     )
                 }
                 if (adaptiveLayout.useTwoColumnRaGrid) {
-                    val pairs = user.playedGames.chunked(2)
+                    val pairs = filteredPlayedGames.chunked(2)
                     items(pairs, key = { pair -> pair.joinToString("_") { it.gameId.toString() } }) { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -320,7 +382,7 @@ fun RetroAchievementsScreen(
                         }
                     }
                 } else {
-                    items(user.playedGames, key = { it.gameId }) { gameProgress ->
+                    items(filteredPlayedGames, key = { it.gameId }) { gameProgress ->
                         PlayedGameCompletionCard(
                             item = gameProgress,
                             compactDualRow = isDualCompanionVisible,

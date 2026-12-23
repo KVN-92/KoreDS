@@ -71,11 +71,32 @@ import com.example.feature.shell.GridNavEvent
 import com.example.model.ConsoleCatalog
 import com.example.system.VoiceSearchState
 import com.example.ui.adaptive.KoreAdaptiveLayout
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
+import androidx.compose.material.icons.filled.CollectionsBookmark
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.derivedStateOf
 import com.example.ui.components.GamePosterCard
+import com.example.ui.components.KoreAlertDialog
+import com.example.ui.components.KoreCompactSearchToggleButton
+import com.example.ui.components.KoreExpandableSearchField
 import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.CloudEmerald
+import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.HardcoreGold
+import com.example.ui.theme.KoreCyan
+import com.example.ui.theme.ObsidianDeck
 import com.example.ui.theme.consoleAccentColor
 import com.example.util.HapticHelper
 import com.example.util.UiSoundEffect
@@ -109,6 +130,7 @@ internal fun ColumnScope.GamePosterGrid(
     voiceSearchState: VoiceSearchState,
     gridNavEvents: SharedFlow<GridNavEvent>,
     letterJumpEvents: SharedFlow<Int>,
+    focusSearchRequestTick: Int = 0,
     quickActionBarRequestTick: Int,
     getScrollMemory: (String) -> ConsoleScrollMemory?,
     saveScrollMemory: (String, Int, Int, String?) -> Unit,
@@ -128,6 +150,10 @@ internal fun ColumnScope.GamePosterGrid(
     onOpenQuickActions: (GameEntity) -> Unit,
     onScrapeSingleGame: (GameEntity) -> Unit,
     onPickSingleGameEmulator: (GameEntity) -> Unit,
+    onBatchSetFavorite: (Set<String>, Boolean) -> Unit = { _, _ -> },
+    onBatchSetHidden: (Set<String>, Boolean) -> Unit = { _, _ -> },
+    onBatchAddToCollection: (Set<String>, String) -> Unit = { _, _ -> },
+    onOpenCollectionsManager: () -> Unit = {},
     onCornerOverlapChanged: (bottomLeft: Boolean, bottomRight: Boolean) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
@@ -184,6 +210,34 @@ internal fun ColumnScope.GamePosterGrid(
     var letterHudChar by remember { mutableStateOf<String?>(null) }
     var letterHudTick by remember { mutableIntStateOf(0) }
 
+    // Inline console search + Multi-Select state
+    var consoleSearchQuery by remember(memoryKey) { mutableStateOf("") }
+    var isConsoleSearchExpanded by remember(memoryKey) { mutableStateOf(false) }
+    val consoleSearchFocusRequester = remember { FocusRequester() }
+    var isMultiSelectMode by remember(memoryKey) { mutableStateOf(false) }
+    var selectedGameIds by remember(memoryKey) { mutableStateOf<Set<String>>(emptySet()) }
+    var showBatchCollectionPicker by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = isMultiSelectMode) {
+        isMultiSelectMode = false
+        selectedGameIds = emptySet()
+    }
+
+    LaunchedEffect(focusSearchRequestTick) {
+        if (focusSearchRequestTick > 0) {
+            isConsoleSearchExpanded = true
+        }
+    }
+
+    val visibleGames = remember(activeConsoleGames, consoleSearchQuery) {
+        val q = consoleSearchQuery.trim()
+        if (q.isEmpty()) activeConsoleGames else activeConsoleGames.filter {
+            it.displayTitle.contains(q, ignoreCase = true) ||
+                it.title.contains(q, ignoreCase = true) ||
+                it.fileName.contains(q, ignoreCase = true)
+        }
+    }
+
     LaunchedEffect(letterHudTick) {
         if (letterHudChar != null) {
             delay(900L)
@@ -191,18 +245,18 @@ internal fun ColumnScope.GamePosterGrid(
         }
     }
 
-    val latestGames by rememberUpdatedState(activeConsoleGames)
+    val latestGames by rememberUpdatedState(visibleGames)
     val latestHighlighted by rememberUpdatedState(highlightedGame)
     val latestHaptics by rememberUpdatedState(hapticsEnabled)
     val latestSounds by rememberUpdatedState(uiSoundsEnabled)
 
     // Auto-focus remembered or first game whenever list enters/changes
-    LaunchedEffect(memoryKey, activeConsoleGames) {
-        if (activeConsoleGames.isNotEmpty() && activeConsoleGames.none { it.id == highlightedGame?.id }) {
+    LaunchedEffect(memoryKey, visibleGames) {
+        if (visibleGames.isNotEmpty() && visibleGames.none { it.id == highlightedGame?.id }) {
             val remembered = initialMemory?.focusedItemId?.let { id ->
-                activeConsoleGames.firstOrNull { it.id == id }
+                visibleGames.firstOrNull { it.id == id }
             }
-            onGameFocused(remembered ?: activeConsoleGames.first())
+            onGameFocused(remembered ?: visibleGames.first())
         }
     }
 
@@ -267,8 +321,93 @@ internal fun ColumnScope.GamePosterGrid(
             }
         }
 
-        if (!isDualCompanionVisible) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Compact Search toggle (matches Home Hub header)
+            KoreCompactSearchToggleButton(
+                isExpanded = isConsoleSearchExpanded,
+                hasActiveQuery = consoleSearchQuery.isNotBlank(),
+                onToggle = {
+                    val next = !(isConsoleSearchExpanded || consoleSearchQuery.isNotBlank())
+                    isConsoleSearchExpanded = next
+                    if (!next) consoleSearchQuery = ""
+                },
+                testTag = "console_search_toggle_button",
+                contentDescription = "Search games in $headerTitle",
+                accentColor = accent
+            )
+
+            // Quick Sort cycle pill (A-Z -> Recent -> Most Played -> Favorites)
+            Surface(
+                onClick = { onSortOrderChanged(sortOrder.next()) },
+                shape = RoundedCornerShape(10.dp),
+                color = ObsidianDeck,
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("console_sort_cycle_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Sort,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = sortOrder.shortLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            // Multi-Select batch mode toggle
+            if (activeConsoleGames.isNotEmpty()) {
+                Surface(
+                    onClick = {
+                        isMultiSelectMode = !isMultiSelectMode
+                        if (!isMultiSelectMode) selectedGameIds = emptySet()
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isMultiSelectMode) KoreCyan.copy(alpha = 0.22f) else ObsidianDeck,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isMultiSelectMode) KoreCyan else HairlineBorder
+                    ),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("console_multi_select_toggle_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isMultiSelectMode) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+                            contentDescription = null,
+                            tint = if (isMultiSelectMode) KoreCyan else Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (isMultiSelectMode) "Select (${selectedGameIds.size})" else "Select",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = if (isMultiSelectMode) KoreCyan else Color.White,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            if (!isDualCompanionVisible) {
                 if (activeConsoleGames.size > 1) {
                     IconButton(
                         onClick = onSurpriseMe,
@@ -354,34 +493,113 @@ internal fun ColumnScope.GamePosterGrid(
         }
     }
 
-    if (!isDualCompanionVisible) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.Center
+    KoreExpandableSearchField(
+        isExpanded = isConsoleSearchExpanded,
+        query = consoleSearchQuery,
+        placeholder = "Filter $headerTitle games…",
+        onQueryChange = { consoleSearchQuery = it },
+        onClose = {
+            isConsoleSearchExpanded = false
+            consoleSearchQuery = ""
+        },
+        focusRequester = consoleSearchFocusRequester,
+        inputTestTag = "console_search_input",
+        accentColor = accent,
+        showVoiceButton = !isDualCompanionVisible,
+        isVoiceListening = voiceSearchState is VoiceSearchState.Listening,
+        onVoiceSearchClick = onVoiceSearchClick,
+        voiceButtonTestTag = "console_search_voice_button"
+    )
+
+    // Multi-Select Batch Action Bar
+    AnimatedVisibility(visible = isMultiSelectMode) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = ObsidianDeck,
+            border = BorderStroke(1.dp, KoreCyan.copy(alpha = 0.55f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp, bottom = 4.dp)
+                .testTag("console_multi_select_bar")
         ) {
-            FilterChip(
-                selected = sortOrder == GameSortOrder.TITLE,
-                onClick = { onSortOrderChanged(GameSortOrder.TITLE) },
-                label = { Text(stringResource(R.string.sort_by_title)) },
-                modifier = Modifier.heightIn(min = 48.dp)
-            )
-            FilterChip(
-                selected = sortOrder == GameSortOrder.RECENTLY_PLAYED,
-                onClick = { onSortOrderChanged(GameSortOrder.RECENTLY_PLAYED) },
-                label = { Text(stringResource(R.string.sort_by_recent)) },
-                modifier = Modifier.heightIn(min = 48.dp)
-            )
-            FilterChip(
-                selected = sortOrder == GameSortOrder.MOST_PLAYED,
-                onClick = { onSortOrderChanged(GameSortOrder.MOST_PLAYED) },
-                label = { Text(stringResource(R.string.sort_by_most_played)) },
-                modifier = Modifier.heightIn(min = 48.dp)
-            )
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                TextButton(
+                    onClick = {
+                        selectedGameIds = if (selectedGameIds.size == visibleGames.size) {
+                            emptySet()
+                        } else {
+                            visibleGames.mapTo(HashSet()) { it.id }
+                        }
+                    },
+                    modifier = Modifier.testTag("batch_select_all_button")
+                ) {
+                    Text(
+                        text = if (selectedGameIds.size == visibleGames.size && visibleGames.isNotEmpty()) "Clear" else "Select All",
+                        color = KoreCyan,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                FilledTonalButton(
+                    onClick = {
+                        onBatchSetFavorite(selectedGameIds, true)
+                        isMultiSelectMode = false
+                        selectedGameIds = emptySet()
+                    },
+                    enabled = selectedGameIds.isNotEmpty(),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("batch_favorite_button")
+                ) {
+                    Icon(Icons.Default.Star, contentDescription = null, tint = HardcoreGold, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Favorite")
+                }
+                FilledTonalButton(
+                    onClick = { showBatchCollectionPicker = true },
+                    enabled = selectedGameIds.isNotEmpty(),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("batch_collection_button")
+                ) {
+                    Icon(Icons.Default.CollectionsBookmark, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Collection")
+                }
+                OutlinedButton(
+                    onClick = {
+                        onBatchSetHidden(selectedGameIds, true)
+                        isMultiSelectMode = false
+                        selectedGameIds = emptySet()
+                    },
+                    enabled = selectedGameIds.isNotEmpty(),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("batch_hide_button")
+                ) {
+                    Icon(Icons.Default.VisibilityOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Hide")
+                }
+                TextButton(
+                    onClick = {
+                        isMultiSelectMode = false
+                        selectedGameIds = emptySet()
+                    },
+                    modifier = Modifier.testTag("batch_done_button")
+                ) {
+                    Text("Done", color = Color.White)
+                }
+            }
         }
     }
 
-    Spacer(modifier = Modifier.height(8.dp))
+    Spacer(modifier = Modifier.height(6.dp))
 
     if (activeConsoleGames.isEmpty()) {
         Surface(
@@ -597,28 +815,60 @@ internal fun ColumnScope.GamePosterGrid(
                     .fillMaxSize()
                     .testTag("console_games_grid")
             ) {
-                items(activeConsoleGames, key = { it.id }) { game ->
+                items(visibleGames, key = { it.id }) { game ->
                     val gameSystem = system ?: ConsoleCatalog.getBySlug(game.consoleSlug)
-                    GamePosterCard(
-                        game = game,
-                        consoleSystem = gameSystem,
-                        isHighlighted = highlightedGame?.id == game.id,
-                        hapticsEnabled = hapticsEnabled,
-                        uiSoundsEnabled = uiSoundsEnabled,
-                        pureArtMode = isDualCompanionVisible,
-                        onFocused = { onGameFocused(game) },
-                        onClick = {
-                            if (highlightedGame?.id == game.id) {
-                                HapticHelper.performConfirmClick(context, hapticsEnabled)
-                                UiSoundEngine.play(UiSoundEffect.CONFIRM, uiSoundsEnabled)
-                                onLaunchGame(game)
-                            } else {
-                                HapticHelper.performFocusTick(context, hapticsEnabled)
-                                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, uiSoundsEnabled)
-                                onGameFocused(game)
+                    val isSelected = game.id in selectedGameIds
+                    Box {
+                        GamePosterCard(
+                            game = game,
+                            consoleSystem = gameSystem,
+                            isHighlighted = if (isMultiSelectMode) isSelected else highlightedGame?.id == game.id,
+                            hapticsEnabled = hapticsEnabled,
+                            uiSoundsEnabled = uiSoundsEnabled,
+                            pureArtMode = isDualCompanionVisible,
+                            onFocused = { onGameFocused(game) },
+                            onClick = {
+                                if (isMultiSelectMode) {
+                                    HapticHelper.performFocusTick(context, hapticsEnabled)
+                                    selectedGameIds = if (isSelected) {
+                                        selectedGameIds - game.id
+                                    } else {
+                                        selectedGameIds + game.id
+                                    }
+                                } else if (highlightedGame?.id == game.id) {
+                                    HapticHelper.performConfirmClick(context, hapticsEnabled)
+                                    UiSoundEngine.play(UiSoundEffect.CONFIRM, uiSoundsEnabled)
+                                    onLaunchGame(game)
+                                } else {
+                                    HapticHelper.performFocusTick(context, hapticsEnabled)
+                                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, uiSoundsEnabled)
+                                    onGameFocused(game)
+                                }
+                            }
+                        )
+                        if (isMultiSelectMode) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(6.dp)
+                                    .size(26.dp)
+                                    .background(
+                                        color = if (isSelected) KoreCyan else AmoledBlack.copy(alpha = 0.72f),
+                                        shape = CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = "Selected",
+                                        tint = Color.Black,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
-                    )
+                    }
                 }
             }
 
@@ -651,7 +901,7 @@ internal fun ColumnScope.GamePosterGrid(
             }
         }
 
-        if (!isDualCompanionVisible && highlightedGame != null) {
+        if (!isDualCompanionVisible && highlightedGame != null && !isMultiSelectMode) {
             SingleScreenGameDock(
                 game = highlightedGame,
                 onLaunch = { onLaunchGame(highlightedGame) },
@@ -662,6 +912,78 @@ internal fun ColumnScope.GamePosterGrid(
             )
             Spacer(modifier = Modifier.height(8.dp))
         }
+    }
+
+    if (showBatchCollectionPicker) {
+        KoreAlertDialog(
+            onDismissRequest = { showBatchCollectionPicker = false },
+            title = { Text("Add ${selectedGameIds.size} Games to Collection") },
+            text = {
+                if (collections.isEmpty()) {
+                    Text(
+                        text = "No custom collections yet. Create one in Collections Manager first.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        collections.forEach { coll ->
+                            Surface(
+                                onClick = {
+                                    onBatchAddToCollection(selectedGameIds, coll.id)
+                                    showBatchCollectionPicker = false
+                                    isMultiSelectMode = false
+                                    selectedGameIds = emptySet()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = ObsidianDeck,
+                                border = BorderStroke(1.dp, HairlineBorder),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("batch_pick_collection_${coll.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CollectionsBookmark,
+                                        contentDescription = null,
+                                        tint = consoleAccentColor(coll.accentColorHex),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = coll.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (collections.isEmpty()) {
+                    TextButton(
+                        onClick = {
+                            showBatchCollectionPicker = false
+                            onOpenCollectionsManager()
+                        }
+                    ) {
+                        Text("Manage Collections")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBatchCollectionPicker = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 

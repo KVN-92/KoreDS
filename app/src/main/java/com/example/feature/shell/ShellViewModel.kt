@@ -287,13 +287,27 @@ class ShellViewModel(
     private val _highlightedAndroidPackage = MutableStateFlow<String?>(null)
     val highlightedAndroidPackage: StateFlow<String?> = _highlightedAndroidPackage.asStateFlow()
 
-    private val pageVisibilityFlags: StateFlow<Pair<Boolean, Boolean>> = container.preferences.settingsFlow
-        .map { it.showCloudPage to it.showTrophiesPage }
+    private data class PageVisibilityFlags(
+        val showApps: Boolean = true,
+        val showCloud: Boolean = true,
+        val showTrophies: Boolean = true,
+        val showDownloads: Boolean = true
+    )
+
+    private val pageVisibilityFlags: StateFlow<PageVisibilityFlags> = container.preferences.settingsFlow
+        .map {
+            PageVisibilityFlags(
+                showApps = it.showAppsPage,
+                showCloud = it.showCloudPage,
+                showTrophies = it.showTrophiesPage,
+                showDownloads = it.showDownloadsPage
+            )
+        }
         .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
-            initialValue = true to true
+            initialValue = PageVisibilityFlags()
         )
 
     private val _hardwareSecondaryConnected = MutableStateFlow(false)
@@ -464,8 +478,10 @@ class ShellViewModel(
             tab = tab,
             settingsCategory = settingsCat,
             settingsFocusZone = focusZone,
-            showCloudPage = visFlags.first,
-            showTrophiesPage = visFlags.second,
+            showAppsPage = visFlags.showApps,
+            showCloudPage = visFlags.showCloud,
+            showTrophiesPage = visFlags.showTrophies,
+            showDownloadsPage = visFlags.showDownloads,
             highlightedAndroidPackage = flags.highlightedAndroidPackage,
             physicalHardwareConnected = hw,
             portraitThorRigActive = flags.portraitThorRigActive,
@@ -498,8 +514,10 @@ class ShellViewModel(
         ShellUiState(
             currentTab = core.tab,
             tabs = tabRegistry.visibleTabs(
+                showAppsPage = core.showAppsPage,
                 showCloudPage = core.showCloudPage,
-                showTrophiesPage = core.showTrophiesPage
+                showTrophiesPage = core.showTrophiesPage,
+                showDownloadsPage = core.showDownloadsPage
             ),
             activeSettingsCategory = core.settingsCategory,
             settingsFocusZone = core.settingsFocusZone,
@@ -572,10 +590,15 @@ class ShellViewModel(
 
     private fun observeHiddenOptionalTabs() {
         viewModelScope.launch {
-            pageVisibilityFlags.collect { (showCloud, showTrophies) ->
-                if (_currentTab.value == KoreTab.CLOUD_LIBRARY && !showCloud) {
-                    _currentTab.value = KoreTab.HOME
-                } else if (_currentTab.value == KoreTab.RETRO_ACHIEVEMENTS && !showTrophies) {
+            pageVisibilityFlags.collect { flags ->
+                val shouldBounce = when (_currentTab.value) {
+                    KoreTab.ANDROID_APPS -> !flags.showApps
+                    KoreTab.CLOUD_LIBRARY -> !flags.showCloud
+                    KoreTab.RETRO_ACHIEVEMENTS -> !flags.showTrophies
+                    KoreTab.DOWNLOADS -> !flags.showDownloads
+                    else -> false
+                }
+                if (shouldBounce) {
                     _currentTab.value = KoreTab.HOME
                 }
             }
@@ -915,12 +938,14 @@ class ShellViewModel(
             next = LandscapeTopBarStateMachine.onControllerTabSwitch(landscapeTopBarMode),
             mode = landscapeTopBarMode
         )
-        val (showCloud, showTrophies) = pageVisibilityFlags.value
+        val flags = pageVisibilityFlags.value
         val result = tabRegistry.cycleTabWithBoundary(
             current = _currentTab.value,
             delta = delta,
-            showCloudPage = showCloud,
-            showTrophiesPage = showTrophies
+            showAppsPage = flags.showApps,
+            showCloudPage = flags.showCloud,
+            showTrophiesPage = flags.showTrophies,
+            showDownloadsPage = flags.showDownloads
         )
         if (!result.hitBoundary) {
             selectTab(result.targetTab, onLeavingSettings, onEnteringSettings)
@@ -1300,8 +1325,10 @@ class ShellViewModel(
         val tab: KoreTab,
         val settingsCategory: SettingsCategory,
         val settingsFocusZone: SettingsFocusZone,
+        val showAppsPage: Boolean,
         val showCloudPage: Boolean,
         val showTrophiesPage: Boolean,
+        val showDownloadsPage: Boolean,
         val highlightedAndroidPackage: String?,
         val physicalHardwareConnected: Boolean,
         val portraitThorRigActive: Boolean,

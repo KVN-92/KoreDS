@@ -65,6 +65,10 @@ import com.example.feature.gamecompanion.ReturnPillSide
 import com.example.feature.gamecompanion.ReturnPillSize
 import com.example.feature.gamecompanion.SecondaryDisplayLauncher
 import com.example.feature.gamecompanion.rememberCompanionSafActions
+import com.example.feature.home.HomeHubActions
+import com.example.feature.home.HomeHubUiState
+import com.example.feature.home.HomeHubViewModel
+import com.example.feature.home.toHomeHubActions
 import com.example.feature.library.LocalConsoleCompanionView
 import com.example.feature.library.LocalGameCompanionView
 import com.example.feature.library.LocalLibraryViewModel
@@ -108,6 +112,7 @@ fun CompanionDeckHost(
     ) -> Unit,
     modifier: Modifier = Modifier,
     gameCompanionViewModel: GameCompanionViewModel? = null,
+    homeHubViewModel: HomeHubViewModel? = null,
     onToggleSecondaryManualSleep: () -> Unit = {},
     onSetOverlayImeFocusable: (Boolean) -> Unit = {},
     onSetOverlayMinimizedToPill: (minimized: Boolean, alignLeft: Boolean) -> Unit = { _, _ -> },
@@ -126,6 +131,11 @@ fun CompanionDeckHost(
     val companionActivityTick by shellViewModel.companionActivityTick.collectAsStateWithLifecycle()
     val gameCompanionState = gameCompanionViewModel?.uiState?.collectAsStateWithLifecycle()?.value
         ?: GameCompanionUiState()
+    val homeHubState = homeHubViewModel?.uiState?.collectAsStateWithLifecycle()?.value
+        ?: HomeHubUiState()
+    val homeHubActions = remember(homeHubViewModel, context) {
+        homeHubViewModel?.toHomeHubActions(context) ?: HomeHubActions()
+    }
 
     val effectiveHardwareSecondary = shellState.hardwareSecondaryConnected || simulatedHardwareSecondary
     val settings = settingsState.settings
@@ -392,7 +402,7 @@ fun CompanionDeckHost(
         else -> null
     }
 
-    val activeMode = CompanionDeckResolver.resolve(
+    val resolvedMode = CompanionDeckResolver.resolve(
         activeTab = shellState.currentTab,
         hasOpenLocalFolder = libraryState.selectedConsoleSlug != null,
         hasHighlightedLocalGame = libraryState.highlightedGame != null,
@@ -401,6 +411,17 @@ fun CompanionDeckHost(
         isEmulatorManagerOpen = shellState.showEmulatorManager,
         isGameCompanionActive = false
     )
+    // Respect Pin Hub lock while browsing games on Home
+    val activeMode = if (
+        shellState.currentTab == KoreTab.HOME &&
+        homeHubState.isCompanionHubPinned &&
+        !forceLocalGameOverlay &&
+        !shellState.showEmulatorManager
+    ) {
+        CompanionDeckMode.HOME
+    } else {
+        resolvedMode
+    }
 
     TouchOnlyCompanionSurface(
         allowImeFocus = shellState.isCompanionSearchEditing,
@@ -460,13 +481,38 @@ fun CompanionDeckHost(
                                     libraryStats = libraryState.libraryStats,
                                     isScanning = libraryState.isScanning,
                                     hapticsEnabled = settings.focusHapticsEnabled,
+                                    hubState = homeHubState,
+                                    hubActions = homeHubActions,
+                                    libraryState = libraryState,
+                                    raState = raState,
+                                    telemetry = settingsState.hardwareTelemetry,
+                                    showHiddenGames = settings.showHiddenGames,
+                                    onLaunchGame = { game ->
+                                        gameCompanionViewModel?.startLiveSession(game)
+                                        raViewModel.onLocalGameHighlighted(game, settings)
+                                        libraryViewModel.launchGame(
+                                            game = game,
+                                            currentSettings = settings,
+                                            onQuickStatusChanged = shellViewModel::refreshQuickStatus,
+                                            onPrepareSecondaryDisplay = onPrepareSecondaryDisplay
+                                        )
+                                    },
                                     onSurpriseMe = {
                                         libraryViewModel.pickRandomGame()?.let { pick ->
                                             shellViewModel.openSurpriseMeDialog(pick.id)
                                         }
                                     },
                                     onOpenCollections = shellViewModel::openCollectionsManager,
-                                    onScanLibrary = { libraryViewModel.scanLibrary(silent = false) }
+                                    onScanLibrary = { libraryViewModel.scanLibrary(silent = false) },
+                                    onOpenSearch = { shellViewModel.requestSearchFocus() },
+                                    onNavigateToLibrary = {
+                                        shellViewModel.selectTab(KoreTab.LOCAL_LIBRARY)
+                                    },
+                                    onNavigateToTrophies = {
+                                        if (settings.showTrophiesPage) {
+                                            shellViewModel.selectTab(KoreTab.RETRO_ACHIEVEMENTS)
+                                        }
+                                    }
                                 )
                             }
 

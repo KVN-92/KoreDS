@@ -12,11 +12,24 @@ import com.example.util.TitleNormalizer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import android.content.pm.ApplicationInfo
 
 data class InstalledAppInfo(
     val packageName: String,
-    val label: String
+    val label: String,
+    val isGame: Boolean = false
 )
+
+internal fun isAndroidGameApp(appInfo: ApplicationInfo?): Boolean {
+    if (appInfo == null) return false
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+        appInfo.category == ApplicationInfo.CATEGORY_GAME
+    ) {
+        return true
+    }
+    @Suppress("DEPRECATION")
+    return (appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+}
 
 data class ScanReport(
     val consolesMatched: Int,
@@ -385,7 +398,11 @@ class LocalLibraryScanner(
                 val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
                 if (pkg == ownPackage) return@mapNotNull null
                 val label = info.loadLabel(pm).toString().trim().takeUnless { it.isEmpty() } ?: pkg
-                InstalledAppInfo(packageName = pkg, label = label)
+                InstalledAppInfo(
+                    packageName = pkg,
+                    label = label,
+                    isGame = isAndroidGameApp(info.activityInfo?.applicationInfo)
+                )
             }
             .distinctBy { it.packageName }
             .sortedBy { it.label.lowercase() }

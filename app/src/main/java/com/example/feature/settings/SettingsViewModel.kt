@@ -388,8 +388,10 @@ class SettingsViewModel(
                 }.getOrDefault(LandscapeTopBarMode.AUTO),
                 immersiveMode = s.immersiveMode,
                 swapPhysicalAbSignals = s.swapPhysicalAbSignals,
+                showAppsPage = s.showAppsPage,
                 showCloudPage = s.showCloudPage,
                 showTrophiesPage = s.showTrophiesPage,
+                showDownloadsPage = s.showDownloadsPage,
                 hiddenAndroidPackages = s.hiddenAndroidPackages.toSet(),
                 walkthroughSearchEngine = s.walkthroughSearchEngine,
                 companionRaAutoRefresh = s.companionRaAutoRefresh,
@@ -401,7 +403,8 @@ class SettingsViewModel(
                 useCustomMediaPath = s.useCustomMediaPath,
                 customMediaPath = s.customMediaPath,
                 useSecondaryRomsPath = s.useSecondaryRomsPath,
-                secondaryRomsPath = s.secondaryRomsPath
+                secondaryRomsPath = s.secondaryRomsPath,
+                homeHubConfigJson = s.homeHubConfigJson
             )
 
             backup.consoleOverrides.forEach { rule ->
@@ -671,12 +674,20 @@ class SettingsViewModel(
         viewModelScope.launch { preferences.setSwapPhysicalAbSignals(enabled) }
     }
 
+    fun setShowAppsPage(enabled: Boolean) {
+        viewModelScope.launch { preferences.setShowAppsPage(enabled) }
+    }
+
     fun setShowCloudPage(enabled: Boolean) {
         viewModelScope.launch { preferences.setShowCloudPage(enabled) }
     }
 
     fun setShowTrophiesPage(enabled: Boolean) {
         viewModelScope.launch { preferences.setShowTrophiesPage(enabled) }
+    }
+
+    fun setShowDownloadsPage(enabled: Boolean) {
+        viewModelScope.launch { preferences.setShowDownloadsPage(enabled) }
     }
 
     fun setAndroidPackageHidden(packageName: String, hidden: Boolean) {

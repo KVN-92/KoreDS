@@ -33,9 +33,11 @@ data class SystemPermissionState(
     val canWriteSystemSettings: Boolean = false,
     val hasBluetoothConnect: Boolean = false,
     val hasNotificationListenerAccess: Boolean = false,
-    val hasRecordAudioPermission: Boolean = false
+    val hasRecordAudioPermission: Boolean = false,
+    val hasCoarseLocationPermission: Boolean = false,
+    val hasReadCalendarPermission: Boolean = false
 ) {
-    val totalCount: Int get() = 12
+    val totalCount: Int get() = 14
     val grantedCount: Int
         get() = listOf(
             isDefaultHome,
@@ -49,7 +51,9 @@ data class SystemPermissionState(
             canWriteSystemSettings,
             hasBluetoothConnect,
             hasNotificationListenerAccess,
-            hasRecordAudioPermission
+            hasRecordAudioPermission,
+            hasCoarseLocationPermission,
+            hasReadCalendarPermission
         ).count { it }
 }
 
@@ -87,7 +91,9 @@ class SystemPermissionsManager(private val context: Context) {
             canWriteSystemSettings = canWriteSystemSettings(),
             hasBluetoothConnect = hasBluetoothConnectPermission(),
             hasNotificationListenerAccess = hasNotificationListenerAccess(),
-            hasRecordAudioPermission = hasRecordAudioPermission()
+            hasRecordAudioPermission = hasRecordAudioPermission(),
+            hasCoarseLocationPermission = hasCoarseLocationPermission(),
+            hasReadCalendarPermission = hasReadCalendarPermission()
         )
     }
 
@@ -179,6 +185,20 @@ class SystemPermissionsManager(private val context: Context) {
         } else {
             true
         }
+    }
+
+    fun hasCoarseLocationPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun hasReadCalendarPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_CALENDAR
+        ) == PackageManager.PERMISSION_GRANTED
     }
 
     fun hasNotificationListenerAccess(): Boolean {

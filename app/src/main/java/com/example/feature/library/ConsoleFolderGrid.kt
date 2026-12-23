@@ -57,6 +57,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -85,6 +86,8 @@ import com.example.system.VoiceSearchState
 import com.example.ui.adaptive.KoreAdaptiveLayout
 import com.example.ui.components.ConsoleFolderCard
 import com.example.ui.components.GamePosterCard
+import com.example.ui.components.KoreCompactSearchToggleButton
+import com.example.ui.components.KoreExpandableSearchField
 import com.example.ui.theme.AmoledBlack
 import com.example.util.HapticHelper
 import com.example.util.UiSoundEffect
@@ -199,6 +202,7 @@ internal fun ConsoleFolderGrid(
     val context = LocalContext.current
     val searchFocusRequester = remember { FocusRequester() }
     val searchGridState = rememberLazyGridState()
+    var isSearchExpanded by remember { mutableStateOf(false) }
 
     val latestFolders by rememberUpdatedState(consoleFolders)
     val latestHighlightedSlug by rememberUpdatedState(highlightedConsoleSlug)
@@ -220,10 +224,11 @@ internal fun ConsoleFolderGrid(
         }
     }
 
-    // Select/View button -> focus search box (or trigger Voice Search in Dual-Screen mode)
+    // Y button / Search shortcut -> toggle expandable search bar (or trigger Voice Search in Dual-Screen mode)
     LaunchedEffect(focusSearchRequestTick) {
         if (focusSearchRequestTick > 0) {
             if (!isDualCompanionVisible) {
+                isSearchExpanded = true
                 runCatching { searchFocusRequester.requestFocus() }
             } else {
                 onVoiceSearchClick()
@@ -257,7 +262,18 @@ internal fun ConsoleFolderGrid(
 
     if (!isDualCompanionVisible) {
         SingleScreenConsoleToolbar(
+            totalIndexedGames = totalIndexedGames,
             searchQuery = searchQuery,
+            isSearchExpanded = isSearchExpanded,
+            onToggleSearchExpanded = {
+                val next = !(isSearchExpanded || searchQuery.isNotBlank())
+                isSearchExpanded = next
+                if (!next) onSearchQueryChanged("")
+            },
+            onCloseSearch = {
+                isSearchExpanded = false
+                onSearchQueryChanged("")
+            },
             voiceSearchState = voiceSearchState,
             scrapeProgress = scrapeProgress,
             useCompactToolbar = adaptiveLayout.useCompactLocalToolbar,
@@ -799,7 +815,11 @@ private fun PendingLibraryChangeBanner(
 
 @Composable
 private fun SingleScreenConsoleToolbar(
+    totalIndexedGames: Int,
     searchQuery: String,
+    isSearchExpanded: Boolean,
+    onToggleSearchExpanded: () -> Unit,
+    onCloseSearch: () -> Unit,
     voiceSearchState: VoiceSearchState,
     scrapeProgress: ScrapeProgress,
     useCompactToolbar: Boolean,
@@ -810,132 +830,141 @@ private fun SingleScreenConsoleToolbar(
     onScrapeAll: () -> Unit,
     onCancelScrape: () -> Unit
 ) {
-    Row(
+    val isListening = voiceSearchState is VoiceSearchState.Listening
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        val isListening = voiceSearchState is VoiceSearchState.Listening
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = onSearchQueryChanged,
-            placeholder = {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isListening) {
-                        stringResource(R.string.voice_search_listening)
-                    } else {
-                        stringResource(R.string.search_games_hint)
-                    },
+                    text = "Library",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-            },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            trailingIcon = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (searchQuery.isNotBlank()) {
-                        IconButton(onClick = { onSearchQueryChanged("") }) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
-                        }
-                    }
-                    IconButton(
-                        onClick = onVoiceSearchClick,
-                        modifier = Modifier.testTag("local_voice_search_button")
+                if (totalIndexedGames > 0) {
+                    Text(
+                        text = "$totalIndexedGames Games • Press Y to search",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                KoreCompactSearchToggleButton(
+                    isExpanded = isSearchExpanded,
+                    hasActiveQuery = searchQuery.isNotBlank(),
+                    onToggle = onToggleSearchExpanded,
+                    testTag = "local_search_toggle_button",
+                    contentDescription = stringResource(R.string.search_games_hint)
+                )
+
+                if (useCompactToolbar) {
+                    FilledTonalIconButton(
+                        onClick = onScanFolders,
+                        modifier = Modifier.testTag("scan_folders_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Mic,
-                            contentDescription = stringResource(R.string.voice_search_cd),
-                            tint = if (isListening) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = stringResource(R.string.local_scan_library),
+                            modifier = Modifier.size(20.dp)
                         )
                     }
-                }
-            },
-            singleLine = true,
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier
-                .weight(1f)
-                .focusRequester(searchFocusRequester)
-                .testTag("local_search_input")
-        )
+                    if (scrapeProgress.isScraping) {
+                        OutlinedIconButton(
+                            onClick = onCancelScrape,
+                            modifier = Modifier.testTag("cancel_scrape_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Cancel Scrape",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    } else {
+                        OutlinedIconButton(
+                            onClick = onScrapeAll,
+                            modifier = Modifier.testTag("scrape_all_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ImageSearch,
+                                contentDescription = stringResource(R.string.local_scrape_art),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                } else {
+                    FilledTonalButton(
+                        onClick = onScanFolders,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("scan_folders_button"),
+                        contentPadding = PaddingValues(horizontal = 14.dp)
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.local_scan_library), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
 
-        if (useCompactToolbar) {
-            FilledTonalIconButton(
-                onClick = onScanFolders,
-                modifier = Modifier.testTag("scan_folders_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = stringResource(R.string.local_scan_library),
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            if (scrapeProgress.isScraping) {
-                OutlinedIconButton(
-                    onClick = onCancelScrape,
-                    modifier = Modifier.testTag("cancel_scrape_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Cancel Scrape",
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            } else {
-                OutlinedIconButton(
-                    onClick = onScrapeAll,
-                    modifier = Modifier.testTag("scrape_all_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ImageSearch,
-                        contentDescription = stringResource(R.string.local_scrape_art),
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        } else {
-            FilledTonalButton(
-                onClick = onScanFolders,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("scan_folders_button"),
-                contentPadding = PaddingValues(horizontal = 14.dp)
-            ) {
-                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.local_scan_library), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-
-            if (scrapeProgress.isScraping) {
-                OutlinedButton(
-                    onClick = onCancelScrape,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("cancel_scrape_button"),
-                    contentPadding = PaddingValues(horizontal = 14.dp)
-                ) {
-                    Icon(Icons.Default.Close, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Cancel", maxLines = 1)
-                }
-            } else {
-                OutlinedButton(
-                    onClick = onScrapeAll,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("scrape_all_button"),
-                    contentPadding = PaddingValues(horizontal = 14.dp)
-                ) {
-                    Icon(Icons.Default.ImageSearch, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.local_scrape_art), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (scrapeProgress.isScraping) {
+                        OutlinedButton(
+                            onClick = onCancelScrape,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("cancel_scrape_button"),
+                            contentPadding = PaddingValues(horizontal = 14.dp)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Cancel", maxLines = 1)
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = onScrapeAll,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("scrape_all_button"),
+                            contentPadding = PaddingValues(horizontal = 14.dp)
+                        ) {
+                            Icon(Icons.Default.ImageSearch, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(stringResource(R.string.local_scrape_art), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
             }
         }
+
+        KoreExpandableSearchField(
+            isExpanded = isSearchExpanded,
+            query = searchQuery,
+            placeholder = if (isListening) {
+                stringResource(R.string.voice_search_listening)
+            } else {
+                stringResource(R.string.search_games_hint)
+            },
+            onQueryChange = onSearchQueryChanged,
+            onClose = onCloseSearch,
+            focusRequester = searchFocusRequester,
+            inputTestTag = "local_search_input",
+            showVoiceButton = true,
+            isVoiceListening = isListening,
+            onVoiceSearchClick = onVoiceSearchClick,
+            voiceButtonTestTag = "local_voice_search_button"
+        )
     }
 }
 

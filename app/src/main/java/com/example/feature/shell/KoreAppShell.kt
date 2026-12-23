@@ -76,7 +76,13 @@ import com.example.feature.gamecompanion.GameCompanionUiState
 import com.example.feature.gamecompanion.GameCompanionViewModel
 import com.example.feature.gamecompanion.SecondaryDisplayLauncher
 import com.example.feature.gamecompanion.rememberCompanionSafActions
+import com.example.feature.home.HomeHubActions
+import com.example.feature.home.HomeHubSettingsCard
+import com.example.feature.home.HomeHubSheet
+import com.example.feature.home.HomeHubUiState
+import com.example.feature.home.HomeHubViewModel
 import com.example.feature.home.HomeScreen
+import com.example.feature.home.toHomeHubActions
 import com.example.feature.library.CollectionsManagerDialog
 import com.example.feature.library.LibraryShelf
 import com.example.feature.library.LocalLibraryScreen
@@ -125,6 +131,7 @@ fun PrimaryDisplayHost(
         forceReleaseSecondScreen: Boolean?
     ) -> Unit,
     gameCompanionViewModel: GameCompanionViewModel? = null,
+    homeHubViewModel: HomeHubViewModel? = null,
     onToggleSecondaryManualSleep: () -> Unit = {},
     getSecondaryDisplayId: () -> Int? = { null },
     onReturnToKoreDs: () -> Unit = {},
@@ -192,6 +199,7 @@ fun PrimaryDisplayHost(
                         raViewModel = raViewModel,
                         settingsViewModel = settingsViewModel,
                         gameCompanionViewModel = gameCompanionViewModel,
+                        homeHubViewModel = homeHubViewModel,
                         onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
                         onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
                         getSecondaryDisplayId = getSecondaryDisplayId,
@@ -280,6 +288,7 @@ fun PrimaryDisplayHost(
                                         raViewModel = raViewModel,
                                         settingsViewModel = settingsViewModel,
                                         gameCompanionViewModel = gameCompanionViewModel,
+                                        homeHubViewModel = homeHubViewModel,
                                         onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
                                         onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
                                         getSecondaryDisplayId = getSecondaryDisplayId,
@@ -327,6 +336,7 @@ fun PrimaryDisplayHost(
                                             raViewModel = raViewModel,
                                             settingsViewModel = settingsViewModel,
                                             gameCompanionViewModel = gameCompanionViewModel,
+                                            homeHubViewModel = homeHubViewModel,
                                             onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
                                             onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
                                             getSecondaryDisplayId = getSecondaryDisplayId,
@@ -381,6 +391,7 @@ fun PrimaryDisplayHost(
                                             raViewModel = raViewModel,
                                             settingsViewModel = settingsViewModel,
                                             gameCompanionViewModel = gameCompanionViewModel,
+                                            homeHubViewModel = homeHubViewModel,
                                             onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
                                             onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
                                             getSecondaryDisplayId = getSecondaryDisplayId,
@@ -437,6 +448,7 @@ fun PrimaryDisplayHost(
                             raViewModel = raViewModel,
                             settingsViewModel = settingsViewModel,
                             gameCompanionViewModel = gameCompanionViewModel,
+                            homeHubViewModel = homeHubViewModel,
                             onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
                             onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
                             getSecondaryDisplayId = getSecondaryDisplayId,
@@ -459,6 +471,7 @@ fun PrimaryDisplayHost(
                             raViewModel = raViewModel,
                             settingsViewModel = settingsViewModel,
                             gameCompanionViewModel = gameCompanionViewModel,
+                            homeHubViewModel = homeHubViewModel,
                             onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
                             onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
                             getSecondaryDisplayId = getSecondaryDisplayId,
@@ -475,6 +488,7 @@ fun PrimaryDisplayHost(
                             raViewModel = raViewModel,
                             settingsViewModel = settingsViewModel,
                             gameCompanionViewModel = gameCompanionViewModel,
+                            homeHubViewModel = homeHubViewModel,
                             onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
                             onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
                             getSecondaryDisplayId = getSecondaryDisplayId,
@@ -496,6 +510,7 @@ fun PrimaryDisplayHost(
                             raViewModel = raViewModel,
                             settingsViewModel = settingsViewModel,
                             gameCompanionViewModel = gameCompanionViewModel,
+                            homeHubViewModel = homeHubViewModel,
                             onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
                             onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
                             getSecondaryDisplayId = getSecondaryDisplayId,
@@ -517,6 +532,7 @@ fun PrimaryDisplayHost(
                     raViewModel = raViewModel,
                     settingsViewModel = settingsViewModel,
                     gameCompanionViewModel = gameCompanionViewModel,
+                    homeHubViewModel = homeHubViewModel,
                     onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
                     onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
                     getSecondaryDisplayId = getSecondaryDisplayId,
@@ -544,6 +560,7 @@ fun SecondaryDisplayHost(
         forceReleaseSecondScreen: Boolean?
     ) -> Unit,
     gameCompanionViewModel: GameCompanionViewModel? = null,
+    homeHubViewModel: HomeHubViewModel? = null,
     onToggleSecondaryManualSleep: () -> Unit = {},
     getSecondaryDisplayId: () -> Int? = { null },
     onReturnToKoreDs: () -> Unit = {}
@@ -561,6 +578,7 @@ fun SecondaryDisplayHost(
             raViewModel = raViewModel,
             settingsViewModel = settingsViewModel,
             gameCompanionViewModel = gameCompanionViewModel,
+            homeHubViewModel = homeHubViewModel,
             onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
             onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
             getSecondaryDisplayId = getSecondaryDisplayId,
@@ -577,6 +595,7 @@ fun SecondaryDisplayHost(
             raViewModel = raViewModel,
             settingsViewModel = settingsViewModel,
             gameCompanionViewModel = gameCompanionViewModel,
+            homeHubViewModel = homeHubViewModel,
             onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
             onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
             getSecondaryDisplayId = getSecondaryDisplayId,
@@ -601,6 +620,7 @@ fun MainAppDeck(
     ) -> Unit,
     modifier: Modifier = Modifier,
     gameCompanionViewModel: GameCompanionViewModel? = null,
+    homeHubViewModel: HomeHubViewModel? = null,
     @Suppress("UNUSED_PARAMETER")
     onToggleSecondaryManualSleep: () -> Unit = {},
     getSecondaryDisplayId: () -> Int? = { null },
@@ -629,6 +649,19 @@ fun MainAppDeck(
     val companionNotifications by shellViewModel.companionNotifications.collectAsStateWithLifecycle()
     val gameCompanionState = gameCompanionViewModel?.uiState?.collectAsStateWithLifecycle()?.value
         ?: GameCompanionUiState()
+    val homeHubState = homeHubViewModel?.uiState?.collectAsStateWithLifecycle()?.value
+        ?: HomeHubUiState()
+    val homeHubActions = remember(homeHubViewModel, context) {
+        val base = homeHubViewModel?.toHomeHubActions(context) ?: HomeHubActions()
+        base.copy(
+            onOpenSheet = { sheet ->
+                if (sheet == HomeHubSheet.AddApp) {
+                    libraryViewModel.ensureInstalledAppsLoaded()
+                }
+                base.onOpenSheet(sheet)
+            }
+        )
+    }
 
     val settings = settingsState.settings
     val availableRelease = (settingsState.updateCheckState as? UpdateCheckState.UpdateAvailable)?.release
@@ -847,6 +880,10 @@ fun MainAppDeck(
                             isDualCompanionVisible = isAnyDualCompanionVisible,
                             adaptiveLayout = adaptiveLayout,
                             voiceSearchState = shellState.voiceSearchState,
+                            hubState = homeHubState,
+                            hubActions = homeHubActions,
+                            raState = raState,
+                            telemetry = settingsState.hardwareTelemetry,
                             gridNavEvents = stageGridNav,
                             pageShortcutEvents = shellViewModel.pageShortcutEvents,
                             focusSearchRequestTick = focusSearchRequestTick,
@@ -863,9 +900,13 @@ fun MainAppDeck(
                                     ?: InstalledAppInfo(packageName = pkg, label = pkg)
                                 libraryViewModel.toggleInstalledAndroidGame(appInfo, false)
                             },
+                            onTogglePinAndroidApp = { appInfo, include ->
+                                libraryViewModel.toggleInstalledAndroidGame(appInfo, include)
+                            },
                             onOpenQuickActions = { game -> shellViewModel.openQuickActionSheet(game.id) },
                             onTriggerSurpriseMe = triggerSurpriseMeCoordinated,
                             onOpenCollectionsManager = shellViewModel::openCollectionsManager,
+                            onScanLibrary = { libraryViewModel.scanLibrary(silent = false) },
                             onNavigateToLibrary = { selectTabCoordinated(KoreTab.LOCAL_LIBRARY) },
                             onNavigateToAndroid = {
                                 libraryViewModel.ensureInstalledAppsLoaded()
@@ -874,6 +915,11 @@ fun MainAppDeck(
                             onNavigateToCloud = {
                                 if (settings.showCloudPage) {
                                     selectTabCoordinated(KoreTab.CLOUD_LIBRARY)
+                                }
+                            },
+                            onNavigateToTrophies = {
+                                if (settings.showTrophiesPage) {
+                                    selectTabCoordinated(KoreTab.RETRO_ACHIEVEMENTS)
                                 }
                             },
                             onNavigateToStorageSettings = {
@@ -950,6 +996,9 @@ fun MainAppDeck(
                                 raViewModel.verifyGameByMd5(game, settings)
                             },
                             onToggleGameInCollection = libraryViewModel::toggleGameInCollection,
+                            onBatchSetFavorite = libraryViewModel::batchSetFavorite,
+                            onBatchSetHidden = libraryViewModel::batchSetHidden,
+                            onBatchAddToCollection = libraryViewModel::batchAddToCollection,
                             onOpenCollectionsManager = shellViewModel::openCollectionsManager,
                             onDismissCollectionsManager = shellViewModel::closeCollectionsManager,
                             onCreateCollection = libraryViewModel::createCollection,
@@ -1077,6 +1126,7 @@ fun MainAppDeck(
                             adaptiveLayout = adaptiveLayout,
                             gridNavEvents = shellViewModel.gridNavEvents,
                             pageShortcutEvents = shellViewModel.pageShortcutEvents,
+                            focusSearchRequestTick = focusSearchRequestTick,
                             quickActionBarRequestTick = quickActionBarRequestTick,
                             onSetTextEditing = shellViewModel::setSettingsTextEditing,
                             onLogin = cloudViewModel::login,
@@ -1110,6 +1160,7 @@ fun MainAppDeck(
                             adaptiveLayout = adaptiveLayout,
                             gridNavEvents = shellViewModel.gridNavEvents,
                             pageShortcutEvents = shellViewModel.pageShortcutEvents,
+                            focusSearchRequestTick = focusSearchRequestTick,
                             quickActionBarRequestTick = quickActionBarRequestTick,
                             onSetTextEditing = shellViewModel::setSettingsTextEditing,
                             onLogin = raViewModel::saveAndSync,
@@ -1240,8 +1291,10 @@ fun MainAppDeck(
                                     onSetAppRefreshRate = settingsViewModel::setAppRefreshRate,
                                     onSetGridDensity = settingsViewModel::setGridDensity,
                                     onSetShowHiddenGames = settingsViewModel::setShowHiddenGames,
+                                    onSetShowAppsPage = settingsViewModel::setShowAppsPage,
                                     onSetShowCloudPage = settingsViewModel::setShowCloudPage,
                                     onSetShowTrophiesPage = settingsViewModel::setShowTrophiesPage,
+                                    onSetShowDownloadsPage = settingsViewModel::setShowDownloadsPage,
                                     onSetCompanionOledDimSeconds = settingsViewModel::setCompanionOledDimSeconds,
                                     onSetButtonLayout = settingsViewModel::setButtonLayout,
                                     onSetSwapPhysicalAbSignals = settingsViewModel::setSwapPhysicalAbSignals,
@@ -1362,6 +1415,20 @@ fun MainAppDeck(
                                                 onClearShortcutBinding = gameCompanionViewModel::clearShortcutBinding
                                             )
                                         }
+                                    },
+                                    homeHubSettingsContent = {
+                                        HomeHubSettingsCard(
+                                            hubState = homeHubState,
+                                            onApplyPreset = homeHubActions.onApplyPreset,
+                                            onSetTransparentCards = { enabled ->
+                                                homeHubViewModel?.setTransparentCards(enabled)
+                                            },
+                                            onCustomizeHomeNow = {
+                                                homeHubActions.onSetEditMode(true)
+                                                selectTabCoordinated(KoreTab.HOME)
+                                            },
+                                            onResetHomeToDefault = homeHubActions.onResetToDefault
+                                        )
                                     },
                                     modifier = Modifier.fillMaxSize()
                                 )
@@ -1539,8 +1606,6 @@ fun MainAppDeck(
                         tabs = shellState.tabs,
                         currentTab = shellState.currentTab,
                         inputMode = shellState.activeInputMode,
-                        shelfActions = emptyList(),
-                        focusedShelfIndex = null,
                         pageBadgeText = libraryConsolePageInfo?.let { (cur, tot) -> "Page $cur / $tot" },
                         showSingleScreenUtilities = !isAnyDualCompanionVisible,
                         deviceQuickStatus = shellState.deviceQuickStatus,
@@ -1580,6 +1645,8 @@ fun MainAppDeck(
                     isDualScreenActive = isDualScreenActive,
                     swapScreensActive = settings.swapPrimaryAndSecondaryScreens,
                     isSecondaryManuallySleeping = shellState.isSecondaryManuallySleeping,
+                    autoGamingDndActive = settings.autoGamingDnd,
+                    gameCompanionActive = settings.persistentSecondaryOverlay,
                     mediaState = companionMedia,
                     recentNotifications = companionNotifications,
                     showMediaAndTicker = settings.showCompanionTicker,
@@ -1619,6 +1686,30 @@ fun MainAppDeck(
                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             )
                         }
+                    },
+                    onToggleAutoGamingDnd = {
+                        val next = !settings.autoGamingDnd
+                        if (next && !settingsState.permissionState.hasDndPolicyAccess) {
+                            runCatching {
+                                context.startActivity(
+                                    shellViewModel.permissionsManager.createDndAccessIntent()
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }
+                        settingsViewModel.setAutoGamingDnd(next)
+                    },
+                    onToggleGameCompanion = {
+                        val next = !settings.persistentSecondaryOverlay
+                        if (next && !settingsState.permissionState.canDrawOverlays) {
+                            runCatching {
+                                context.startActivity(
+                                    shellViewModel.permissionsManager.createOverlayPermissionIntent()
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }
+                        settingsViewModel.setPersistentSecondaryOverlay(next)
                     },
                     onRequestBrightnessPermission = {
                         runCatching {

@@ -175,6 +175,14 @@ object SettingsGuideCatalog {
                 tip = "Turn this back OFF after unhiding titles to keep BIOS files or duplicates out of sight."
             )
 
+            "show_apps_page" -> SettingGuideEntry(
+                title = "Show Android Apps Page",
+                categoryLabel = cat,
+                currentValue = if (settings.showAppsPage) "Visible" else "Hidden",
+                description = "Shows or hides the dedicated Android Apps page in the top bar. Hide it if you prefer launching your pinned apps directly from the Home Favorite Apps widget.",
+                tip = "Hiding the Apps tab keeps all your pinned apps and Android games intact."
+            )
+
             "show_cloud_page" -> SettingGuideEntry(
                 title = "Show Cloud (RomM) Page",
                 categoryLabel = cat,
@@ -189,6 +197,14 @@ object SettingsGuideCatalog {
                 currentValue = if (settings.showTrophiesPage) "Visible" else "Hidden",
                 description = "Shows or hides the Trophies destination in the top pages bar and controls whether RetroAchievements trophy checklists load on the Game Inspector companion screen.",
                 tip = "Turn off if you do not use RetroAchievements to keep tab cycling snappy and offline-quiet."
+            )
+
+            "show_downloads_page" -> SettingGuideEntry(
+                title = "Show Downloads Page",
+                categoryLabel = cat,
+                currentValue = if (settings.showDownloadsPage) "Visible" else "Hidden",
+                description = "Shows or hides the Downloads manager tab in the top pages bar. Hide it if you only play local ROMs and want a shorter LB/RB tab rotation.",
+                tip = "You can turn this back on anytime to check completed or queued Cloud downloads."
             )
 
             "perm_default_home" -> SettingGuideEntry(
@@ -311,6 +327,46 @@ object SettingsGuideCatalog {
                 tip = "Turn off if you want the Quick Settings Blade limited strictly to Brightness, Volume, and Quick Toggles."
             )
 
+            "perm_weather_location" -> SettingGuideEntry(
+                title = "Approximate Location (Home Weather)",
+                categoryLabel = "PERMISSIONS",
+                currentValue = if (permissionState.hasCoarseLocationPermission) "Granted" else "Optional",
+                description = "Lets the Home Weather widget detect your approximate city when you tap the GPS button inside the Weather sheet. Never tracks you in the background.",
+                tip = "Completely optional — you can also type any city name manually with zero permissions."
+            )
+
+            "perm_calendar_read" -> SettingGuideEntry(
+                title = "Read Calendar Events (Home Calendar)",
+                categoryLabel = "PERMISSIONS",
+                currentValue = if (permissionState.hasReadCalendarPermission) "Granted" else "Optional",
+                description = "Optionally displays upcoming Android Calendar events from the next 14 days inside your Home mini Calendar widget alongside your KoreDS reminders.",
+                tip = "Read-only access. KoreDS never modifies or uploads your personal calendar events."
+            )
+
+            "home_hub_presets" -> SettingGuideEntry(
+                title = "Home Layout Presets",
+                categoryLabel = "HOME HUB",
+                currentValue = "5 Curated Layouts",
+                description = "Instantly switches your Home Bento dashboard between Dual-Screen Command, Minimal Gamer, Productivity Hub, Retro Collector, or Compact Single-Screen layouts.",
+                tip = "Use Left/Right to highlight a preset and press Confirm to apply it — you can always hit Undo on Home."
+            )
+
+            "home_hub_transparent_cards" -> SettingGuideEntry(
+                title = "Transparent Glass Home Cards",
+                categoryLabel = "HOME HUB",
+                currentValue = "Card Finish",
+                description = "Switches your Home Bento widget cards between crisp solid Obsidian surfaces and a subtle translucent glass finish.",
+                tip = "Works across both the Main Screen and the Companion Home dashboard."
+            )
+
+            "home_hub_actions" -> SettingGuideEntry(
+                title = "Customize or Reset Home Hub",
+                categoryLabel = "HOME HUB",
+                currentValue = "Direct Editor",
+                description = "Jump straight to the Home page in Edit Mode to reorder, resize, add, or swap widgets between Main and Companion screens, or restore the factory layout.",
+                tip = "You can also enter Edit Mode anytime by long-pressing any widget on Home."
+            )
+
             // ── CONTROLLER ──
             "button_layout" -> SettingGuideEntry(
                 title = "Face Button Layout",
@@ -369,6 +425,14 @@ object SettingsGuideCatalog {
             )
 
             // ── GAME COMPANION ──
+            "companion_widget_category" -> SettingGuideEntry(
+                title = "Companion Widget Categories",
+                categoryLabel = cat,
+                currentValue = "Studio & 7 Widgets",
+                description = "Switches between the main Companion Studio and deep per-widget settings for Home, Speedrun, Trophies, Notes, Apps, Guides, and Vitals.",
+                tip = "Use Left/Right and Confirm to jump between widget settings categories."
+            )
+
             "companion_overlay_setup" -> SettingGuideEntry(
                 title = "Persistent In-Game Companion Overlay",
                 categoryLabel = cat,
@@ -381,6 +445,14 @@ object SettingsGuideCatalog {
                 },
                 description = "Automatically displays your per-game Companion on the second screen whenever you launch a single-screen game or emulator, without taking controller focus away from the game. Native dual-screen systems (DS/3DS/Wii U) still release Screen 2 automatically.",
                 tip = "Tap Grant Overlay Permission once on Android to unlock seamless 2nd-screen persistence."
+            )
+
+            "companion_playstyle_presets" -> SettingGuideEntry(
+                title = "Companion Playstyle Presets",
+                categoryLabel = cat,
+                currentValue = "4 One-Tap Profiles",
+                description = "Configures timer layout, trophy refresh, notes, vitals graphs, and OLED dimming across every Game Companion widget in one tap (Speedrunner, Trophy Hunter, RPG, or Minimal OLED).",
+                tip = "You can still customize any single game individually using the in-game Tweaks override."
             )
 
             "companion_ra_auto_refresh" -> SettingGuideEntry(

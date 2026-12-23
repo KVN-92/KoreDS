@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.Brightness2
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Gamepad
@@ -63,8 +65,10 @@ internal fun DisplayInputSettingsCard(
     onSetAppRefreshRate: (AppRefreshRate) -> Unit,
     onSetGridDensity: (GridDensity) -> Unit,
     onSetShowHiddenGames: (Boolean) -> Unit,
+    onSetShowAppsPage: (Boolean) -> Unit = {},
     onSetShowCloudPage: (Boolean) -> Unit,
     onSetShowTrophiesPage: (Boolean) -> Unit,
+    onSetShowDownloadsPage: (Boolean) -> Unit = {},
     onSetCompanionOledDimSeconds: (Int) -> Unit
 ) {
     SettingsCard(
@@ -403,7 +407,45 @@ internal fun DisplayInputSettingsCard(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
-        // 6. Optional Top-Bar Page Visibility Toggles (Cloud & Trophies; Downloads always stays visible)
+        // 6. Optional Top-Bar Page Visibility Toggles (Apps, Cloud, Trophies, Downloads)
+        SettingsRowContainer(rowId = "show_apps_page") { _, _, _ ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Android,
+                        contentDescription = null,
+                        tint = com.example.ui.theme.AndroidGreen,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "Show Android Apps Page",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = "Show the dedicated Apps tab in the top bar (hide if you prefer Home's Favorite Apps widget)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Switch(
+                    checked = settings.showAppsPage,
+                    onCheckedChange = onSetShowAppsPage,
+                    modifier = Modifier.testTag("settings_show_apps_switch")
+                )
+            }
+        }
+
         SettingsRowContainer(rowId = "show_cloud_page") { _, _, _ ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -476,6 +518,44 @@ internal fun DisplayInputSettingsCard(
                     checked = settings.showTrophiesPage,
                     onCheckedChange = onSetShowTrophiesPage,
                     modifier = Modifier.testTag("settings_show_trophies_switch")
+                )
+            }
+        }
+
+        SettingsRowContainer(rowId = "show_downloads_page") { _, _, _ ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Download,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "Show Downloads Page",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = "Show the Downloads manager tab in the top bar (hide if you don't queue Cloud ROM downloads)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Switch(
+                    checked = settings.showDownloadsPage,
+                    onCheckedChange = onSetShowDownloadsPage,
+                    modifier = Modifier.testTag("settings_show_downloads_switch")
                 )
             }
         }

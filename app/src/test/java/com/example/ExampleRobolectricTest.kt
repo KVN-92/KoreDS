@@ -58,7 +58,7 @@ class ExampleRobolectricTest {
 
         // Startup lands on the dedicated Home dashboard while Companion + Virtual Thor deck are active
         composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("home_hero_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_bento_grid").assertIsDisplayed()
         composeRule.onNodeWithTag("bottom_companion_deck").assertIsDisplayed()
         composeRule.onNodeWithTag("companion_sleep_screen_button").assertIsDisplayed()
         composeRule.onNodeWithTag("thor_left_stick").assertIsDisplayed()
@@ -122,6 +122,8 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("tab_local_library").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("console_folders_grid").assertIsDisplayed()
+        composeRule.onNodeWithTag("local_search_toggle_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("local_search_input").assertIsDisplayed()
     }
 
@@ -141,6 +143,8 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("tab_local_library").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("console_folders_grid").assertIsDisplayed()
+        composeRule.onNodeWithTag("local_search_toggle_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("local_search_input").assertIsDisplayed()
         composeRule.onNodeWithTag("local_voice_search_button").assertIsDisplayed()
     }
@@ -151,10 +155,12 @@ class ExampleRobolectricTest {
         // 1. Default startup is Home
         composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
 
-        // 2. Android page renders dedicated All Apps Grid & filter chips
+        // 2. Android page renders dedicated All Apps Grid, filter chips, & compact search toggle
         composeRule.onNodeWithTag("tab_android").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("android_apps_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("android_apps_search_toggle_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("android_apps_search_input").assertIsDisplayed()
         composeRule.onNodeWithTag("android_filter_all").assertIsDisplayed()
 

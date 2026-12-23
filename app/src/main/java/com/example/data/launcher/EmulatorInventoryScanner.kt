@@ -194,7 +194,8 @@ class EmulatorInventoryScanner(private val context: Context) {
                 InstalledAppInfo(
                     packageName = info.activityInfo.packageName,
                     label = info.loadLabel(pm).toString().trim()
-                        .ifBlank { info.activityInfo.packageName }
+                        .ifBlank { info.activityInfo.packageName },
+                    isGame = com.example.data.scanner.isAndroidGameApp(info.activityInfo?.applicationInfo)
                 )
             }
             .sortedBy { it.label.lowercase() }

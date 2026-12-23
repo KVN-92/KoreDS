@@ -132,34 +132,48 @@ fun GameCompanionSettingsCard(
             .testTag("settings_game_companion_studio"),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        val navigator = com.example.feature.settings.LocalSettingsNavigator.current
+
         // Top Widget Switcher Chips: Studio | Home | Speedrun | Trophies | Notes | Apps | Guides | Vitals
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .testTag("companion_settings_category_chips"),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            CompanionSettingsCategory.entries.forEach { cat ->
-                val selected = cat == activeCategory
-                FilterChip(
-                    selected = selected,
-                    onClick = { activeCategory = cat },
-                    label = {
-                        Text(
-                            text = cat.shortLabel,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = KoreCyan.copy(alpha = 0.22f),
-                        selectedLabelColor = KoreCyan
-                    ),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("companion_settings_chip_${cat.id}")
-                )
+        com.example.feature.settings.SettingsRowContainer(rowId = "companion_widget_category") { isFocused, subIdx, _ ->
+            val cats = CompanionSettingsCategory.entries
+            androidx.compose.runtime.SideEffect {
+                cats.forEachIndexed { idx, cat ->
+                    navigator?.registerAction("companion_widget_category", idx) {
+                        activeCategory = cat
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .testTag("companion_settings_category_chips"),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                cats.forEachIndexed { idx, cat ->
+                    val selected = cat == activeCategory
+                    val isSubFocused = isFocused && subIdx == idx
+                    FilterChip(
+                        selected = selected,
+                        onClick = { activeCategory = cat },
+                        label = {
+                            Text(
+                                text = cat.shortLabel,
+                                fontWeight = if (selected || isSubFocused) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = KoreCyan.copy(alpha = 0.22f),
+                            selectedLabelColor = KoreCyan
+                        ),
+                        border = if (isSubFocused) BorderStroke(2.dp, KoreCyan) else null,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("companion_settings_chip_${cat.id}")
+                    )
+                }
             }
         }
 
@@ -173,24 +187,37 @@ fun GameCompanionSettingsCard(
         }
 
         if (activeCategory == CompanionSettingsCategory.STUDIO) {
-            // 1. Activation & Overlay Permission
+            // 1. Activation & Overlay Status (borderless Settings style — full permission management lives in Permissions Hub)
             SettingsCard(
                 title = "In-Game Companion Activation",
                 icon = { Icon(Icons.Default.DashboardCustomize, contentDescription = null, tint = ScrapeLavender) }
             ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = SlateCard,
-                    border = BorderStroke(
-                        1.dp,
-                        if (permissionState.canDrawOverlays) CloudEmerald.copy(alpha = 0.4f) else HardcoreGold.copy(alpha = 0.55f)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+                com.example.feature.settings.SettingsRowContainer(rowId = "companion_overlay_setup") { isFocused, subIdx, _ ->
+                    androidx.compose.runtime.SideEffect {
+                        navigator?.registerAction("companion_overlay_setup", 0) {
+                            val next = !settings.persistentSecondaryOverlay
+                            if (next && !permissionState.canDrawOverlays) {
+                                runCatching {
+                                    context.startActivity(
+                                        permissionsManager.createOverlayPermissionIntent()
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            }
+                            onSetPersistentOverlay(next)
+                        }
+                        navigator?.registerAction("companion_overlay_setup", 1) {
+                            if (!permissionState.canDrawOverlays) {
+                                runCatching {
+                                    context.startActivity(
+                                        permissionsManager.createOverlayPermissionIntent()
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -227,33 +254,29 @@ fun GameCompanionSettingsCard(
                             )
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
+                        if (!permissionState.canDrawOverlays) {
                             Row(
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f)
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Icon(
-                                    imageVector = if (permissionState.canDrawOverlays) Icons.Default.CheckCircle else Icons.Default.Security,
-                                    contentDescription = null,
-                                    tint = if (permissionState.canDrawOverlays) CloudEmerald else HardcoreGold,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = if (permissionState.canDrawOverlays) {
-                                        "Display Over Other Apps permission granted ✓"
-                                    } else {
-                                        "Grant Display Over Other Apps so Screen 2 stays alive mid-game."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (permissionState.canDrawOverlays) CloudEmerald else HardcoreGold
-                                )
-                            }
-                            if (!permissionState.canDrawOverlays) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Security,
+                                        contentDescription = null,
+                                        tint = HardcoreGold,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Needs Display Over Other Apps (also managed in General → Permissions).",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = HardcoreGold
+                                    )
+                                }
                                 Button(
                                     onClick = {
                                         runCatching {
@@ -281,43 +304,60 @@ fun GameCompanionSettingsCard(
                 title = "One-Tap Playstyle Presets",
                 icon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = HardcoreGold) }
             ) {
-                Text(
-                    text = "Instantly configure visual style, timer layout, trophy refresh, notes, and vitals across all widgets:",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
-                )
-                CompanionPlaystylePreset.entries.chunked(2).forEach { pair ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        pair.forEach { preset ->
-                            Surface(
-                                onClick = { onApplyPlaystylePreset(preset) },
-                                shape = RoundedCornerShape(12.dp),
-                                color = SlateElevated,
-                                border = BorderStroke(1.dp, HairlineBorder),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 72.dp)
-                                    .testTag("companion_preset_${preset.id.lowercase()}")
+                com.example.feature.settings.SettingsRowContainer(rowId = "companion_playstyle_presets") { isFocused, subIdx, _ ->
+                    val presets = CompanionPlaystylePreset.entries
+                    androidx.compose.runtime.SideEffect {
+                        presets.forEachIndexed { idx, preset ->
+                            navigator?.registerAction("companion_playstyle_presets", idx) {
+                                onApplyPlaystylePreset(preset)
+                            }
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Instantly configure visual style, timer layout, trophy refresh, notes, and vitals across all widgets:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        presets.chunked(2).forEachIndexed { rowIdx, pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Text(
-                                        text = preset.label,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = KoreCyan
-                                    )
-                                    Text(
-                                        text = preset.subtitle,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = TextSecondary,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                pair.forEachIndexed { colIdx, preset ->
+                                    val flatIdx = rowIdx * 2 + colIdx
+                                    val isSubFocused = isFocused && subIdx == flatIdx
+                                    Surface(
+                                        onClick = { onApplyPlaystylePreset(preset) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (isSubFocused) KoreCyan.copy(alpha = 0.16f) else SlateElevated,
+                                        border = BorderStroke(
+                                            width = if (isSubFocused) 2.dp else 1.dp,
+                                            color = if (isSubFocused) KoreCyan else HairlineBorder
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 72.dp)
+                                            .testTag("companion_preset_${preset.id.lowercase()}")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Text(
+                                                text = preset.label,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = KoreCyan
+                                            )
+                                            Text(
+                                                text = preset.subtitle,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = TextSecondary,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

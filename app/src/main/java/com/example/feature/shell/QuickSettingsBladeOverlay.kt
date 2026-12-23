@@ -44,6 +44,8 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DashboardCustomize
+import androidx.compose.material.icons.filled.DoNotDisturbOn
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Notifications
@@ -251,6 +253,8 @@ fun QuickSettingsBladeOverlay(
     isDualScreenActive: Boolean,
     swapScreensActive: Boolean,
     isSecondaryManuallySleeping: Boolean,
+    autoGamingDndActive: Boolean = false,
+    gameCompanionActive: Boolean = false,
     mediaState: CompanionMediaState,
     recentNotifications: List<CompanionNotificationItem>,
     showMediaAndTicker: Boolean,
@@ -269,6 +273,8 @@ fun QuickSettingsBladeOverlay(
     onToggleSleepSecondScreen: () -> Unit,
     onBluetoothAction: () -> Unit,
     onWifiAction: () -> Unit,
+    onToggleAutoGamingDnd: () -> Unit = {},
+    onToggleGameCompanion: () -> Unit = {},
     onRequestBrightnessPermission: () -> Unit,
     onRequestNotificationAccess: () -> Unit,
     onRequestBluetoothPermission: () -> Unit,
@@ -309,6 +315,8 @@ fun QuickSettingsBladeOverlay(
             }
             add(BladeFocusSlot.TOGGLE_BLUETOOTH)
             add(BladeFocusSlot.TOGGLE_WIFI)
+            add(BladeFocusSlot.TOGGLE_DND)
+            add(BladeFocusSlot.TOGGLE_COMPANION)
             if (showMediaAndTicker && mediaState.isActive) {
                 add(BladeFocusSlot.MEDIA_PLAY_PAUSE)
             }
@@ -396,6 +404,8 @@ fun QuickSettingsBladeOverlay(
                         BladeFocusSlot.TOGGLE_SLEEP -> onToggleSleepSecondScreen()
                         BladeFocusSlot.TOGGLE_BLUETOOTH -> onBluetoothAction()
                         BladeFocusSlot.TOGGLE_WIFI -> onWifiAction()
+                        BladeFocusSlot.TOGGLE_DND -> onToggleAutoGamingDnd()
+                        BladeFocusSlot.TOGGLE_COMPANION -> onToggleGameCompanion()
                         BladeFocusSlot.MEDIA_PLAY_PAUSE -> onMediaPlayPause()
                         BladeFocusSlot.CLEAR_NOTIFICATIONS -> onClearAllNotifications()
                         null -> Unit
@@ -727,6 +737,34 @@ fun QuickSettingsBladeOverlay(
                             )
                         }
 
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            BladeQuickToggleTile(
+                                label = if (autoGamingDndActive) "DND On" else "Gaming DND",
+                                icon = Icons.Default.DoNotDisturbOn,
+                                accent = HardcoreGold,
+                                isActive = autoGamingDndActive,
+                                isFocused = activeSlot == BladeFocusSlot.TOGGLE_DND,
+                                onClick = onToggleAutoGamingDnd,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("quick_blade_toggle_dnd")
+                            )
+                            BladeQuickToggleTile(
+                                label = if (gameCompanionActive) "Companion On" else "Companion",
+                                icon = Icons.Default.DashboardCustomize,
+                                accent = ScrapeLavender,
+                                isActive = gameCompanionActive,
+                                isFocused = activeSlot == BladeFocusSlot.TOGGLE_COMPANION,
+                                onClick = onToggleGameCompanion,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("quick_blade_toggle_companion")
+                            )
+                        }
+
                         // Compact Now Playing & Notifications (respecting showMediaAndTicker)
                         if (showMediaAndTicker) {
                             HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
@@ -921,6 +959,8 @@ private enum class BladeFocusSlot {
     TOGGLE_SLEEP,
     TOGGLE_BLUETOOTH,
     TOGGLE_WIFI,
+    TOGGLE_DND,
+    TOGGLE_COMPANION,
     MEDIA_PLAY_PAUSE,
     CLEAR_NOTIFICATIONS
 }

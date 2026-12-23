@@ -52,7 +52,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.testTag
@@ -71,32 +70,12 @@ import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.TextPrimary
 import kotlin.math.abs
 
-@Immutable
-data class HomeShelfActionSpec(
-    val id: String,
-    val label: String,
-    val selected: Boolean = false,
-    val icon: ImageVector? = null,
-    val iconTint: Color? = null,
-    val testTag: String? = null,
-    val onClick: () -> Unit
-)
-
-/**
- * Borderless, far-top-left condensed pages bar:
- * - Unfocused tabs render as clean monochrome outlined icons only (preserving 48.dp touch targets).
- * - Active tab expands smoothly to show its filled icon + title tinted in its unique signature
- *   per-page OLED accent color, illuminated by an unclipped 2D four-edge feathered radial glow.
- * - No outer pill box, no border, and no bottom hairline divider line.
- */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun KoreUnifiedSlimTopBar(
     tabs: List<KoreTabDescriptor>,
     currentTab: KoreTab,
     inputMode: ShellInputMode,
-    shelfActions: List<HomeShelfActionSpec>,
-    focusedShelfIndex: Int?,
     pageBadgeText: String?,
     showSingleScreenUtilities: Boolean,
     deviceQuickStatus: DeviceQuickStatus,
@@ -345,33 +324,6 @@ fun KoreUnifiedSlimTopBar(
             // Open black space pushing optional right-side badges cleanly to the far right
             Spacer(modifier = Modifier.weight(1f))
 
-            // Optional inline contextual shelf actions (when provided)
-            if (shelfActions.isNotEmpty()) {
-                val shelfScrollState = rememberScrollState()
-                Row(
-                    modifier = Modifier
-                        .horizontalScroll(shelfScrollState)
-                        .testTag("library_shelves_strip"),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    shelfActions.forEachIndexed { index, action ->
-                        val isControllerFocused = focusedShelfIndex == index
-                        val bringIntoViewRequester = remember { BringIntoViewRequester() }
-                        LaunchedEffect(isControllerFocused) {
-                            if (isControllerFocused) {
-                                runCatching { bringIntoViewRequester.bringIntoView() }
-                            }
-                        }
-                        SlimShelfActionPill(
-                            action = action,
-                            isControllerFocused = isControllerFocused,
-                            modifier = Modifier.bringIntoViewRequester(bringIntoViewRequester)
-                        )
-                    }
-                }
-            }
-
             if (pageBadgeText != null) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -417,72 +369,6 @@ fun KoreUnifiedSlimTopBar(
                         )
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SlimShelfActionPill(
-    action: HomeShelfActionSpec,
-    isControllerFocused: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val primary = MaterialTheme.colorScheme.primary
-    val containerColor = when {
-        isControllerFocused -> primary.copy(alpha = 0.24f)
-        action.selected -> primary.copy(alpha = 0.16f)
-        else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
-    }
-    val borderColor = when {
-        isControllerFocused -> primary
-        action.selected -> primary.copy(alpha = 0.65f)
-        else -> Color.White.copy(alpha = 0.14f)
-    }
-    val borderWidth = if (isControllerFocused) 2.dp else 1.dp
-    val textColor = when {
-        isControllerFocused || action.selected -> Color.White
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
-    Box(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .widthIn(min = 48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = action.onClick)
-            .semantics { this.selected = action.selected }
-            .let { base -> if (action.testTag != null) base.testTag(action.testTag) else base },
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            color = containerColor,
-            shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(borderWidth, borderColor)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                if (action.icon != null) {
-                    Icon(
-                        imageVector = action.icon,
-                        contentDescription = null,
-                        tint = action.iconTint ?: if (action.selected || isControllerFocused) primary else textColor,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-                Text(
-                    text = action.label,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = if (action.selected || isControllerFocused) FontWeight.SemiBold else FontWeight.Medium
-                    ),
-                    color = textColor,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
     }

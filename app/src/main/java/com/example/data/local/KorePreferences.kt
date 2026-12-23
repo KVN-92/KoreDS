@@ -85,8 +85,10 @@ data class UserSettings(
     val landscapeTopBarMode: LandscapeTopBarMode = LandscapeTopBarMode.AUTO,
     val immersiveMode: Boolean = true,
     val swapPhysicalAbSignals: Boolean = false,
+    val showAppsPage: Boolean = true,
     val showCloudPage: Boolean = true,
     val showTrophiesPage: Boolean = true,
+    val showDownloadsPage: Boolean = true,
     val hiddenAndroidPackages: Set<String> = emptySet(),
     val lastRomFingerprint: String = "",
     val lastUpdatesFingerprint: String = "",
@@ -100,7 +102,8 @@ data class UserSettings(
     val pendingWhatsNewTitle: String = "",
     val pendingWhatsNewNotes: String = "",
     val companionTweaksJson: String = "",
-    val speedrunShortcutsJson: String = ""
+    val speedrunShortcutsJson: String = "",
+    val homeHubConfigJson: String = ""
 ) {
     val effectiveRomsPath: String
         get() = if (useCustomRomsPath && rootRomsPath.isNotBlank()) {
@@ -195,8 +198,10 @@ class KorePreferences(private val context: Context) {
         val LANDSCAPE_TOP_BAR_MODE = stringPreferencesKey("landscape_top_bar_mode")
         val IMMERSIVE_MODE = booleanPreferencesKey("immersive_mode")
         val SWAP_PHYSICAL_AB_SIGNALS = booleanPreferencesKey("swap_physical_ab_signals")
+        val SHOW_APPS_PAGE = booleanPreferencesKey("show_apps_page")
         val SHOW_CLOUD_PAGE = booleanPreferencesKey("show_cloud_page")
         val SHOW_TROPHIES_PAGE = booleanPreferencesKey("show_trophies_page")
+        val SHOW_DOWNLOADS_PAGE = booleanPreferencesKey("show_downloads_page")
         val HIDDEN_ANDROID_PACKAGES = stringSetPreferencesKey("hidden_android_packages")
         val LAST_ROM_FINGERPRINT = stringPreferencesKey("last_rom_fingerprint")
         val LAST_UPDATES_FINGERPRINT = stringPreferencesKey("last_updates_fingerprint")
@@ -211,6 +216,7 @@ class KorePreferences(private val context: Context) {
         val PENDING_WHATS_NEW_NOTES = stringPreferencesKey("pending_whats_new_notes")
         val COMPANION_TWEAKS_JSON = stringPreferencesKey("companion_tweaks_json")
         val SPEEDRUN_SHORTCUTS_JSON = stringPreferencesKey("speedrun_shortcuts_json")
+        val HOME_HUB_CONFIG_JSON = stringPreferencesKey("home_hub_config_json")
     }
 
     private fun defaultWorkspaceRootPath(): String {
@@ -302,8 +308,10 @@ class KorePreferences(private val context: Context) {
             }.getOrDefault(LandscapeTopBarMode.AUTO),
             immersiveMode = prefs[Keys.IMMERSIVE_MODE] ?: true,
             swapPhysicalAbSignals = prefs[Keys.SWAP_PHYSICAL_AB_SIGNALS] ?: false,
+            showAppsPage = prefs[Keys.SHOW_APPS_PAGE] ?: true,
             showCloudPage = prefs[Keys.SHOW_CLOUD_PAGE] ?: true,
             showTrophiesPage = prefs[Keys.SHOW_TROPHIES_PAGE] ?: true,
+            showDownloadsPage = prefs[Keys.SHOW_DOWNLOADS_PAGE] ?: true,
             hiddenAndroidPackages = prefs[Keys.HIDDEN_ANDROID_PACKAGES] ?: emptySet(),
             lastRomFingerprint = prefs[Keys.LAST_ROM_FINGERPRINT] ?: "",
             lastUpdatesFingerprint = prefs[Keys.LAST_UPDATES_FINGERPRINT] ?: "",
@@ -317,7 +325,8 @@ class KorePreferences(private val context: Context) {
             pendingWhatsNewTitle = prefs[Keys.PENDING_WHATS_NEW_TITLE] ?: "",
             pendingWhatsNewNotes = prefs[Keys.PENDING_WHATS_NEW_NOTES] ?: "",
             companionTweaksJson = prefs[Keys.COMPANION_TWEAKS_JSON] ?: "",
-            speedrunShortcutsJson = prefs[Keys.SPEEDRUN_SHORTCUTS_JSON] ?: ""
+            speedrunShortcutsJson = prefs[Keys.SPEEDRUN_SHORTCUTS_JSON] ?: "",
+            homeHubConfigJson = prefs[Keys.HOME_HUB_CONFIG_JSON] ?: ""
         )
     }
 
@@ -427,12 +436,20 @@ class KorePreferences(private val context: Context) {
         context.koreDataStore.edit { it[Keys.SWAP_PHYSICAL_AB_SIGNALS] = enabled }
     }
 
+    suspend fun setShowAppsPage(enabled: Boolean) {
+        context.koreDataStore.edit { it[Keys.SHOW_APPS_PAGE] = enabled }
+    }
+
     suspend fun setShowCloudPage(enabled: Boolean) {
         context.koreDataStore.edit { it[Keys.SHOW_CLOUD_PAGE] = enabled }
     }
 
     suspend fun setShowTrophiesPage(enabled: Boolean) {
         context.koreDataStore.edit { it[Keys.SHOW_TROPHIES_PAGE] = enabled }
+    }
+
+    suspend fun setShowDownloadsPage(enabled: Boolean) {
+        context.koreDataStore.edit { it[Keys.SHOW_DOWNLOADS_PAGE] = enabled }
     }
 
     suspend fun setAndroidPackageHidden(packageName: String, hidden: Boolean) {
@@ -493,8 +510,10 @@ class KorePreferences(private val context: Context) {
         landscapeTopBarMode: LandscapeTopBarMode = LandscapeTopBarMode.AUTO,
         immersiveMode: Boolean = true,
         swapPhysicalAbSignals: Boolean = false,
+        showAppsPage: Boolean = true,
         showCloudPage: Boolean = true,
         showTrophiesPage: Boolean = true,
+        showDownloadsPage: Boolean = true,
         hiddenAndroidPackages: Set<String> = emptySet(),
         walkthroughSearchEngine: String = "GOOGLE",
         companionRaAutoRefresh: Boolean = false,
@@ -506,7 +525,8 @@ class KorePreferences(private val context: Context) {
         useCustomMediaPath: Boolean?,
         customMediaPath: String?,
         useSecondaryRomsPath: Boolean?,
-        secondaryRomsPath: String?
+        secondaryRomsPath: String?,
+        homeHubConfigJson: String? = null
     ) {
         context.koreDataStore.edit { prefs ->
             prefs[Keys.DISPLAY_MODE] = displayMode.name
@@ -528,8 +548,10 @@ class KorePreferences(private val context: Context) {
             prefs[Keys.LANDSCAPE_TOP_BAR_MODE] = landscapeTopBarMode.name
             prefs[Keys.IMMERSIVE_MODE] = immersiveMode
             prefs[Keys.SWAP_PHYSICAL_AB_SIGNALS] = swapPhysicalAbSignals
+            prefs[Keys.SHOW_APPS_PAGE] = showAppsPage
             prefs[Keys.SHOW_CLOUD_PAGE] = showCloudPage
             prefs[Keys.SHOW_TROPHIES_PAGE] = showTrophiesPage
+            prefs[Keys.SHOW_DOWNLOADS_PAGE] = showDownloadsPage
             prefs[Keys.HIDDEN_ANDROID_PACKAGES] = hiddenAndroidPackages.map { it.trim() }.filter { it.isNotBlank() }.toSet()
             prefs[Keys.WALKTHROUGH_SEARCH_ENGINE] = walkthroughSearchEngine.trim().uppercase().ifBlank { "GOOGLE" }
             prefs[Keys.COMPANION_RA_AUTO_REFRESH] = companionRaAutoRefresh
@@ -542,6 +564,7 @@ class KorePreferences(private val context: Context) {
             if (!customMediaPath.isNullOrBlank()) prefs[Keys.CUSTOM_MEDIA_PATH] = customMediaPath.trim()
             if (useSecondaryRomsPath != null) prefs[Keys.USE_SECONDARY_ROMS_PATH] = useSecondaryRomsPath
             if (secondaryRomsPath != null) prefs[Keys.SECONDARY_ROMS_PATH] = secondaryRomsPath.trim()
+            if (!homeHubConfigJson.isNullOrBlank()) prefs[Keys.HOME_HUB_CONFIG_JSON] = homeHubConfigJson
         }
     }
 
@@ -622,6 +645,12 @@ class KorePreferences(private val context: Context) {
     suspend fun setSpeedrunShortcutsJson(json: String) {
         context.koreDataStore.edit { prefs ->
             prefs[Keys.SPEEDRUN_SHORTCUTS_JSON] = json
+        }
+    }
+
+    suspend fun setHomeHubConfigJson(json: String) {
+        context.koreDataStore.edit { prefs ->
+            prefs[Keys.HOME_HUB_CONFIG_JSON] = json
         }
     }
 

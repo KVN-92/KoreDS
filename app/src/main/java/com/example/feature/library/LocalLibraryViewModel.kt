@@ -41,10 +41,13 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-enum class GameSortOrder {
-    TITLE,
-    RECENTLY_PLAYED,
-    MOST_PLAYED
+enum class GameSortOrder(val shortLabel: String) {
+    TITLE("A–Z"),
+    RECENTLY_PLAYED("Recent"),
+    MOST_PLAYED("Most Played"),
+    FAVORITES_FIRST("Favorites");
+
+    fun next(): GameSortOrder = entries[(ordinal + 1) % entries.size]
 }
 
 @Immutable
@@ -252,6 +255,10 @@ object LocalLibraryDomain {
             )
             GameSortOrder.MOST_PLAYED -> filtered.sortedWith(
                 compareByDescending<GameEntity> { it.launchCount }
+                    .thenBy { it.displayTitle.lowercase() }
+            )
+            GameSortOrder.FAVORITES_FIRST -> filtered.sortedWith(
+                compareByDescending<GameEntity> { it.isFavorite }
                     .thenBy { it.displayTitle.lowercase() }
             )
         }
@@ -795,6 +802,44 @@ class LocalLibraryViewModel(
             if (_highlightedGame.value?.id == game.id) {
                 _highlightedGame.value = if (hidden) null else game.copy(isHidden = false)
             }
+        }
+    }
+
+    fun batchSetFavorite(gameIds: Set<String>, favorite: Boolean) {
+        if (gameIds.isEmpty()) return
+        viewModelScope.launch {
+            gameIds.forEach { id -> dao.setGameFavorite(id, favorite) }
+            statusBus.post(
+                if (favorite) "Favorited ${gameIds.size} games"
+                else "Unfavorited ${gameIds.size} games"
+            )
+        }
+    }
+
+    fun batchSetHidden(gameIds: Set<String>, hidden: Boolean) {
+        if (gameIds.isEmpty()) return
+        viewModelScope.launch {
+            gameIds.forEach { id -> dao.setGameHidden(id, hidden) }
+            if (hidden && _highlightedGame.value?.id in gameIds) {
+                _highlightedGame.value = null
+            }
+            statusBus.post(
+                if (hidden) "Hidden ${gameIds.size} games"
+                else "Restored ${gameIds.size} games"
+            )
+        }
+    }
+
+    fun batchAddToCollection(gameIds: Set<String>, collectionId: String) {
+        if (gameIds.isEmpty()) return
+        viewModelScope.launch {
+            gameIds.forEach { id ->
+                dao.upsertCollectionGameRef(
+                    CollectionGameCrossRef(collectionId = collectionId, gameId = id)
+                )
+            }
+            val collName = collections.value.firstOrNull { it.id == collectionId }?.name ?: "Collection"
+            statusBus.post("Added ${gameIds.size} games to $collName")
         }
     }
 

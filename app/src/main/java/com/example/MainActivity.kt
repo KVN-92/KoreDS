@@ -35,6 +35,8 @@ import com.example.feature.emulator.EmulatorManagerShortcut
 import com.example.feature.gamecompanion.GameCompanionViewModel
 import com.example.feature.gamecompanion.PhysicalKeyboardDetector
 import com.example.feature.gamecompanion.SecondaryDisplayLauncher
+import com.example.feature.home.HomeHubSheet
+import com.example.feature.home.HomeHubViewModel
 import com.example.feature.gamecompanion.SpeedrunAnalogDirection
 import com.example.feature.gamecompanion.SpeedrunAnalogStick
 import com.example.feature.gamecompanion.SpeedrunInputToken
@@ -88,6 +90,7 @@ class MainActivity : ComponentActivity() {
     private val raViewModel: RetroAchievementsViewModel by viewModels { viewModelFactory }
     private val settingsViewModel: SettingsViewModel by viewModels { viewModelFactory }
     private val gameCompanionViewModel: GameCompanionViewModel by viewModels { viewModelFactory }
+    private val homeHubViewModel: HomeHubViewModel by viewModels { viewModelFactory }
 
     private var dualScreenController: DualScreenController? = null
     private var inputManager: InputManager? = null
@@ -505,6 +508,7 @@ class MainActivity : ComponentActivity() {
         libraryViewModel.rescanEmulators(silent = true, respectCooldown = true)
         libraryViewModel.checkForPendingLibraryChanges()
         settingsViewModel.refreshHardwareTelemetry()
+        homeHubViewModel.onHostResumed(this)
     }
 
     private fun handleUnifiedBackAction(): Boolean {
@@ -550,9 +554,20 @@ class MainActivity : ComponentActivity() {
         // Strict No-Tab-Jump Rule: Back never switches top-level pages anywhere
         return when (shellViewModel.currentTab.value) {
             KoreTab.HOME -> {
-                if (libraryViewModel.searchQuery.value.isNotBlank()) {
-                    UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
-                    libraryViewModel.setSearchQuery("")
+                val hubState = homeHubViewModel.uiState.value
+                when {
+                    hubState.activeSheet != HomeHubSheet.None -> {
+                        UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
+                        homeHubViewModel.closeSheet()
+                    }
+                    hubState.isEditMode -> {
+                        UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
+                        homeHubViewModel.setEditMode(false)
+                    }
+                    libraryViewModel.searchQuery.value.isNotBlank() -> {
+                        UiSoundEngine.play(UiSoundEffect.BACK, s.uiSoundsEnabled)
+                        libraryViewModel.setSearchQuery("")
+                    }
                 }
                 true
             }
@@ -640,6 +655,7 @@ class MainActivity : ComponentActivity() {
                             raViewModel = raViewModel,
                             settingsViewModel = settingsViewModel,
                             gameCompanionViewModel = gameCompanionViewModel,
+                            homeHubViewModel = homeHubViewModel,
                             onPrepareSecondaryDisplay = ::prepareSecondaryForLaunch,
                             onToggleSecondaryManualSleep = ::toggleSecondaryManualSleep,
                             getSecondaryDisplayId = { dualScreenController?.getSecondaryDisplayId() },
@@ -661,6 +677,7 @@ class MainActivity : ComponentActivity() {
                             raViewModel = raViewModel,
                             settingsViewModel = settingsViewModel,
                             gameCompanionViewModel = gameCompanionViewModel,
+                            homeHubViewModel = homeHubViewModel,
                             onPrepareSecondaryDisplay = ::prepareSecondaryForLaunch,
                             onToggleSecondaryManualSleep = ::toggleSecondaryManualSleep,
                             onSetOverlayImeFocusable = { focusable ->
@@ -716,10 +733,12 @@ class MainActivity : ComponentActivity() {
             ) {
                 settingsViewModel.refreshHardwareTelemetry()
                 settingsViewModel.refreshWorkspaceStatus(settings)
-                if (currentTab == KoreTab.SETTINGS || currentTab == KoreTab.DOWNLOADS) {
-                    settingsViewModel.refreshStorageMaintenance(settings)
+                if (currentTab == KoreTab.HOME || currentTab == KoreTab.SETTINGS || currentTab == KoreTab.DOWNLOADS) {
+                    if (currentTab == KoreTab.SETTINGS || currentTab == KoreTab.DOWNLOADS) {
+                        settingsViewModel.refreshStorageMaintenance(settings)
+                    }
                     while (true) {
-                        delay(2500L)
+                        delay(if (currentTab == KoreTab.HOME) 4000L else 2500L)
                         settingsViewModel.refreshHardwareTelemetry()
                     }
                 }
@@ -733,6 +752,7 @@ class MainActivity : ComponentActivity() {
                     raViewModel = raViewModel,
                     settingsViewModel = settingsViewModel,
                     gameCompanionViewModel = gameCompanionViewModel,
+                    homeHubViewModel = homeHubViewModel,
                     onPrepareSecondaryDisplay = ::prepareSecondaryForLaunch,
                     onToggleSecondaryManualSleep = ::toggleSecondaryManualSleep,
                     getSecondaryDisplayId = { dualScreenController?.getSecondaryDisplayId() },

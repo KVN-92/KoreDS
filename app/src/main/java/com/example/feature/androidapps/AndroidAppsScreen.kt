@@ -80,6 +80,8 @@ import com.example.data.scanner.InstalledAppInfo
 import com.example.feature.shell.GridNavEvent
 import com.example.feature.shell.PageShortcutAction
 import com.example.ui.adaptive.KoreAdaptiveLayout
+import com.example.ui.components.KoreCompactSearchToggleButton
+import com.example.ui.components.KoreExpandableSearchField
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.KoreCyan
@@ -235,6 +237,7 @@ fun AndroidAppsScreen(
     val searchFocusRequester = remember { FocusRequester() }
 
     var query by rememberSaveable { mutableStateOf("") }
+    var isSearchExpanded by remember { mutableStateOf(false) }
     var activeFilter by rememberSaveable { mutableStateOf(AndroidAppsFilter.ALL) }
     var focusedIndex by rememberSaveable { mutableIntStateOf(0) }
 
@@ -310,9 +313,10 @@ fun AndroidAppsScreen(
         onHighlightedPackageChanged(highlightedApp?.packageName)
     }
 
-    // SELECT -> focus search box
+    // Y button / Search shortcut -> expand and focus search box
     LaunchedEffect(focusSearchRequestTick) {
         if (focusSearchRequestTick > 0) {
+            isSearchExpanded = true
             onSetTextEditing(true)
             runCatching {
                 searchFocusRequester.requestFocus()
@@ -421,34 +425,12 @@ fun AndroidAppsScreen(
             )
             .testTag("android_apps_screen")
     ) {
-        // Slim Top Search + Filter + Page Indicator + System Launcher Utilities Row
+        // Slim Top Filter Chips + Compact Search Toggle + Page Indicator + System Launcher Utilities Row
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            CompactAndroidSearchBox(
-                query = query,
-                onQueryChange = {
-                    query = it
-                    focusedIndex = 0
-                },
-                onClearQuery = {
-                    query = ""
-                    focusedIndex = 0
-                },
-                focusRequester = searchFocusRequester,
-                onFocusChanged = { isFocused ->
-                    if (isFocused) onSetTextEditing(true)
-                },
-                onDone = {
-                    focusManager.clearFocus()
-                    keyboardController?.hide()
-                    onSetTextEditing(false)
-                },
-                modifier = Modifier.weight(1f)
-            )
-
             AndroidAppsFilter.entries.forEach { filter ->
                 val count = when (filter) {
                     AndroidAppsFilter.ALL -> installedApps.count { it.packageName !in hiddenPackages }
@@ -475,6 +457,8 @@ fun AndroidAppsScreen(
                 )
             }
 
+            Spacer(modifier = Modifier.weight(1f))
+
             if (totalPages > 1) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
@@ -492,6 +476,26 @@ fun AndroidAppsScreen(
                     )
                 }
             }
+
+            KoreCompactSearchToggleButton(
+                isExpanded = isSearchExpanded,
+                hasActiveQuery = query.isNotBlank(),
+                onToggle = {
+                    val next = !(isSearchExpanded || query.isNotBlank())
+                    isSearchExpanded = next
+                    if (!next) {
+                        query = ""
+                        focusedIndex = 0
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                        onSetTextEditing(false)
+                    } else {
+                        onSetTextEditing(true)
+                    }
+                },
+                testTag = "android_apps_search_toggle_button",
+                contentDescription = "Search Android apps"
+            )
 
             OutlinedIconButton(
                 onClick = onOpenSystemSettings,
@@ -515,6 +519,24 @@ fun AndroidAppsScreen(
                 )
             }
         }
+
+        KoreExpandableSearchField(
+            isExpanded = isSearchExpanded,
+            query = query,
+            placeholder = "Search Android apps…",
+            onQueryChange = {
+                query = it
+                focusedIndex = 0
+            },
+            onClose = {
+                isSearchExpanded = false
+                query = ""
+                focusedIndex = 0
+            },
+            focusRequester = searchFocusRequester,
+            inputTestTag = "android_apps_search_input",
+            onTextEditingChanged = onSetTextEditing
+        )
 
         if (inlineFeedback != null) {
             Spacer(modifier = Modifier.height(3.dp))
@@ -632,96 +654,6 @@ fun AndroidAppsScreen(
             }
         }
     }
-}
-
-@Composable
-private fun CompactAndroidSearchBox(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    onClearQuery: () -> Unit,
-    focusRequester: FocusRequester,
-    onFocusChanged: (Boolean) -> Unit,
-    onDone: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val keyboardController = LocalSoftwareKeyboardController.current
-    var isFocused by remember { mutableStateOf(false) }
-
-    BasicTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        singleLine = true,
-        textStyle = MaterialTheme.typography.bodySmall.copy(color = Color.White),
-        cursorBrush = SolidColor(KoreCyan),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { onDone() }),
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .height(40.dp)
-            .focusRequester(focusRequester)
-            .onFocusChanged { state ->
-                isFocused = state.isFocused
-                onFocusChanged(state.isFocused)
-            }
-            .clickable {
-                onFocusChanged(true)
-                runCatching {
-                    focusRequester.requestFocus()
-                    keyboardController?.show()
-                }
-            }
-            .testTag("android_apps_search_input"),
-        decorationBox = { innerTextField ->
-            Surface(
-                shape = RoundedCornerShape(11.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f),
-                border = BorderStroke(
-                    width = if (isFocused) 1.5.dp else 1.dp,
-                    color = if (isFocused) KoreCyan else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
-                ),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = null,
-                        tint = if (isFocused) KoreCyan else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Box(
-                        modifier = Modifier.weight(1f),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        if (query.isEmpty()) {
-                            Text(
-                                text = "Search Android apps…",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        innerTextField()
-                    }
-                    if (query.isNotBlank()) {
-                        IconButton(onClick = onClearQuery) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Clear search",
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    )
 }
 
 @Composable

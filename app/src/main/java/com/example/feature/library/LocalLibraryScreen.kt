@@ -99,6 +99,9 @@ fun LocalLibraryScreen(
     ) -> Unit = { _, _, _, _, _, _, _, _ -> },
     onVerifyGameMd5: (GameEntity) -> Unit = {},
     onToggleGameInCollection: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    onBatchSetFavorite: (Set<String>, Boolean) -> Unit = { _, _ -> },
+    onBatchSetHidden: (Set<String>, Boolean) -> Unit = { _, _ -> },
+    onBatchAddToCollection: (Set<String>, String) -> Unit = { _, _ -> },
     onOpenCollectionsManager: () -> Unit = {},
     onDismissCollectionsManager: () -> Unit = {},
     onCreateCollection: (String, Long) -> Unit = { _, _ -> },
@@ -294,6 +297,7 @@ fun LocalLibraryScreen(
                 voiceSearchState = voiceSearchState,
                 gridNavEvents = backgroundGridNav,
                 letterJumpEvents = backgroundLetterJump,
+                focusSearchRequestTick = focusSearchRequestTick,
                 quickActionBarRequestTick = quickActionBarRequestTick,
                 getScrollMemory = getScrollMemory,
                 saveScrollMemory = saveScrollMemory,
@@ -321,6 +325,10 @@ fun LocalLibraryScreen(
                 onOpenQuickActions = onOpenQuickActions,
                 onScrapeSingleGame = onScrapeSingleGame,
                 onPickSingleGameEmulator = { singleGameEmulatorPicker = it },
+                onBatchSetFavorite = onBatchSetFavorite,
+                onBatchSetHidden = onBatchSetHidden,
+                onBatchAddToCollection = onBatchAddToCollection,
+                onOpenCollectionsManager = onOpenCollectionsManager,
                 onCornerOverlapChanged = onCornerOverlapChanged
             )
         }

@@ -24,9 +24,11 @@ import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DoNotDisturbOn
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -394,6 +396,24 @@ fun PermissionsHubCard(
                 granted = permissionState.hasRecordAudioPermission,
                 testTag = "perm_row_microphone",
                 onRequest = { runtimePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+            )
+            PermissionActionRow(
+                rowId = "perm_weather_location",
+                icon = Icons.Default.LocationOn,
+                title = "Weather Location",
+                description = "Optional approximate GPS for the Home Weather widget.",
+                granted = permissionState.hasCoarseLocationPermission,
+                testTag = "perm_row_weather_location",
+                onRequest = { runtimePermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }
+            )
+            PermissionActionRow(
+                rowId = "perm_calendar_read",
+                icon = Icons.Default.Event,
+                title = "Calendar Events",
+                description = "Optional read-only access to show Android calendar events on Home.",
+                granted = permissionState.hasReadCalendarPermission,
+                testTag = "perm_row_calendar_read",
+                onRequest = { runtimePermissionLauncher.launch(Manifest.permission.READ_CALENDAR) }
             )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)

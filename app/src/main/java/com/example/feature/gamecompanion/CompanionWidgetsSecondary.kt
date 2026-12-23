@@ -221,60 +221,20 @@ fun CompanionQuickAppsWidget(
         }
 
         if (showAppPicker) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text("Search installed apps...") },
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { onRequestImeFocus(it.isFocused) }
-                    .testTag("companion_quick_apps_search_input")
+            com.example.ui.components.UnifiedAppPickerList(
+                apps = installedApps,
+                selectedPackages = pinnedPackages.toSet(),
+                onToggleApp = { app, shouldPin ->
+                    if (shouldPin) onAddApp(app.packageName) else onRemoveApp(app.packageName)
+                },
+                defaultFilter = com.example.ui.components.UnifiedAppFilter.UTILITY_APPS,
+                accent = accentColor,
+                selectedBadgeLabel = "Pinned",
+                unselectedBadgeLabel = "+ Pin",
+                searchTestTag = "companion_quick_apps_search_input",
+                onRequestImeFocus = onRequestImeFocus,
+                modifier = Modifier.weight(1f)
             )
-            val filteredApps = remember(installedApps, searchQuery) {
-                val q = searchQuery.trim().lowercase()
-                if (q.isBlank()) installedApps
-                else installedApps.filter {
-                    it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
-                }
-            }
-            LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                items(filteredApps, key = { it.packageName }) { app ->
-                    val isPinned = app.packageName in pinnedPackages
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (isPinned) SlateElevated else SlateCard,
-                        border = BorderStroke(1.dp, if (isPinned) accentColor else HairlineBorder),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                if (isPinned) onRemoveApp(app.packageName) else onAddApp(app.packageName)
-                            }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(app.label, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(app.packageName, style = MaterialTheme.typography.labelSmall, color = TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            Text(
-                                text = if (isPinned) "Pinned ✓" else "+ Pin",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = if (isPinned) CloudEmerald else accentColor
-                            )
-                        }
-                    }
-                }
-            }
         } else if (pinnedInfos.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {

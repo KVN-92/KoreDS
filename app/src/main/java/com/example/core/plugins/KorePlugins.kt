@@ -77,12 +77,16 @@ class KoreTabRegistry(
     fun orderedTabs(): List<KoreTabDescriptor> = tabs.toList()
 
     fun visibleTabs(
+        showAppsPage: Boolean = true,
         showCloudPage: Boolean = true,
-        showTrophiesPage: Boolean = true
+        showTrophiesPage: Boolean = true,
+        showDownloadsPage: Boolean = true
     ): List<KoreTabDescriptor> = tabs.filter { desc ->
         when (desc.tab) {
+            KoreTab.ANDROID_APPS -> showAppsPage
             KoreTab.CLOUD_LIBRARY -> showCloudPage
             KoreTab.RETRO_ACHIEVEMENTS -> showTrophiesPage
+            KoreTab.DOWNLOADS -> showDownloadsPage
             else -> true
         }
     }
@@ -106,10 +110,17 @@ class KoreTabRegistry(
     fun cycleTabWithBoundary(
         current: KoreTab,
         delta: Int,
+        showAppsPage: Boolean = true,
         showCloudPage: Boolean = true,
-        showTrophiesPage: Boolean = true
+        showTrophiesPage: Boolean = true,
+        showDownloadsPage: Boolean = true
     ): TabCycleResult {
-        val activeTabs = visibleTabs(showCloudPage = showCloudPage, showTrophiesPage = showTrophiesPage)
+        val activeTabs = visibleTabs(
+            showAppsPage = showAppsPage,
+            showCloudPage = showCloudPage,
+            showTrophiesPage = showTrophiesPage,
+            showDownloadsPage = showDownloadsPage
+        )
         if (activeTabs.isEmpty()) return TabCycleResult(current, hitBoundary = true)
         val currentIdx = activeTabs.indexOfFirst { it.tab == current }.coerceAtLeast(0)
         val clampedIdx = (currentIdx + delta).coerceIn(0, activeTabs.lastIndex)
@@ -122,13 +133,17 @@ class KoreTabRegistry(
     fun cycleTab(
         current: KoreTab,
         delta: Int,
+        showAppsPage: Boolean = true,
         showCloudPage: Boolean = true,
-        showTrophiesPage: Boolean = true
+        showTrophiesPage: Boolean = true,
+        showDownloadsPage: Boolean = true
     ): KoreTab = cycleTabWithBoundary(
         current = current,
         delta = delta,
+        showAppsPage = showAppsPage,
         showCloudPage = showCloudPage,
-        showTrophiesPage = showTrophiesPage
+        showTrophiesPage = showTrophiesPage,
+        showDownloadsPage = showDownloadsPage
     ).targetTab
 
     companion object {
