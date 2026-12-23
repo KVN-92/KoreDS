@@ -103,7 +103,6 @@ fun GameCompanionReorderSheet(
                     )
                 )
             ),
-            shadowElevation = 18.dp,
             modifier = Modifier
                 .fillMaxSize()
                 .clip(sheetShape)

@@ -182,7 +182,6 @@ fun KoreAlertDialog(
             Surface(
                 color = Color.Transparent,
                 shape = shape,
-                shadowElevation = 18.dp,
                 border = BorderStroke(
                     width = 1.dp,
                     brush = Brush.verticalGradient(

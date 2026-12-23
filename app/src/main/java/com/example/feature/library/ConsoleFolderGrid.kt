@@ -3,7 +3,6 @@ package com.example.feature.library
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -46,7 +45,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,10 +55,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -79,7 +75,12 @@ import com.example.ui.components.ConsoleFolderCard
 import com.example.ui.components.GamePosterCard
 import com.example.ui.components.KoreCompactSearchToggleButton
 import com.example.ui.components.KoreExpandableSearchField
+import com.example.ui.components.KoreGridArchetype
+import com.example.ui.components.KorePagedGridMath
+import com.example.ui.components.KoreVerticalPagedGrid
+import com.example.ui.components.computeScalablePagedGridSpec
 import com.example.ui.theme.AmoledBlack
+import com.example.ui.theme.LocalKoreOsTheme
 import com.example.util.HapticHelper
 import com.example.util.UiSoundEffect
 import com.example.util.UiSoundEngine
@@ -108,33 +109,21 @@ fun computeExactFitConsoleGridSpec(
     gridSpacing: Dp,
     gridDensity: GridDensity
 ): ExactFitConsoleGridSpec {
-    val safeWidth = (availableWidth - 16.dp).coerceAtLeast(160.dp)
-    // Reserve 12dp vertical breathing room so active 1.03x hover scaling never clips against container edges
-    val safeHeight = (availableHeight - 12.dp).coerceAtLeast(64.dp)
-
-    val (minCardHeight, maxCardHeight) = when (gridDensity) {
-        GridDensity.COMPACT -> 104.dp to 186.dp
-        GridDensity.COZY -> 122.dp to 214.dp
-        GridDensity.SPACIOUS -> 144.dp to 240.dp
-    }
-
-    val columns = ((safeWidth + gridSpacing) / (consoleMinCellWidth + gridSpacing))
-        .toInt()
-        .coerceIn(1, 6)
-
-    val rows = ((safeHeight + gridSpacing) / (minCardHeight + gridSpacing))
-        .toInt()
-        .coerceIn(1, 4)
-
-    val rawRowHeight = (safeHeight - gridSpacing * (rows - 1)) / rows
-    val maxPermitted = maxCardHeight.coerceAtMost(rawRowHeight)
-    val cardHeight = rawRowHeight.coerceAtMost(maxPermitted).coerceAtLeast(56.dp.coerceAtMost(rawRowHeight))
-
+    @Suppress("UNUSED_EXPRESSION")
+    consoleMinCellWidth
+    @Suppress("UNUSED_EXPRESSION")
+    gridSpacing
+    val spec = computeScalablePagedGridSpec(
+        availableWidth = availableWidth,
+        availableHeight = availableHeight,
+        archetype = KoreGridArchetype.CONSOLE_CARD,
+        gridDensity = gridDensity
+    )
     return ExactFitConsoleGridSpec(
-        columns = columns,
-        rows = rows,
-        cardHeight = cardHeight,
-        spacing = gridSpacing
+        columns = spec.columns,
+        rows = spec.rows,
+        cardHeight = spec.cardHeight,
+        spacing = spec.spacing
     )
 }
 
@@ -401,37 +390,32 @@ internal fun ConsoleFolderGrid(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(bottom = 6.dp)
                     .testTag("console_folders_grid")
             ) {
                 val spec = remember(
                     maxWidth,
                     maxHeight,
-                    adaptiveLayout.consoleMinCellWidth,
-                    adaptiveLayout.gridSpacing,
                     adaptiveLayout.gridDensity
                 ) {
-                    computeExactFitConsoleGridSpec(
+                    computeScalablePagedGridSpec(
                         availableWidth = maxWidth,
                         availableHeight = maxHeight,
-                        consoleMinCellWidth = adaptiveLayout.consoleMinCellWidth,
-                        gridSpacing = adaptiveLayout.gridSpacing,
+                        archetype = KoreGridArchetype.CONSOLE_CARD,
                         gridDensity = adaptiveLayout.gridDensity
                     )
                 }
 
                 val pageSize = spec.pageSize
                 val totalPages = remember(consoleFolders.size, pageSize) {
-                    ((consoleFolders.size + pageSize - 1) / pageSize).coerceAtLeast(1)
+                    KorePagedGridMath.pageCount(consoleFolders.size, pageSize)
                 }
                 val focusedIndex = remember(consoleFolders, highlightedConsoleSlug) {
                     consoleFolders.indexOfFirst { it.system.slug == highlightedConsoleSlug }
                         .let { if (it < 0) 0 else it }
                 }
-                val currentPage = (focusedIndex / pageSize).coerceIn(0, totalPages - 1)
+                val currentPage = KorePagedGridMath.pageOf(focusedIndex, pageSize).coerceIn(0, totalPages - 1)
 
                 val latestSpec by rememberUpdatedState(spec)
-                val latestTotalPages by rememberUpdatedState(totalPages)
 
                 LaunchedEffect(currentPage, totalPages) {
                     onConsolePageInfoChanged(currentPage + 1, totalPages)
@@ -455,7 +439,7 @@ internal fun ConsoleFolderGrid(
                     onCornerOverlapChanged(overlapBottomLeft, overlapBottomRight)
                 }
 
-                // Index-locked D-pad & top-bar shelf navigation across exact-fit pages
+                // Unified vertical full-page snap & top-shelf D-pad navigation
                 LaunchedEffect(gridNavEvents) {
                     gridNavEvents.collect { event ->
                         val shelfIdx = latestFocusedTopShelfIndex
@@ -477,189 +461,79 @@ internal fun ConsoleFolderGrid(
                         if (folders.isEmpty()) return@collect
                         val activeSpec = latestSpec
                         val cols = activeSpec.columns.coerceAtLeast(1)
+                        val rows = activeSpec.rows.coerceAtLeast(1)
                         val pSize = activeSpec.pageSize
                         val curIdx = folders.indexOfFirst { it.system.slug == latestHighlightedSlug }
                             .let { if (it < 0) 0 else it }
-                        val curPage = (curIdx / pSize).coerceIn(0, (latestTotalPages - 1).coerceAtLeast(0))
-                        val curLocalIdx = curIdx - curPage * pSize
-                        val curLocalRow = curLocalIdx / cols
-                        val curLocalCol = curLocalIdx % cols
-                        val lastIndex = folders.lastIndex
+                        val curPage = KorePagedGridMath.pageOf(curIdx, pSize)
+                        val curLocalRow = (curIdx % pSize) / cols
 
-                        when (event) {
-                            GridNavEvent.CONFIRM -> {
-                                onOpenConsole(folders[curIdx].system.slug)
-                            }
-                            GridNavEvent.MOVE_LEFT -> {
-                                if (curLocalCol > 0) {
-                                    val nextIdx = curIdx - 1
-                                    HapticHelper.performFocusTick(context, latestHaptics)
-                                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                                    onConsoleFocused(folders[nextIdx].system.slug)
-                                } else if (curPage > 0) {
-                                    val prevPageTarget = ((curPage - 1) * pSize + curLocalRow * cols + (cols - 1))
-                                        .coerceAtMost(lastIndex)
-                                    HapticHelper.performFocusTick(context, latestHaptics)
-                                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                                    onConsoleFocused(folders[prevPageTarget].system.slug)
-                                } else {
-                                    HapticHelper.performBoundaryThud(context, latestHaptics)
-                                    UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
-                                }
-                            }
-                            GridNavEvent.MOVE_RIGHT -> {
-                                if (curLocalCol < cols - 1 && curIdx < lastIndex) {
-                                    val nextIdx = curIdx + 1
-                                    HapticHelper.performFocusTick(context, latestHaptics)
-                                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                                    onConsoleFocused(folders[nextIdx].system.slug)
-                                } else if (curPage < latestTotalPages - 1) {
-                                    val nextPageTarget = ((curPage + 1) * pSize + curLocalRow * cols)
-                                        .coerceAtMost(lastIndex)
-                                    HapticHelper.performFocusTick(context, latestHaptics)
-                                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                                    onConsoleFocused(folders[nextPageTarget].system.slug)
-                                } else {
-                                    HapticHelper.performBoundaryThud(context, latestHaptics)
-                                    UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
-                                }
-                            }
-                            GridNavEvent.MOVE_UP -> {
-                                if (curIdx - cols >= 0) {
-                                    val nextIdx = curIdx - cols
-                                    HapticHelper.performFocusTick(context, latestHaptics)
-                                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                                    onConsoleFocused(folders[nextIdx].system.slug)
-                                } else if (latestTopShelfCount > 0) {
-                                    HapticHelper.performFocusTick(context, latestHaptics)
-                                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                                    onFocusedTopShelfIndexChanged(0)
-                                } else {
-                                    HapticHelper.performBoundaryThud(context, latestHaptics)
-                                    UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
-                                }
-                            }
-                            GridNavEvent.MOVE_DOWN -> {
-                                val directDown = curIdx + cols
-                                val curGlobalRow = curIdx / cols
-                                val lastGlobalRow = lastIndex / cols
-                                if (directDown <= lastIndex) {
-                                    HapticHelper.performFocusTick(context, latestHaptics)
-                                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                                    onConsoleFocused(folders[directDown].system.slug)
-                                } else if (curGlobalRow < lastGlobalRow) {
-                                    HapticHelper.performFocusTick(context, latestHaptics)
-                                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                                    onConsoleFocused(folders[lastIndex].system.slug)
-                                } else {
-                                    HapticHelper.performBoundaryThud(context, latestHaptics)
-                                    UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
-                                }
-                            }
-                            GridNavEvent.PAGE_UP -> {
-                                val nextIdx = (curIdx - pSize).coerceAtLeast(0)
-                                if (nextIdx == curIdx) {
-                                    HapticHelper.performBoundaryThud(context, latestHaptics)
-                                    UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
-                                } else {
-                                    HapticHelper.performFocusTick(context, latestHaptics)
-                                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                                    onConsoleFocused(folders[nextIdx].system.slug)
-                                }
-                            }
-                            GridNavEvent.PAGE_DOWN -> {
-                                val nextIdx = (curIdx + pSize).coerceAtMost(lastIndex)
-                                if (nextIdx == curIdx) {
-                                    HapticHelper.performBoundaryThud(context, latestHaptics)
-                                    UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
-                                } else {
-                                    HapticHelper.performFocusTick(context, latestHaptics)
-                                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                                    onConsoleFocused(folders[nextIdx].system.slug)
-                                }
-                            }
+                        if (event == GridNavEvent.CONFIRM) {
+                            onOpenConsole(folders[curIdx].system.slug)
+                            return@collect
                         }
-                    }
-                }
-
-                val density = LocalDensity.current
-                val swipeThresholdPx = with(density) { 48.dp.toPx() }
-                var accumulatedDragX by remember { mutableFloatStateOf(0f) }
-
-                val pageFolders = remember(consoleFolders, currentPage, pageSize) {
-                    consoleFolders.drop(currentPage * pageSize).take(pageSize)
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                        .let { base ->
-                            if (totalPages > 1) {
-                                base.pointerInput(totalPages, currentPage, pageSize, consoleFolders.size) {
-                                    detectHorizontalDragGestures(
-                                        onDragStart = { accumulatedDragX = 0f },
-                                        onDragEnd = {
-                                            if (accumulatedDragX <= -swipeThresholdPx && currentPage < totalPages - 1) {
-                                                val target = ((currentPage + 1) * pageSize).coerceAtMost(consoleFolders.lastIndex)
-                                                onConsoleFocused(consoleFolders[target].system.slug)
-                                            } else if (accumulatedDragX >= swipeThresholdPx && currentPage > 0) {
-                                                val target = ((currentPage - 1) * pageSize).coerceAtLeast(0)
-                                                onConsoleFocused(consoleFolders[target].system.slug)
-                                            }
-                                            accumulatedDragX = 0f
-                                        },
-                                        onHorizontalDrag = { _, dragAmount ->
-                                            accumulatedDragX += dragAmount
-                                        }
-                                    )
-                                }
+                        if (event == GridNavEvent.MOVE_UP && curPage == 0 && curLocalRow == 0) {
+                            if (latestTopShelfCount > 0) {
+                                HapticHelper.performFocusTick(context, latestHaptics)
+                                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
+                                onFocusedTopShelfIndexChanged(0)
                             } else {
-                                base
+                                HapticHelper.performBoundaryThud(context, latestHaptics)
+                                UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
                             }
-                        },
-                    verticalArrangement = Arrangement.spacedBy(spec.spacing)
-                ) {
-                    for (rowIdx in 0 until spec.rows) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(spec.spacing)
-                        ) {
-                            for (colIdx in 0 until spec.columns) {
-                                val slotIndex = rowIdx * spec.columns + colIdx
-                                val folder = pageFolders.getOrNull(slotIndex)
-                                if (folder != null) {
-                                    ConsoleFolderCard(
-                                        item = folder,
-                                        isHighlighted = focusedTopShelfIndex == null &&
-                                            highlightedConsoleSlug == folder.system.slug,
-                                        hapticsEnabled = hapticsEnabled,
-                                        uiSoundsEnabled = uiSoundsEnabled,
-                                        cardHeight = spec.cardHeight,
-                                        onFocused = {
-                                            if (focusedTopShelfIndex != null) {
-                                                onFocusedTopShelfIndexChanged(null)
-                                            }
-                                            onConsoleFocused(folder.system.slug)
-                                        },
-                                        onClick = {
-                                            if (focusedTopShelfIndex != null) {
-                                                onFocusedTopShelfIndexChanged(null)
-                                            }
-                                            onOpenConsole(folder.system.slug)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                } else {
-                                    Spacer(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(spec.cardHeight)
-                                    )
-                                }
-                            }
+                            return@collect
+                        }
+
+                        val nextIdx = KorePagedGridMath.moveVerticalPagedFocus(
+                            currentIndex = curIdx,
+                            totalItems = folders.size,
+                            columns = cols,
+                            rows = rows,
+                            event = event
+                        )
+                        if (nextIdx != curIdx) {
+                            HapticHelper.performFocusTick(context, latestHaptics)
+                            UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
+                            onConsoleFocused(folders[nextIdx].system.slug)
+                        } else {
+                            HapticHelper.performBoundaryThud(context, latestHaptics)
+                            UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
                         }
                     }
+                }
+
+                KoreVerticalPagedGrid(
+                    items = consoleFolders,
+                    spec = spec,
+                    activePage = currentPage,
+                    accentColor = LocalKoreOsTheme.current.accent,
+                    onPageSwiped = { swipedPage ->
+                        val target = (swipedPage * pageSize).coerceIn(0, consoleFolders.lastIndex)
+                        onConsoleFocused(consoleFolders[target].system.slug)
+                    },
+                    modifier = Modifier.fillMaxSize()
+                ) { _, folder, _, cardH ->
+                    ConsoleFolderCard(
+                        item = folder,
+                        isHighlighted = focusedTopShelfIndex == null &&
+                            highlightedConsoleSlug == folder.system.slug,
+                        hapticsEnabled = hapticsEnabled,
+                        uiSoundsEnabled = uiSoundsEnabled,
+                        cardHeight = cardH,
+                        onFocused = {
+                            if (focusedTopShelfIndex != null) {
+                                onFocusedTopShelfIndexChanged(null)
+                            }
+                            onConsoleFocused(folder.system.slug)
+                        },
+                        onClick = {
+                            if (focusedTopShelfIndex != null) {
+                                onFocusedTopShelfIndexChanged(null)
+                            }
+                            onOpenConsole(folder.system.slug)
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
             }
         }

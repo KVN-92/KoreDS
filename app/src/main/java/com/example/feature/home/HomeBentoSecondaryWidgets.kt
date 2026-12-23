@@ -434,7 +434,7 @@ internal fun FavoriteAppsWidgetBody(
             LazyRow(
                 state = listState,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
             ) {
                 itemsIndexed(pinnedApps, key = { _, app -> "${widgetId}_${app.id}" }) { index, app ->
                     HomeMinimalPosterTile(

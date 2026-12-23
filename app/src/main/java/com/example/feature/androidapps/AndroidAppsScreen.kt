@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -20,11 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,7 +27,6 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -41,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,7 +49,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -78,6 +74,10 @@ import com.example.ui.components.KoreConsoleIconPill
 import com.example.ui.components.KoreConsoleSegmentedBar
 import com.example.ui.components.KoreConsoleTokens
 import com.example.ui.components.KoreExpandableSearchField
+import com.example.ui.components.KoreGridArchetype
+import com.example.ui.components.KorePagedGridMath
+import com.example.ui.components.KoreVerticalPagedGrid
+import com.example.ui.components.computeScalablePagedGridSpec
 import com.example.ui.components.koreConsoleFocusHalo
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
@@ -169,10 +169,16 @@ internal object AndroidAppsGridMath {
         return section.startFlatIndex + 1 + offset
     }
 
+    fun letterStartMap(sections: List<AndroidAppAlphaSection>): Map<Int, Char> {
+        return sections.associate { it.startAppIndex to it.letter }
+    }
+
     fun moveGridFocus(
         state: AndroidAppsFocusState,
         sections: List<AndroidAppAlphaSection>,
-        event: GridNavEvent
+        event: GridNavEvent,
+        columns: Int = COLS,
+        rows: Int = ROWS
     ): AndroidAppsFocusState {
         if (sections.isEmpty()) return AndroidAppsFocusState()
         val totalApps = sections.sumOf { it.apps.size }
@@ -229,104 +235,52 @@ internal object AndroidAppsGridMath {
             }
         }
 
+        val cols = columns.coerceAtLeast(1)
+        val safeRows = rows.coerceAtLeast(1)
+        val pageSize = (cols * safeRows).coerceAtLeast(1)
         val curIdx = state.appIndex.coerceIn(0, totalApps - 1)
-        val sectionPos = sections.indexOfFirst { s ->
-            curIdx >= s.startAppIndex && curIdx < s.startAppIndex + s.apps.size
-        }.coerceAtLeast(0)
-        val section = sections[sectionPos]
-        val posInSection = (curIdx - section.startAppIndex).coerceIn(0, section.apps.lastIndex)
-        val row = posInSection / COLS
-        val col = posInSection % COLS
-        val lastRowInSection = section.apps.lastIndex / COLS
+        val currentSection = sectionForAppIndex(sections, curIdx) ?: sections.first()
+        val localCol = (curIdx % pageSize) % cols
+        val lastIndex = totalApps - 1
 
-        return when (event) {
-            GridNavEvent.CONFIRM -> state.copy(appIndex = curIdx, railLetter = section.letter)
-
-            GridNavEvent.MOVE_LEFT -> {
-                if (col > 0) {
-                    state.copy(appIndex = curIdx - 1, railLetter = section.letter)
-                } else {
-                    state.copy(appIndex = curIdx, railLetter = section.letter)
-                }
-            }
-
-            GridNavEvent.MOVE_RIGHT -> {
-                val atRowRightEdge = col == COLS - 1
-                val atSectionEnd = posInSection == section.apps.lastIndex
-                if (!atRowRightEdge && !atSectionEnd) {
-                    state.copy(appIndex = curIdx + 1, railLetter = section.letter)
-                } else {
-                    AndroidAppsFocusState(
-                        appIndex = curIdx,
-                        isOnRail = true,
-                        railLetter = section.letter
-                    )
-                }
-            }
-
-            GridNavEvent.MOVE_UP -> {
-                if (row > 0) {
-                    state.copy(appIndex = curIdx - COLS, railLetter = section.letter)
-                } else if (sectionPos > 0) {
-                    val prev = sections[sectionPos - 1]
-                    val prevLastRow = prev.apps.lastIndex / COLS
-                    val targetInPrev = (prevLastRow * COLS + col).coerceAtMost(prev.apps.lastIndex)
-                    state.copy(
-                        appIndex = prev.startAppIndex + targetInPrev,
-                        railLetter = prev.letter
-                    )
-                } else {
-                    state.copy(appIndex = curIdx, railLetter = section.letter)
-                }
-            }
-
-            GridNavEvent.MOVE_DOWN -> {
-                val belowInSection = posInSection + COLS
-                if (belowInSection < section.apps.size) {
-                    state.copy(appIndex = curIdx + COLS, railLetter = section.letter)
-                } else if (row < lastRowInSection) {
-                    state.copy(
-                        appIndex = section.startAppIndex + section.apps.lastIndex,
-                        railLetter = section.letter
-                    )
-                } else if (sectionPos < sections.lastIndex) {
-                    val next = sections[sectionPos + 1]
-                    val targetInNext = col.coerceAtMost(next.apps.lastIndex)
-                    state.copy(
-                        appIndex = next.startAppIndex + targetInNext,
-                        railLetter = next.letter
-                    )
-                } else {
-                    state.copy(appIndex = curIdx, railLetter = section.letter)
-                }
-            }
-
-            GridNavEvent.PAGE_UP -> {
-                val target = (curIdx - PAGE_SIZE).coerceAtLeast(0)
-                val targetSection = sectionForAppIndex(sections, target)
-                state.copy(
-                    appIndex = target,
-                    railLetter = targetSection?.letter ?: section.letter
+        if (event == GridNavEvent.MOVE_RIGHT) {
+            return if (localCol < cols - 1 && curIdx < lastIndex) {
+                val nextIdx = curIdx + 1
+                val nextLetter = sectionForAppIndex(sections, nextIdx)?.letter ?: currentSection.letter
+                AndroidAppsFocusState(
+                    appIndex = nextIdx,
+                    isOnRail = false,
+                    railLetter = nextLetter
                 )
-            }
-
-            GridNavEvent.PAGE_DOWN -> {
-                val target = (curIdx + PAGE_SIZE).coerceAtMost(totalApps - 1)
-                val targetSection = sectionForAppIndex(sections, target)
-                state.copy(
-                    appIndex = target,
-                    railLetter = targetSection?.letter ?: section.letter
+            } else {
+                AndroidAppsFocusState(
+                    appIndex = curIdx,
+                    isOnRail = true,
+                    railLetter = currentSection.letter
                 )
             }
         }
+
+        val nextIdx = KorePagedGridMath.moveVerticalPagedFocus(
+            currentIndex = curIdx,
+            totalItems = totalApps,
+            columns = cols,
+            rows = safeRows,
+            event = event
+        )
+        val nextLetter = sectionForAppIndex(sections, nextIdx)?.letter ?: currentSection.letter
+        return AndroidAppsFocusState(
+            appIndex = nextIdx,
+            isOnRail = false,
+            railLetter = nextLetter
+        )
     }
 
-    fun pageCount(totalItems: Int): Int {
-        if (totalItems <= 0) return 1
-        return (totalItems + PAGE_SIZE - 1) / PAGE_SIZE
-    }
+    fun pageCount(totalItems: Int, pageSize: Int = PAGE_SIZE): Int =
+        KorePagedGridMath.pageCount(totalItems, pageSize)
 
-    fun pageOf(index: Int): Int = index.coerceAtLeast(0) / PAGE_SIZE
+    fun pageOf(index: Int, pageSize: Int = PAGE_SIZE): Int =
+        KorePagedGridMath.pageOf(index, pageSize)
 }
 
 /**
@@ -369,12 +323,13 @@ fun AndroidAppsScreen(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val searchFocusRequester = remember { FocusRequester() }
-    val gridState = rememberLazyGridState()
 
     var query by rememberSaveable { mutableStateOf("") }
     var isSearchExpanded by remember { mutableStateOf(false) }
     var activeFilter by rememberSaveable { mutableStateOf(AndroidAppsFilter.ALL) }
     var focusState by remember { mutableStateOf(AndroidAppsFocusState()) }
+    var liveColumns by remember { mutableIntStateOf(AndroidAppsGridMath.COLS) }
+    var liveRows by remember { mutableIntStateOf(AndroidAppsGridMath.ROWS) }
     var lastHandledSearchTick by remember { mutableIntStateOf(0) }
     var lastHandledQuickBarTick by remember { mutableIntStateOf(0) }
 
@@ -420,6 +375,9 @@ fun AndroidAppsScreen(
     val availableLetters = remember(sections) {
         sections.map { it.letter }.toSet()
     }
+    val letterStarts = remember(sections) {
+        AndroidAppsGridMath.letterStartMap(sections)
+    }
 
     val safeFocusState = remember(focusState, sections, orderedApps.size) {
         if (orderedApps.isEmpty() || sections.isEmpty()) {
@@ -435,23 +393,6 @@ fun AndroidAppsScreen(
     LaunchedEffect(orderedApps.size, sections.size) {
         if (focusState != safeFocusState) {
             focusState = safeFocusState
-        }
-    }
-
-    // Keep the highlighted app or active rail letter header visible in the vertical grid
-    LaunchedEffect(safeFocusState.appIndex, safeFocusState.isOnRail, safeFocusState.railLetter, sections) {
-        if (sections.isEmpty()) return@LaunchedEffect
-        val targetFlatIdx = if (safeFocusState.isOnRail) {
-            sections.firstOrNull { it.letter == safeFocusState.railLetter }?.startFlatIndex ?: 0
-        } else {
-            AndroidAppsGridMath.flatIndexForAppIndex(sections, safeFocusState.appIndex)
-        }
-        val visible = gridState.layoutInfo.visibleItemsInfo
-        val isVisible = visible.any { it.index == targetFlatIdx }
-        if (safeFocusState.isOnRail) {
-            runCatching { gridState.animateScrollToItem(targetFlatIdx) }
-        } else if (!isVisible) {
-            runCatching { gridState.animateScrollToItem(targetFlatIdx) }
         }
     }
 
@@ -487,6 +428,8 @@ fun AndroidAppsScreen(
     val latestSections by rememberUpdatedState(sections)
     val latestOrderedApps by rememberUpdatedState(orderedApps)
     val latestFocusState by rememberUpdatedState(safeFocusState)
+    val latestLiveCols by rememberUpdatedState(liveColumns)
+    val latestLiveRows by rememberUpdatedState(liveRows)
     val latestPinnedMap by rememberUpdatedState(pinnedByPackage)
     val latestHiddenSet by rememberUpdatedState(hiddenPackages)
     val latestHaptics by rememberUpdatedState(hapticsEnabled)
@@ -501,7 +444,7 @@ fun AndroidAppsScreen(
         }
     }
 
-    // D-pad / Left Stick / Right Stick Page / Confirm across the 6×3 vertical grid + A–Z rail
+    // D-pad / Left Stick / Right Stick Page / Confirm across scalable vertical pages + A–Z rail
     LaunchedEffect(gridNavEvents) {
         gridNavEvents.collect { event ->
             val currentSections = latestSections
@@ -516,7 +459,9 @@ fun AndroidAppsScreen(
             val next = AndroidAppsGridMath.moveGridFocus(
                 state = cur,
                 sections = currentSections,
-                event = event
+                event = event,
+                columns = latestLiveCols,
+                rows = latestLiveRows
             )
             if (next != cur) {
                 HapticHelper.performFocusTick(context, latestHaptics)
@@ -719,167 +664,114 @@ fun AndroidAppsScreen(
         } else {
             val railWidth = 28.dp
             val railGap = 6.dp
-            val hPadding = 12.dp
-            val vPadding = 8.dp
-            val hSpacing = 10.dp
-            val vSpacing = 8.dp
-            val headerHeight = 20.dp
+            val activeLetter = if (safeFocusState.isOnRail) {
+                safeFocusState.railLetter
+            } else {
+                AndroidAppsGridMath.sectionForAppIndex(sections, safeFocusState.appIndex)?.letter
+                    ?: sections.first().letter
+            }
 
-            BoxWithConstraints(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
+                    .weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(railGap),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                val availW = (maxWidth - railWidth - railGap).coerceAtLeast(180.dp)
-                val innerGridW = (availW - hPadding * 2 - hSpacing * (AndroidAppsGridMath.COLS - 1))
-                    .coerceAtLeast(120.dp)
-                val tileWidth = innerGridW / AndroidAppsGridMath.COLS.toFloat()
-                // Exact 3-row viewport fit: top+bottom padding + 1 visible alpha divider + 3 vertical gaps (header->r1, r1->r2, r2->r3)
-                val totalOverhead = vPadding * 2 + headerHeight + vSpacing * AndroidAppsGridMath.ROWS
-                val tileHeight = ((maxHeight - totalOverhead) / AndroidAppsGridMath.ROWS.toFloat())
-                    .coerceIn(48.dp, 120.dp)
-
-                val activeLetter = if (safeFocusState.isOnRail) {
-                    safeFocusState.railLetter
-                } else {
-                    AndroidAppsGridMath.sectionForAppIndex(sections, safeFocusState.appIndex)?.letter
-                        ?: sections.first().letter
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(railGap),
-                    verticalAlignment = Alignment.CenterVertically
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 ) {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(AndroidAppsGridMath.COLS),
-                        state = gridState,
-                        contentPadding = PaddingValues(horizontal = hPadding, vertical = vPadding),
-                        horizontalArrangement = Arrangement.spacedBy(hSpacing),
-                        verticalArrangement = Arrangement.spacedBy(vSpacing),
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .testTag("android_apps_grid")
-                    ) {
-                        sections.forEach { section ->
-                            item(
-                                key = "header_${section.letter}",
-                                contentType = "alpha_header",
-                                span = { GridItemSpan(AndroidAppsGridMath.COLS) }
-                            ) {
-                                AndroidAlphaDividerHeader(
-                                    letter = section.letter,
-                                    count = section.apps.size,
-                                    accent = osAccent,
-                                    isActive = section.letter == activeLetter,
-                                    modifier = Modifier
-                                        .height(headerHeight)
-                                        .testTag("android_alpha_header_${section.letter}")
-                                )
-                            }
+                    val spec = remember(maxWidth, maxHeight, adaptiveLayout.gridDensity) {
+                        computeScalablePagedGridSpec(
+                            availableWidth = maxWidth,
+                            availableHeight = maxHeight,
+                            archetype = KoreGridArchetype.APP_TILE,
+                            gridDensity = adaptiveLayout.gridDensity
+                        )
+                    }
+                    SideEffect {
+                        if (liveColumns != spec.columns) liveColumns = spec.columns
+                        if (liveRows != spec.rows) liveRows = spec.rows
+                    }
+                    val totalPages = KorePagedGridMath.pageCount(orderedApps.size, spec.pageSize)
+                    val currentPage = KorePagedGridMath.pageOf(safeFocusState.appIndex, spec.pageSize)
+                        .coerceIn(0, totalPages - 1)
 
-                            itemsIndexed(
-                                items = section.apps,
-                                key = { _, app -> "${section.letter}_${app.packageName}" },
-                                contentType = { _, _ -> "android_app_tile" }
-                            ) { idxInSection, app ->
-                                val globalIdx = section.startAppIndex + idxInSection
-                                val isPinned = app.packageName in pinnedByPackage
-                                val isHidden = app.packageName in hiddenPackages
-                                AndroidApp6x3Tile(
-                                    app = app,
-                                    tileWidth = tileWidth,
-                                    tileHeight = tileHeight,
-                                    isFocused = !safeFocusState.isOnRail && globalIdx == safeFocusState.appIndex,
-                                    isPinned = isPinned,
-                                    isHidden = isHidden,
-                                    onSelectAndLaunch = {
-                                        focusState = AndroidAppsFocusState(
-                                            appIndex = globalIdx,
-                                            isOnRail = false,
-                                            railLetter = section.letter
-                                        )
-                                        launchAppCoordinated(app)
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(tileHeight)
-                                )
-                            }
-                        }
+                    LaunchedEffect(currentPage, totalPages) {
+                        onPageInfoChanged(currentPage + 1, totalPages)
                     }
 
-                    AndroidAlphabetRail(
-                        availableLetters = availableLetters,
-                        activeLetter = activeLetter,
-                        isRailFocused = safeFocusState.isOnRail,
-                        accent = osAccent,
-                        onSelectLetter = { chosen ->
-                            val targetSection = sections.firstOrNull { it.letter == chosen } ?: return@AndroidAlphabetRail
-                            if (chosen != safeFocusState.railLetter || !safeFocusState.isOnRail) {
-                                HapticHelper.performFocusTick(context, latestHaptics)
-                                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                            }
+                    KoreVerticalPagedGrid(
+                        items = orderedApps,
+                        spec = spec,
+                        activePage = currentPage,
+                        accentColor = osAccent,
+                        onPageSwiped = { swipedPage ->
+                            val idx = (swipedPage * spec.pageSize).coerceIn(0, orderedApps.lastIndex)
+                            val letter = AndroidAppsGridMath.sectionForAppIndex(sections, idx)?.letter
+                                ?: sections.first().letter
                             focusState = AndroidAppsFocusState(
-                                appIndex = targetSection.startAppIndex,
-                                isOnRail = true,
-                                railLetter = targetSection.letter
+                                appIndex = idx,
+                                isOnRail = false,
+                                railLetter = letter
                             )
                         },
                         modifier = Modifier
-                            .width(railWidth)
-                            .fillMaxHeight()
-                            .padding(vertical = 4.dp)
-                            .testTag("android_apps_alpha_rail")
-                    )
+                            .fillMaxSize()
+                            .testTag("android_apps_grid")
+                    ) { globalIdx, app, cardW, cardH ->
+                        val isPinned = app.packageName in pinnedByPackage
+                        val isHidden = app.packageName in hiddenPackages
+                        val letter = AndroidAppsGridMath.sectionForAppIndex(sections, globalIdx)?.letter
+                            ?: sections.first().letter
+                        AndroidApp6x3Tile(
+                            app = app,
+                            tileWidth = cardW,
+                            tileHeight = cardH,
+                            isFocused = !safeFocusState.isOnRail && globalIdx == safeFocusState.appIndex,
+                            isPinned = isPinned,
+                            isHidden = isHidden,
+                            letterBadge = letterStarts[globalIdx],
+                            onSelectAndLaunch = {
+                                focusState = AndroidAppsFocusState(
+                                    appIndex = globalIdx,
+                                    isOnRail = false,
+                                    railLetter = letter
+                                )
+                                launchAppCoordinated(app)
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
+
+                AndroidAlphabetRail(
+                    availableLetters = availableLetters,
+                    activeLetter = activeLetter,
+                    isRailFocused = safeFocusState.isOnRail,
+                    accent = osAccent,
+                    onSelectLetter = { chosen ->
+                        val targetSection = sections.firstOrNull { it.letter == chosen } ?: return@AndroidAlphabetRail
+                        if (chosen != safeFocusState.railLetter || !safeFocusState.isOnRail) {
+                            HapticHelper.performFocusTick(context, latestHaptics)
+                            UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
+                        }
+                        focusState = AndroidAppsFocusState(
+                            appIndex = targetSection.startAppIndex,
+                            isOnRail = true,
+                            railLetter = targetSection.letter
+                        )
+                    },
+                    modifier = Modifier
+                        .width(railWidth)
+                        .fillMaxHeight()
+                        .padding(vertical = 4.dp)
+                        .testTag("android_apps_alpha_rail")
+                )
             }
         }
-    }
-}
-
-@Composable
-private fun AndroidAlphaDividerHeader(
-    letter: Char,
-    count: Int,
-    accent: Color,
-    isActive: Boolean,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Surface(
-            color = if (isActive) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
-            shape = RoundedCornerShape(6.dp),
-            border = BorderStroke(
-                width = 1.dp,
-                color = if (isActive) accent.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.12f)
-            )
-        ) {
-            Text(
-                text = letter.toString(),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.4.sp
-                ),
-                color = if (isActive) accent else Color.White.copy(alpha = 0.85f),
-                modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
-            )
-        }
-        Text(
-            text = "$count",
-            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-            color = Color.White.copy(alpha = 0.45f),
-            maxLines = 1
-        )
-        HorizontalDivider(
-            color = if (isActive) accent.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.09f),
-            modifier = Modifier.weight(1f)
-        )
     }
 }
 
@@ -926,7 +818,8 @@ private fun AndroidAlphabetRail(
                 focusedScale = 1.0f,
                 restingBorderColor = Color.White.copy(alpha = 0.12f),
                 restingBorderWidth = 1.dp,
-                enableShimmer = false
+                enableShimmer = false,
+                enable3dTilt = false
             )
             .clip(railShape)
             .background(
@@ -1006,7 +899,8 @@ private fun AndroidApp6x3Tile(
     isPinned: Boolean,
     isHidden: Boolean,
     onSelectAndLaunch: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    letterBadge: Char? = null
 ) {
     val iconBitmap = rememberAndroidAppIcon(app.packageName)
     val minCell = minOf(tileWidth, tileHeight)
@@ -1029,6 +923,17 @@ private fun AndroidApp6x3Tile(
         else -> Color.White.copy(alpha = 0.10f)
     }
 
+    val topBg = if (isFocused) {
+        lerp(KoreConsoleTokens.GlassTop, osAccent, 0.24f).copy(alpha = 0.92f)
+    } else {
+        KoreConsoleTokens.GlassTop.copy(alpha = 0.78f)
+    }
+    val bottomBg = if (isFocused) {
+        lerp(KoreConsoleTokens.GlassBottom, osAccent, 0.10f).copy(alpha = 0.95f)
+    } else {
+        KoreConsoleTokens.GlassBottom.copy(alpha = 0.90f)
+    }
+
     Box(
         modifier = modifier
             .koreConsoleFocusHalo(
@@ -1039,21 +944,40 @@ private fun AndroidApp6x3Tile(
                 focusedScale = 1.03f,
                 restingBorderColor = restingBorder,
                 restingBorderWidth = 1.dp,
-                enableShimmer = false
+                enableShimmer = false,
+                enable3dTilt = false
             )
             .clip(tileShape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        if (isFocused) osAccent.copy(alpha = 0.22f) else KoreConsoleTokens.GlassTop.copy(alpha = 0.72f),
-                        KoreConsoleTokens.GlassBottom.copy(alpha = 0.86f)
-                    )
-                )
-            )
+            .background(Brush.verticalGradient(listOf(topBg, bottomBg)))
             .clickable(onClick = onSelectAndLaunch)
             .padding(horizontal = padH, vertical = padV)
             .testTag("android_app_card_${app.packageName}")
     ) {
+        if (letterBadge != null) {
+            Surface(
+                color = if (isFocused) osAccent.copy(alpha = 0.28f) else Color(0xFF0A0F1A).copy(alpha = 0.78f),
+                shape = RoundedCornerShape(5.dp),
+                border = BorderStroke(
+                    0.8.dp,
+                    if (isFocused) osAccent.copy(alpha = 0.80f) else osAccent.copy(alpha = 0.42f)
+                ),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .testTag("android_letter_badge_$letterBadge")
+            ) {
+                Text(
+                    text = letterBadge.toString(),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 8.5.sp,
+                        lineHeight = 9.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    ),
+                    color = if (isFocused) Color.White else osAccent,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                )
+            }
+        }
+
         if (isPinned) {
             Surface(
                 color = HardcoreGold.copy(alpha = 0.20f),
@@ -1096,6 +1020,7 @@ private fun AndroidApp6x3Tile(
                 Image(
                     bitmap = iconBitmap,
                     contentDescription = app.label,
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .size(iconSize)
                         .clip(RoundedCornerShape(iconCorner))

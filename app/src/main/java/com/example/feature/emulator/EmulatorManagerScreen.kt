@@ -1,8 +1,6 @@
 package com.example.feature.emulator
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -56,7 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -83,6 +80,7 @@ import com.example.ui.adaptive.KoreAdaptiveLayout
 import com.example.ui.components.KoreConsoleIconPill
 import com.example.ui.components.KoreConsolePill
 import com.example.ui.components.KoreConsoleTokens
+import com.example.ui.components.koreConsoleFocusHalo
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
@@ -1111,12 +1109,6 @@ private fun ConsoleEmulatorManagerRow(
     val context = LocalContext.current
     val osAccent = LocalKoreOsTheme.current.accent
     val accent = remember(summary.system.accentColorHex) { Color(summary.system.accentColorHex) }
-    val scale by animateFloatAsState(
-        targetValue = if (isControllerHighlighted) 1.015f else 1f,
-        animationSpec = tween(120),
-        label = "emu_row_focus_scale"
-    )
-
     val statusColor = when (summary.resolved.resolutionSource) {
         ResolutionSource.PER_CONSOLE_OVERRIDE,
         ResolutionSource.PER_GAME_OVERRIDE -> HardcoreGold
@@ -1126,21 +1118,20 @@ private fun ConsoleEmulatorManagerRow(
     }
 
     val rowShape = RoundedCornerShape(14.dp)
-    Surface(
-        shape = rowShape,
-        color = Color.Transparent,
-        border = BorderStroke(
-            width = if (isControllerHighlighted) 2.dp else 1.dp,
-            color = when {
-                isControllerHighlighted -> accent
-                isSelectedInPane -> accent.copy(alpha = 0.55f)
-                else -> Color.White.copy(alpha = 0.10f)
-            }
-        ),
-        shadowElevation = if (isControllerHighlighted) 8.dp else 0.dp,
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .scale(scale)
+            .koreConsoleFocusHalo(
+                focused = isControllerHighlighted,
+                shape = rowShape,
+                accentColor = accent,
+                borderWidth = 2.dp,
+                focusedScale = 1.015f,
+                restingBorderColor = if (isSelectedInPane) accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.10f),
+                restingBorderWidth = 1.dp,
+                enableShimmer = false,
+                enable3dTilt = false
+            )
             .clip(rowShape)
             .background(
                 when {

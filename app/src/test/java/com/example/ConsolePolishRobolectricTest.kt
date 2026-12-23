@@ -1,13 +1,16 @@
 package com.example
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
@@ -19,13 +22,22 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.example.data.local.ConsoleBackdropStyle
 import com.example.data.local.GameEntity
+import com.example.data.local.GridDensity
+import com.example.data.scanner.InstalledAppInfo
+import com.example.feature.androidapps.AndroidAppsScreen
 import com.example.feature.library.ConsoleFolderItem
 import com.example.feature.settings.SettingsToggleSwitch
 import com.example.model.ConsoleCatalog
+import com.example.ui.adaptive.KoreAdaptiveLayout
+import com.example.ui.adaptive.KoreWidthClass
 import com.example.ui.components.ConsoleFolderCard
+import com.example.ui.components.ConsoleHardwareSilhouette
+import com.example.ui.components.ConsoleHardwareSilhouetteArt
 import com.example.ui.components.GamePosterCard
 import com.example.ui.components.KoreAtmosphericBackdrop
 import com.example.ui.components.KoreGameLaunchSurgeOverlay
+import com.example.ui.components.koreConsoleFocusHalo
+import com.example.ui.components.silhouetteForConsoleSlug
 import com.example.ui.theme.KoreDSTheme
 import org.junit.Rule
 import org.junit.Test
@@ -185,5 +197,147 @@ class ConsolePolishRobolectricTest {
         composeRule.onNodeWithTag("test_console_switch").assertIsOn()
         composeRule.onNodeWithTag("test_console_switch").performClick()
         composeRule.onNodeWithTag("test_console_switch").assertIsOff()
+    }
+
+    private fun sampleAdaptiveLayout(): KoreAdaptiveLayout = KoreAdaptiveLayout(
+        windowWidth = 960.dp,
+        windowHeight = 600.dp,
+        widthClass = KoreWidthClass.EXPANDED,
+        isCompactHeight = false,
+        gridDensity = GridDensity.COZY,
+        isPortraitThorSimulator = false,
+        consoleMinCellWidth = 148.dp,
+        gameMinCellWidth = 126.dp,
+        consoleCardHeight = 112.dp,
+        gridSpacing = 12.dp,
+        screenHorizontalPadding = 16.dp,
+        onboardingHeroHeight = 180.dp,
+        maxDialogListHeight = 320.dp,
+        useCompactLocalToolbar = false,
+        useTwoColumnSettings = true,
+        useTwoColumnRaGrid = true,
+        showCompactPromptBar = false
+    )
+
+    @Test
+    fun focusHalo_rendersFocusedTranslucentTileCleanlyWithoutShadowCrash() {
+        var reduceMotion by mutableStateOf(false)
+        var enable3dTilt by mutableStateOf(false)
+        composeRule.mainClock.autoAdvance = false
+
+        composeRule.setContent {
+            KoreDSTheme(reduceMotion = reduceMotion) {
+                val shape = RoundedCornerShape(14.dp)
+                Box(
+                    modifier = Modifier
+                        .size(width = 160.dp, height = 60.dp)
+                        .koreConsoleFocusHalo(
+                            focused = true,
+                            shape = shape,
+                            accentColor = Color(0xFFB388FF),
+                            enableUnderGlow = true,
+                            enable3dTilt = enable3dTilt
+                        )
+                        .clip(shape)
+                        .background(Color(0xFF1A2236).copy(alpha = 0.65f))
+                        .testTag("translucent_focus_tile")
+                )
+            }
+        }
+
+        // Animated flat tile (reduceMotion = false, enable3dTilt = false)
+        composeRule.mainClock.advanceTimeBy(120L)
+        composeRule.onNodeWithTag("translucent_focus_tile").assertIsDisplayed()
+
+        // Animated tilted card (reduceMotion = false, enable3dTilt = true)
+        composeRule.runOnIdle { enable3dTilt = true }
+        composeRule.mainClock.advanceTimeBy(120L)
+        composeRule.onNodeWithTag("translucent_focus_tile").assertIsDisplayed()
+
+        // Reduced motion (reduceMotion = true)
+        composeRule.runOnIdle { reduceMotion = true }
+        composeRule.mainClock.advanceTimeBy(60L)
+        composeRule.onNodeWithTag("translucent_focus_tile").assertIsDisplayed()
+    }
+
+    @Test
+    fun androidAppsScreen_rendersFocusedTileAndRailCleanly() {
+        val sampleApps = (0 until 25).map { idx ->
+            val label = when {
+                idx < 8 -> "Alpha ${idx + 1}"
+                idx < 16 -> "Beta ${idx + 1}"
+                else -> "Zeta ${idx + 1}"
+            }
+            InstalledAppInfo(packageName = "com.example.app$idx", label = label)
+        }
+
+        composeRule.setContent {
+            KoreDSTheme(reduceMotion = true) {
+                AndroidAppsScreen(
+                    installedApps = sampleApps,
+                    pinnedGames = emptyList(),
+                    hiddenPackages = emptySet(),
+                    inlineFeedback = null,
+                    hapticsEnabled = false,
+                    uiSoundsEnabled = false,
+                    adaptiveLayout = sampleAdaptiveLayout(),
+                    onEnsureAppsLoaded = {},
+                    onSetTextEditing = {},
+                    onHighlightedPackageChanged = {},
+                    onLaunchPinnedGame = {},
+                    onLaunchUnpinnedApp = {},
+                    onTogglePinToHome = { _, _ -> },
+                    onToggleHiddenPackage = { _, _ -> },
+                    onOpenSystemSettings = {},
+                    onSwitchDefaultHome = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("android_apps_grid").assertIsDisplayed()
+        composeRule.onNodeWithTag("android_apps_alpha_rail").assertIsDisplayed()
+        composeRule.onNodeWithTag("android_app_card_com.example.app0").assertIsDisplayed()
+        composeRule.onNodeWithTag("android_letter_badge_A", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("android_letter_badge_B", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun consoleHardwareSilhouetteArt_rendersAll30SilhouettesCleanly() {
+        val slugsToRender = ConsoleCatalog.systems.map { it.slug } + "unknown_fallback"
+        val covered = slugsToRender.map { silhouetteForConsoleSlug(it) }.toSet()
+        org.junit.Assert.assertEquals(
+            "Expected all 30 hardware silhouettes to be covered",
+            ConsoleHardwareSilhouette.entries.toSet(),
+            covered
+        )
+
+        var activeSlug by mutableStateOf(slugsToRender.first())
+        var activeAccent by mutableStateOf(Color(0xFF00E5FF))
+
+        composeRule.setContent {
+            KoreDSTheme(reduceMotion = true) {
+                Box(
+                    modifier = Modifier
+                        .size(120.dp)
+                        .testTag("hardware_vector_host")
+                ) {
+                    ConsoleHardwareSilhouetteArt(
+                        slug = activeSlug,
+                        accentColor = activeAccent,
+                        alpha = 1.0f,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+
+        slugsToRender.forEach { slug ->
+            val accent = ConsoleCatalog.getBySlug(slug)?.let { Color(it.accentColorHex) } ?: Color(0xFF38BDF8)
+            composeRule.runOnIdle {
+                activeSlug = slug
+                activeAccent = accent
+            }
+            composeRule.onNodeWithTag("hardware_vector_host").assertIsDisplayed()
+        }
     }
 }

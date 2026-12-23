@@ -60,6 +60,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PointMode
@@ -125,8 +126,10 @@ object KoreConsoleTokens {
  * Next-gen 3D Tactile Lift & Specular Tilt focus halo:
  * - Reads [LocalNavDirectionImpulse] on focus arrival to give a crisp ~5° directional micro-tilt
  *   that springs smoothly into a poised floating lift (`tiltX = 1.8°`, `tiltY = 0°`).
- * - Fires a single diagonal glass sheen sweep across the focused surface + breathing colored under-glow
- *   + dual-layer bezel (outer accent glow + delicate inner white specular hairline).
+ * - Draws a purely outside-only feathered luminous accent aura via `ClipOp.Difference` so zero
+ *   shadow umbra ever bleeds into translucent Obsidian Acrylic controls.
+ * - Fires a single diagonal glass sheen sweep across the focused surface + dual-layer bezel
+ *   (outer breathing accent ring + delicate inner white specular hairline).
  * - Infinite animation states are strictly read in the draw phase and completely skipped when [reduceMotion] is true.
  */
 fun Modifier.koreConsoleFocusHalo(
@@ -236,15 +239,6 @@ fun Modifier.koreConsoleFocusHalo(
                 rotationY = tiltYAnim.value
                 cameraDistance = 14f * density
             }
-            if (focused && !reduceMotion && enableUnderGlow) {
-                shadowElevation = 14.dp.toPx()
-                this.shape = shape
-                clip = false
-                ambientShadowColor = resolvedAccent
-                spotShadowColor = resolvedAccent
-            } else {
-                shadowElevation = 0f
-            }
         }
         .then(
             if (!focused) {
@@ -256,35 +250,47 @@ fun Modifier.koreConsoleFocusHalo(
             } else {
                 Modifier.drawWithContent {
                     val strokeAlpha = breathingAlphaState?.value ?: 1f
-                    // Soft outward colored under-glow halo
-                    if (enableUnderGlow) {
-                        val glowStroke = (borderWidth + 5.dp).toPx()
-                        drawOutline(
-                            outline = shape.createOutline(size, layoutDirection, this),
-                            color = resolvedAccent.copy(alpha = 0.24f * strokeAlpha),
-                            style = Stroke(width = glowStroke)
-                        )
-                    }
-
-                    drawContent()
-
                     val outline = shape.createOutline(size, layoutDirection, this)
                     focusClipPath.reset()
                     focusClipPath.addOutline(outline)
                     val clipPath = focusClipPath
 
+                    // Purely outside-only 3-layer feathered luminous aura (0% bleed into translucent glass)
+                    if (enableUnderGlow) {
+                        clipPath(path = clipPath, clipOp = ClipOp.Difference) {
+                            drawOutline(
+                                outline = outline,
+                                color = resolvedAccent.copy(alpha = 0.14f * strokeAlpha),
+                                style = Stroke(width = (borderWidth + 11.dp).toPx())
+                            )
+                            drawOutline(
+                                outline = outline,
+                                color = resolvedAccent.copy(alpha = 0.26f * strokeAlpha),
+                                style = Stroke(width = (borderWidth + 5.5.dp).toPx())
+                            )
+                            drawOutline(
+                                outline = outline,
+                                color = resolvedAccent.copy(alpha = 0.42f * strokeAlpha),
+                                style = Stroke(width = (borderWidth + 2.dp).toPx())
+                            )
+                        }
+                    }
+
+                    drawContent()
+
                     // Subtle top-edge overhead acrylic specular catch-light
                     clipPath(clipPath) {
+                        val catchLightHeight = (size.height * 0.16f).coerceAtMost(18.dp.toPx())
                         drawRect(
                             brush = Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = 0.22f),
+                                    Color.White.copy(alpha = 0.14f),
                                     Color.Transparent
                                 ),
                                 startY = 0f,
-                                endY = (size.height * 0.16f).coerceAtMost(24.dp.toPx())
+                                endY = catchLightHeight
                             ),
-                            size = Size(size.width, (size.height * 0.16f).coerceAtMost(24.dp.toPx()))
+                            size = Size(size.width, catchLightHeight)
                         )
                         // One-shot diagonal glass sheen sweep on focus arrival
                         val sheen = arrivalSheenAnim.value
@@ -322,8 +328,8 @@ fun Modifier.koreConsoleFocusHalo(
                         inset(innerInset, innerInset, innerInset, innerInset) {
                             drawOutline(
                                 outline = shape.createOutline(size, layoutDirection, this),
-                                color = Color.White.copy(alpha = 0.34f),
-                                style = Stroke(width = 0.85.dp.toPx())
+                                color = Color.White.copy(alpha = 0.26f),
+                                style = Stroke(width = 0.75.dp.toPx())
                             )
                         }
                     }
@@ -1268,6 +1274,7 @@ fun KoreGameLaunchSurgeOverlay(
     val flashAlpha = sin(p * PI.toFloat()).coerceIn(0f, 1f) * 0.42f
     val backdropAlpha = (0.35f + 0.55f * p).coerceIn(0f, 0.92f)
     val posterShape = RoundedCornerShape(18.dp)
+    val surgeClipPath = remember { Path() }
 
     Box(
         modifier = modifier
@@ -1291,11 +1298,24 @@ fun KoreGameLaunchSurgeOverlay(
                 .graphicsLayer {
                     scaleX = tileScale
                     scaleY = tileScale
-                    shadowElevation = 28.dp.toPx()
-                    shape = posterShape
-                    clip = false
-                    ambientShadowColor = accentColor
-                    spotShadowColor = accentColor
+                }
+                .drawWithContent {
+                    val outline = posterShape.createOutline(size, layoutDirection, this)
+                    surgeClipPath.reset()
+                    surgeClipPath.addOutline(outline)
+                    clipPath(path = surgeClipPath, clipOp = ClipOp.Difference) {
+                        drawOutline(
+                            outline = outline,
+                            color = accentColor.copy(alpha = 0.18f),
+                            style = Stroke(width = 18.dp.toPx())
+                        )
+                        drawOutline(
+                            outline = outline,
+                            color = accentColor.copy(alpha = 0.36f),
+                            style = Stroke(width = 8.dp.toPx())
+                        )
+                    }
+                    drawContent()
                 }
                 .clip(posterShape)
                 .border(

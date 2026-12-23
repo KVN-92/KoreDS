@@ -70,19 +70,45 @@ object AndroidAppIconLoader {
         }
     }
 
+    internal data class IconBounds(val left: Int, val top: Int, val right: Int, val bottom: Int)
+
+    internal fun computeCenteredIconBounds(
+        intrinsicWidth: Int,
+        intrinsicHeight: Int,
+        targetPx: Int
+    ): IconBounds {
+        val safeTarget = targetPx.coerceAtLeast(1)
+        if (intrinsicWidth <= 0 || intrinsicHeight <= 0 || intrinsicWidth == intrinsicHeight) {
+            return IconBounds(0, 0, safeTarget, safeTarget)
+        }
+        return if (intrinsicWidth > intrinsicHeight) {
+            val scaledH = ((safeTarget.toFloat() * intrinsicHeight.toFloat()) / intrinsicWidth.toFloat())
+                .toInt()
+                .coerceIn(1, safeTarget)
+            val top = (safeTarget - scaledH) / 2
+            IconBounds(0, top, safeTarget, top + scaledH)
+        } else {
+            val scaledW = ((safeTarget.toFloat() * intrinsicWidth.toFloat()) / intrinsicHeight.toFloat())
+                .toInt()
+                .coerceIn(1, safeTarget)
+            val left = (safeTarget - scaledW) / 2
+            IconBounds(left, 0, left + scaledW, safeTarget)
+        }
+    }
+
     private fun drawableToBitmap(drawable: Drawable, maxSidePx: Int): Bitmap {
         if (drawable is BitmapDrawable && drawable.bitmap != null && !drawable.bitmap.isRecycled) {
             val src = drawable.bitmap
-            if (src.width in 1..maxSidePx && src.height in 1..maxSidePx) {
+            if (src.width == src.height && src.width in 1..maxSidePx) {
                 return src
             }
         }
-        val width = drawable.intrinsicWidth.takeIf { it in 1..maxSidePx } ?: maxSidePx
-        val height = drawable.intrinsicHeight.takeIf { it in 1..maxSidePx } ?: maxSidePx
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val working = drawable.constantState?.newDrawable()?.mutate() ?: drawable.mutate()
+        val bounds = computeCenteredIconBounds(working.intrinsicWidth, working.intrinsicHeight, maxSidePx)
+        val bitmap = Bitmap.createBitmap(maxSidePx, maxSidePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        drawable.setBounds(0, 0, canvas.width, canvas.height)
-        drawable.draw(canvas)
+        working.setBounds(bounds.left, bounds.top, bounds.right, bounds.bottom)
+        working.draw(canvas)
         return bitmap
     }
 }

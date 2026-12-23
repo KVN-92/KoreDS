@@ -9,21 +9,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -40,11 +34,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -81,8 +75,12 @@ import com.example.ui.components.KoreConsolePill
 import com.example.ui.components.KoreConsoleProgressBar
 import com.example.ui.components.KoreConsoleTokens
 import com.example.ui.components.KoreExpandableSearchField
+import com.example.ui.components.KoreGridArchetype
+import com.example.ui.components.KorePagedGridMath
+import com.example.ui.components.KoreVerticalPagedGrid
 import com.example.ui.components.ServiceLoginFieldSpec
 import com.example.ui.components.ServiceLoginModeOption
+import com.example.ui.components.computeScalablePagedGridSpec
 import com.example.ui.components.formatBytes
 import com.example.ui.components.iconForConsole
 import com.example.ui.components.koreConsoleFocusHalo
@@ -97,7 +95,6 @@ import com.example.util.UiSoundEffect
 import com.example.util.UiSoundEngine
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.launch
 import java.util.Locale
 import coil.request.ImageRequest
 
@@ -322,9 +319,6 @@ fun CloudLibraryScreen(
 
         val osAccent = LocalKoreOsTheme.current.accent
         val context = LocalContext.current
-        val scope = rememberCoroutineScope()
-        val platformGridState = rememberLazyGridState()
-        val romGridState = rememberLazyGridState()
 
         var searchQuery by rememberSaveable(selectedPlatform?.id) { mutableStateOf("") }
         var isSearchExpanded by remember(selectedPlatform?.id) { mutableStateOf(false) }
@@ -352,8 +346,10 @@ fun CloudLibraryScreen(
 
         var platformFocusIdx by rememberSaveable { mutableIntStateOf(0) }
         var romFocusIdx by rememberSaveable(selectedPlatform?.id) { mutableIntStateOf(0) }
-        var platformCols by remember { mutableIntStateOf(2) }
-        var romCols by remember { mutableIntStateOf(3) }
+        var platformCols by remember { mutableIntStateOf(4) }
+        var platformRows by remember { mutableIntStateOf(3) }
+        var romCols by remember { mutableIntStateOf(5) }
+        var romRows by remember { mutableIntStateOf(2) }
 
         val safePlatformIdx = platformFocusIdx.coerceIn(0, (filteredPlatforms.size - 1).coerceAtLeast(0))
         val safeRomIdx = romFocusIdx.coerceIn(0, (filteredRoms.size - 1).coerceAtLeast(0))
@@ -379,7 +375,9 @@ fun CloudLibraryScreen(
         val latestPlatformIdx by rememberUpdatedState(safePlatformIdx)
         val latestRomIdx by rememberUpdatedState(safeRomIdx)
         val latestPlatformCols by rememberUpdatedState(platformCols)
+        val latestPlatformRows by rememberUpdatedState(platformRows)
         val latestRomCols by rememberUpdatedState(romCols)
+        val latestRomRows by rememberUpdatedState(romRows)
         val latestEditing by rememberUpdatedState(isTextEditing)
         val latestHaptics by rememberUpdatedState(hapticsEnabled)
         val latestSounds by rememberUpdatedState(uiSoundsEnabled)
@@ -391,7 +389,6 @@ fun CloudLibraryScreen(
                 if (openPlatform == null) {
                     val list = latestPlatforms
                     if (list.isEmpty()) return@collect
-                    val cols = latestPlatformCols.coerceAtLeast(1)
                     val cur = latestPlatformIdx.coerceIn(0, list.lastIndex)
                     if (event == GridNavEvent.CONFIRM) {
                         val target = list[cur]
@@ -401,21 +398,18 @@ fun CloudLibraryScreen(
                         onOpenPlatform(target)
                         return@collect
                     }
-                    val next = when (event) {
-                        GridNavEvent.MOVE_LEFT -> (cur - 1).coerceAtLeast(0)
-                        GridNavEvent.MOVE_RIGHT -> (cur + 1).coerceAtMost(list.lastIndex)
-                        GridNavEvent.MOVE_UP -> (cur - cols).coerceAtLeast(0)
-                        GridNavEvent.MOVE_DOWN -> (cur + cols).coerceAtMost(list.lastIndex)
-                        GridNavEvent.PAGE_UP -> (cur - cols * 2).coerceAtLeast(0)
-                        GridNavEvent.PAGE_DOWN -> (cur + cols * 2).coerceAtMost(list.lastIndex)
-                        GridNavEvent.CONFIRM -> cur
-                    }
+                    val next = KorePagedGridMath.moveVerticalPagedFocus(
+                        currentIndex = cur,
+                        totalItems = list.size,
+                        columns = latestPlatformCols,
+                        rows = latestPlatformRows,
+                        event = event
+                    )
                     if (next != cur) {
                         platformFocusIdx = next
                         onPlatformFocused(list[next])
                         HapticHelper.performFocusTick(context, latestHaptics)
                         UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                        scope.launch { runCatching { platformGridState.animateScrollToItem(next) } }
                     } else {
                         HapticHelper.performBoundaryThud(context, latestHaptics)
                         UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
@@ -423,7 +417,6 @@ fun CloudLibraryScreen(
                 } else {
                     val list = latestRoms
                     if (list.isEmpty()) return@collect
-                    val cols = latestRomCols.coerceAtLeast(1)
                     val cur = latestRomIdx.coerceIn(0, list.lastIndex)
                     if (event == GridNavEvent.CONFIRM) {
                         val target = list[cur]
@@ -433,21 +426,18 @@ fun CloudLibraryScreen(
                         onDownloadRom(target)
                         return@collect
                     }
-                    val next = when (event) {
-                        GridNavEvent.MOVE_LEFT -> (cur - 1).coerceAtLeast(0)
-                        GridNavEvent.MOVE_RIGHT -> (cur + 1).coerceAtMost(list.lastIndex)
-                        GridNavEvent.MOVE_UP -> (cur - cols).coerceAtLeast(0)
-                        GridNavEvent.MOVE_DOWN -> (cur + cols).coerceAtMost(list.lastIndex)
-                        GridNavEvent.PAGE_UP -> (cur - cols * 2).coerceAtLeast(0)
-                        GridNavEvent.PAGE_DOWN -> (cur + cols * 2).coerceAtMost(list.lastIndex)
-                        GridNavEvent.CONFIRM -> cur
-                    }
+                    val next = KorePagedGridMath.moveVerticalPagedFocus(
+                        currentIndex = cur,
+                        totalItems = list.size,
+                        columns = latestRomCols,
+                        rows = latestRomRows,
+                        event = event
+                    )
                     if (next != cur) {
                         romFocusIdx = next
                         onRomFocused(list[next])
                         HapticHelper.performFocusTick(context, latestHaptics)
                         UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                        scope.launch { runCatching { romGridState.animateScrollToItem(next) } }
                     } else {
                         HapticHelper.performBoundaryThud(context, latestHaptics)
                         UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
@@ -589,100 +579,107 @@ fun CloudLibraryScreen(
             }
         } else if (selectedPlatform == null) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val spacing = adaptiveLayout.gridSpacing
-                val hPad = 10.dp
-                val vPad = 8.dp
-                val cols = ((maxWidth - hPad * 2 + spacing) / (adaptiveLayout.consoleMinCellWidth + spacing))
-                    .toInt()
-                    .coerceAtLeast(1)
-                if (platformCols != cols) {
-                    LaunchedEffect(cols) { platformCols = cols }
+                val spec = remember(maxWidth, maxHeight, adaptiveLayout.gridDensity) {
+                    computeScalablePagedGridSpec(
+                        availableWidth = maxWidth,
+                        availableHeight = maxHeight,
+                        archetype = KoreGridArchetype.CONSOLE_CARD,
+                        gridDensity = adaptiveLayout.gridDensity
+                    )
                 }
-                LazyVerticalGrid(
-                    state = platformGridState,
-                    columns = GridCells.Fixed(cols),
-                    verticalArrangement = Arrangement.spacedBy(spacing),
-                    horizontalArrangement = Arrangement.spacedBy(spacing),
-                    contentPadding = PaddingValues(horizontal = hPad, vertical = vPad),
+                SideEffect {
+                    if (platformCols != spec.columns) platformCols = spec.columns
+                    if (platformRows != spec.rows) platformRows = spec.rows
+                }
+                val currentPage = KorePagedGridMath.pageOf(safePlatformIdx, spec.pageSize)
+                KoreVerticalPagedGrid(
+                    items = filteredPlatforms,
+                    spec = spec,
+                    activePage = currentPage,
+                    accentColor = osAccent,
+                    onPageSwiped = { swipedPage ->
+                        val targetIdx = (swipedPage * spec.pageSize).coerceIn(0, filteredPlatforms.lastIndex)
+                        platformFocusIdx = targetIdx
+                        onPlatformFocused(filteredPlatforms[targetIdx])
+                    },
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("romm_platforms_grid")
-                ) {
-                    itemsIndexed(filteredPlatforms, key = { _, it -> it.id }, contentType = { _, _ -> "cloud_platform" }) { idx, platform ->
-                        RommPlatformCard(
-                            platform = platform,
-                            isHighlighted = idx == safePlatformIdx,
-                            hapticsEnabled = hapticsEnabled,
-                            cardHeight = adaptiveLayout.consoleCardHeight,
-                            onFocused = {
-                                platformFocusIdx = idx
-                                onPlatformFocused(platform)
-                            },
-                            onClick = {
-                                platformFocusIdx = idx
-                                onPlatformFocused(platform)
-                                onOpenPlatform(platform)
-                            }
-                        )
-                    }
+                ) { idx, platform, _, cardH ->
+                    RommPlatformCard(
+                        platform = platform,
+                        isHighlighted = idx == safePlatformIdx,
+                        hapticsEnabled = hapticsEnabled,
+                        cardHeight = cardH,
+                        onFocused = {
+                            platformFocusIdx = idx
+                            onPlatformFocused(platform)
+                        },
+                        onClick = {
+                            platformFocusIdx = idx
+                            onPlatformFocused(platform)
+                            onOpenPlatform(platform)
+                        }
+                    )
                 }
             }
         } else {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val spacing = 10.dp
-                val hPad = 10.dp
-                val vPad = 8.dp
-                val cols = if (maxWidth >= 500.dp) 5 else 3
-                val targetRows = 2
-                val cardHeight = ((maxHeight - vPad * 2 - spacing * (targetRows - 1)) / targetRows.toFloat())
-                    .coerceIn(96.dp, 220.dp)
-                if (romCols != cols) {
-                    LaunchedEffect(cols) { romCols = cols }
+                val spec = remember(maxWidth, maxHeight, adaptiveLayout.gridDensity) {
+                    computeScalablePagedGridSpec(
+                        availableWidth = maxWidth,
+                        availableHeight = maxHeight,
+                        archetype = KoreGridArchetype.GAME_POSTER,
+                        gridDensity = adaptiveLayout.gridDensity
+                    )
                 }
+                SideEffect {
+                    if (romCols != spec.columns) romCols = spec.columns
+                    if (romRows != spec.rows) romRows = spec.rows
+                }
+                val currentPage = KorePagedGridMath.pageOf(safeRomIdx, spec.pageSize)
                 val downloadsByRomId = remember(downloads) { downloads.associateBy { it.romId } }
-                LazyVerticalGrid(
-                    state = romGridState,
-                    columns = GridCells.Fixed(cols),
-                    verticalArrangement = Arrangement.spacedBy(spacing),
-                    horizontalArrangement = Arrangement.spacedBy(spacing),
-                    contentPadding = PaddingValues(horizontal = hPad, vertical = vPad),
+                KoreVerticalPagedGrid(
+                    items = filteredRoms,
+                    spec = spec,
+                    activePage = currentPage,
+                    accentColor = osAccent,
+                    onPageSwiped = { swipedPage ->
+                        val targetIdx = (swipedPage * spec.pageSize).coerceIn(0, filteredRoms.lastIndex)
+                        romFocusIdx = targetIdx
+                        onRomFocused(filteredRoms[targetIdx])
+                    },
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("romm_roms_grid")
-                ) {
-                    itemsIndexed(
-                        items = filteredRoms,
-                        key = { _, it -> it.id },
-                        contentType = { _, _ -> "cloud_rom" }
-                    ) { idx, rom ->
-                        val isDownloaded = remember(rom.id, rom.mappedLocalSlug, rom.fileName, rom.name, downloadedLookup, downloadedTitleLookup) {
-                            val exactKey = "${rom.mappedLocalSlug}::${rom.fileName.lowercase()}"
-                            val titleKey = "${rom.mappedLocalSlug}::${TitleNormalizer.normalizeForMatch(rom.name)}"
-                            exactKey in downloadedLookup || titleKey in downloadedTitleLookup
-                        }
-                        val activeTask = downloadsByRomId[rom.id]
-
-                        RommGameCard(
-                            rom = rom,
-                            isHighlighted = idx == safeRomIdx,
-                            isDownloaded = isDownloaded,
-                            downloadTask = activeTask,
-                            hapticsEnabled = hapticsEnabled,
-                            cardHeight = cardHeight,
-                            onFocused = {
-                                romFocusIdx = idx
-                                onRomFocused(rom)
-                            },
-                            onClick = {
-                                romFocusIdx = idx
-                                if (isDualCompanionVisible && highlightedRomId != rom.id) {
-                                    onRomFocused(rom)
-                                } else {
-                                    onDownloadRom(rom)
-                                }
-                            }
-                        )
+                ) { idx, rom, _, cardH ->
+                    val isDownloaded = remember(rom.id, rom.mappedLocalSlug, rom.fileName, rom.name, downloadedLookup, downloadedTitleLookup) {
+                        val exactKey = "${rom.mappedLocalSlug}::${rom.fileName.lowercase()}"
+                        val titleKey = "${rom.mappedLocalSlug}::${TitleNormalizer.normalizeForMatch(rom.name)}"
+                        exactKey in downloadedLookup || titleKey in downloadedTitleLookup
                     }
+                    val activeTask = downloadsByRomId[rom.id]
+
+                    RommGameCard(
+                        rom = rom,
+                        isHighlighted = idx == safeRomIdx,
+                        isDownloaded = isDownloaded,
+                        downloadTask = activeTask,
+                        hapticsEnabled = hapticsEnabled,
+                        cardHeight = cardH,
+                        onFocused = {
+                            romFocusIdx = idx
+                            onRomFocused(rom)
+                        },
+                        onClick = {
+                            romFocusIdx = idx
+                            if (isDualCompanionVisible && highlightedRomId != rom.id) {
+                                onRomFocused(rom)
+                            } else {
+                                onDownloadRom(rom)
+                            }
+                        }
+                    )
                 }
             }
         }
@@ -786,10 +783,10 @@ private fun RommPlatformCard(
     val system = ConsoleCatalog.getBySlug(platform.mappedLocalSlug)
     val cardShape = RoundedCornerShape(14.dp)
 
+    val pad = if (cardHeight < 120.dp) 10.dp else 14.dp
     Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = cardHeight)
+            .fillMaxSize()
             .koreConsoleFocusHalo(
                 focused = active,
                 shape = cardShape,
@@ -816,7 +813,7 @@ private fun RommPlatformCard(
             }
             .focusable()
             .clickable(onClick = onClick)
-            .padding(14.dp)
+            .padding(pad)
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),

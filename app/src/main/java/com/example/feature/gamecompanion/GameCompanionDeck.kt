@@ -606,7 +606,6 @@ fun GameCompanionDeck(
                         )
                     )
                 ),
-                shadowElevation = 10.dp,
                 modifier = Modifier
                     .height(36.dp)
                     .clip(CircleShape)
@@ -664,7 +663,6 @@ fun GameCompanionDeck(
                 shape = CircleShape,
                 color = SlateElevated.copy(alpha = 0.96f),
                 border = BorderStroke(1.dp, accentColor),
-                shadowElevation = 6.dp,
                 modifier = Modifier
                     .clip(CircleShape)
                     .clickable { onDismissCompanionNotice() }

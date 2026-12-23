@@ -229,7 +229,6 @@ fun CompanionDeckHost(
                         )
                     )
                 ),
-                shadowElevation = 10.dp,
                 modifier = Modifier
                     .clip(pillShape)
                     .background(

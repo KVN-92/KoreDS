@@ -4,10 +4,12 @@ import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.core.net.toUri
 import com.example.model.ConsoleCatalog
+import com.example.util.TitleNormalizer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 
@@ -483,9 +485,117 @@ object KoreWorkspaceManager {
     }
 
     /**
-     * Downloads a remote artwork URL (Libretro or RomM) directly into the exact ES-DE media path:
+     * Inspects leading bytes to verify a downloaded payload is a real image (rejecting HTML 404s,
+     * error JSON, or Git symlink text stubs).
+     */
+    fun detectImageExtensionFromMagicBytes(bytes: ByteArray, length: Int = bytes.size): String? {
+        if (length >= 8 &&
+            (bytes[0].toInt() and 0xFF) == 0x89 &&
+            (bytes[1].toInt() and 0xFF) == 0x50 &&
+            (bytes[2].toInt() and 0xFF) == 0x4E &&
+            (bytes[3].toInt() and 0xFF) == 0x47 &&
+            (bytes[4].toInt() and 0xFF) == 0x0D &&
+            (bytes[5].toInt() and 0xFF) == 0x0A &&
+            (bytes[6].toInt() and 0xFF) == 0x1A &&
+            (bytes[7].toInt() and 0xFF) == 0x0A
+        ) {
+            return "png"
+        }
+        if (length >= 3 &&
+            (bytes[0].toInt() and 0xFF) == 0xFF &&
+            (bytes[1].toInt() and 0xFF) == 0xD8 &&
+            (bytes[2].toInt() and 0xFF) == 0xFF
+        ) {
+            return "jpg"
+        }
+        if (length >= 12 &&
+            bytes[0] == 'R'.code.toByte() &&
+            bytes[1] == 'I'.code.toByte() &&
+            bytes[2] == 'F'.code.toByte() &&
+            bytes[3] == 'F'.code.toByte() &&
+            bytes[8] == 'W'.code.toByte() &&
+            bytes[9] == 'E'.code.toByte() &&
+            bytes[10] == 'B'.code.toByte() &&
+            bytes[11] == 'P'.code.toByte()
+        ) {
+            return "webp"
+        }
+        if (length >= 6 &&
+            bytes[0] == 'G'.code.toByte() &&
+            bytes[1] == 'I'.code.toByte() &&
+            bytes[2] == 'F'.code.toByte() &&
+            bytes[3] == '8'.code.toByte() &&
+            (bytes[4] == '7'.code.toByte() || bytes[4] == '9'.code.toByte()) &&
+            bytes[5] == 'a'.code.toByte()
+        ) {
+            return "gif"
+        }
+        return null
+    }
+
+    /**
+     * Resolves a relative image symlink body served as `text/plain` by `raw.githubusercontent.com`
+     * (common in `libretro-thumbnails` repos for No-Intro revision aliases) while preventing path
+     * traversal outside `<owner>/<repo>/<ref>/`.
+     */
+    fun resolveGitHubRawSymlinkTarget(
+        currentUrl: String,
+        payload: ByteArray,
+        length: Int = payload.size
+    ): String? {
+        val rawPrefix = "https://raw.githubusercontent.com/"
+        if (!currentUrl.startsWith(rawPrefix, ignoreCase = true)) return null
+        if (length !in 5..512) return null
+
+        val targetText = String(payload, 0, length, Charsets.UTF_8).trim()
+        if (targetText.isEmpty() || targetText.contains('\n') || targetText.contains('\r')) return null
+        if (targetText.startsWith("<") || targetText.startsWith("{") || targetText.startsWith("/")) return null
+        val lowerTarget = targetText.lowercase()
+        val isImageExt = lowerTarget.endsWith(".png") ||
+            lowerTarget.endsWith(".jpg") ||
+            lowerTarget.endsWith(".jpeg") ||
+            lowerTarget.endsWith(".webp")
+        if (!isImageExt) return null
+
+        val pathPart = currentUrl.substring(rawPrefix.length).substringBefore('?').substringBefore('#')
+        val segments = pathPart.split('/').filter { it.isNotEmpty() }
+        if (segments.size < 4) return null
+
+        val owner = segments[0]
+        val repo = segments[1]
+        val ref = segments[2]
+        val dirStack = ArrayDeque<String>()
+        for (i in 3 until segments.lastIndex) {
+            val decoded = runCatching {
+                java.net.URLDecoder.decode(segments[i].replace("+", "%2B"), "UTF-8")
+            }.getOrDefault(segments[i])
+            dirStack.addLast(decoded)
+        }
+
+        val relParts = targetText.split('/')
+        for (part in relParts) {
+            when {
+                part.isEmpty() || part == "." -> continue
+                part == ".." -> {
+                    if (dirStack.isEmpty()) return null
+                    dirStack.removeLast()
+                }
+                else -> dirStack.addLast(part)
+            }
+        }
+        if (dirStack.isEmpty()) return null
+
+        val encodedPath = dirStack.joinToString("/") { TitleNormalizer.encodeUrlPathSegment(it) }
+        val resolved = "$rawPrefix$owner/$repo/$ref/$encodedPath"
+        return if (resolved == currentUrl) null else resolved
+    }
+
+    /**
+     * Downloads a remote artwork URL (Libretro, GitHub Raw, Switch CDN, or RomM) directly into
+     * the exact ES-DE media path:
      * `<mediaRootPath>/<esde-system>/<mediaSubfolder>/<romBaseName>.<ext>`
-     * Returns the saved local absolute file path on success, or null if storage is unavailable.
+     * Validates image magic bytes and resolves GitHub raw symlink hops before writing to disk.
+     * Returns the saved local absolute file path on success, or null if unavailable or invalid.
      */
     suspend fun downloadArtworkToEsdeMedia(
         httpClient: OkHttpClient,
@@ -505,49 +615,99 @@ object KoreWorkspaceManager {
             if (!targetDir.exists() && !targetDir.mkdirs()) return@runCatching null
             ensureNoMediaFile(mediaRoot)
 
-            val ext = inferImageExtension(imageUrl)
-            val targetFile = File(targetDir, "$baseName.$ext")
-            val tempFile = File(targetDir, "$baseName.$ext.part")
             val canonicalPrefix = targetDir.canonicalFile.path.trimEnd(File.separatorChar) + File.separator
-            if (!targetFile.canonicalFile.path.startsWith(canonicalPrefix) ||
-                !tempFile.canonicalFile.path.startsWith(canonicalPrefix)
-            ) {
-                return@runCatching null
-            }
-            if (!overwrite && targetFile.exists() && targetFile.length() > 0L) {
-                return@runCatching targetFile.absolutePath
-            }
-
-            val request = Request.Builder()
-                .url(imageUrl)
-                .header("User-Agent", "KoreDS-Android/1.0")
-                .get()
-                .build()
-
-            httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@runCatching null
-                val body = response.body ?: return@runCatching null
-                try {
-                    body.byteStream().use { input ->
-                        FileOutputStream(tempFile).use { output ->
-                            input.copyTo(output)
-                        }
+            if (!overwrite) {
+                for (existingExt in SUPPORTED_IMAGE_EXTENSIONS) {
+                    val existingFile = File(targetDir, "$baseName.$existingExt")
+                    if (existingFile.canonicalFile.path.startsWith(canonicalPrefix) &&
+                        existingFile.exists() &&
+                        existingFile.isFile &&
+                        existingFile.length() > 0L
+                    ) {
+                        return@runCatching existingFile.absolutePath
                     }
-                } catch (e: Exception) {
-                    runCatching { tempFile.delete() }
-                    throw e
                 }
-                if (tempFile.length() <= 0L) {
-                    tempFile.delete()
-                    return@runCatching null
-                }
-                if (targetFile.exists()) targetFile.delete()
-                if (!tempFile.renameTo(targetFile)) {
-                    tempFile.copyTo(targetFile, overwrite = true)
-                    tempFile.delete()
-                }
-                targetFile.absolutePath
             }
+
+            var activeUrl = imageUrl
+            repeat(3) {
+                val request = Request.Builder()
+                    .url(activeUrl)
+                    .header("User-Agent", "KoreDS-Android/1.0")
+                    .get()
+                    .build()
+
+                val nextHopUrl: String? = httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@runCatching null
+                    val body = response.body ?: return@runCatching null
+                    body.byteStream().use { input ->
+                        val headerBuf = ByteArray(512)
+                        var headerLen = 0
+                        while (headerLen < headerBuf.size) {
+                            val n = input.read(headerBuf, headerLen, headerBuf.size - headerLen)
+                            if (n <= 0) break
+                            headerLen += n
+                        }
+                        if (headerLen <= 0) return@runCatching null
+
+                        val detectedExt = detectImageExtensionFromMagicBytes(headerBuf, headerLen)
+                        if (detectedExt == null) {
+                            val extraOut = ByteArrayOutputStream(1024)
+                            extraOut.write(headerBuf, 0, headerLen)
+                            val scratch = ByteArray(256)
+                            while (extraOut.size() < 1024) {
+                                val n = input.read(scratch, 0, minOf(scratch.size, 1024 - extraOut.size()))
+                                if (n <= 0) break
+                                extraOut.write(scratch, 0, n)
+                            }
+                            val allBytes = extraOut.toByteArray()
+                            val symlinkTarget = resolveGitHubRawSymlinkTarget(activeUrl, allBytes, allBytes.size)
+                            return@use symlinkTarget ?: return@runCatching null
+                        }
+
+                        val targetFile = File(targetDir, "$baseName.$detectedExt")
+                        val tempFile = File(targetDir, "$baseName.$detectedExt.part")
+                        if (!targetFile.canonicalFile.path.startsWith(canonicalPrefix) ||
+                            !tempFile.canonicalFile.path.startsWith(canonicalPrefix)
+                        ) {
+                            return@runCatching null
+                        }
+
+                        try {
+                            FileOutputStream(tempFile).use { output ->
+                                output.write(headerBuf, 0, headerLen)
+                                input.copyTo(output)
+                            }
+                        } catch (e: Exception) {
+                            runCatching { tempFile.delete() }
+                            throw e
+                        }
+
+                        if (tempFile.length() <= 0L) {
+                            tempFile.delete()
+                            return@runCatching null
+                        }
+
+                        if (overwrite) {
+                            SUPPORTED_IMAGE_EXTENSIONS.forEach { siblingExt ->
+                                if (siblingExt != detectedExt) {
+                                    runCatching { File(targetDir, "$baseName.$siblingExt").delete() }
+                                }
+                            }
+                        }
+                        if (targetFile.exists()) targetFile.delete()
+                        if (!tempFile.renameTo(targetFile)) {
+                            tempFile.copyTo(targetFile, overwrite = true)
+                            tempFile.delete()
+                        }
+                        return@runCatching targetFile.absolutePath
+                    }
+                }
+
+                if (nextHopUrl == null) return@runCatching null
+                activeUrl = nextHopUrl
+            }
+            null
         }.getOrNull()
     }
 
@@ -616,15 +776,6 @@ object KoreWorkspaceManager {
             return workspaceUpdates
         }
         return File(fallbackCacheDir, UPDATES_DIR_NAME).apply { mkdirs() }
-    }
-
-    private fun inferImageExtension(url: String): String {
-        val cleanPath = url.substringBefore('?').substringBefore('#').lowercase()
-        return when {
-            cleanPath.endsWith(".jpg") || cleanPath.endsWith(".jpeg") -> "jpg"
-            cleanPath.endsWith(".webp") -> "webp"
-            else -> "png"
-        }
     }
 
     private fun ensureDir(dir: File): Boolean {

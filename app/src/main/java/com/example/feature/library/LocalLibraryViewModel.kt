@@ -1552,17 +1552,18 @@ class LocalLibraryViewModel(
     fun scrapeSingleGame(game: GameEntity) {
         backgroundJobsScope.launch {
             val mediaRoot = preferences.settingsFlow.first().effectiveMediaPath
-            statusBus.post("Scraping Libretro cover for ${game.displayTitle}…")
+            statusBus.post("Scraping cover art for ${game.displayTitle}…")
             val hit = scraper.scrapeSingleGame(game, mediaRootPath = mediaRoot, overwriteLocal = true)
             val refreshed = dao.getGameById(game.id)
             if (_highlightedGame.value?.id == game.id && refreshed != null) {
                 _highlightedGame.value = refreshed
             }
+            val lastErr = scraper.progress.value.lastError
             statusBus.post(
-                if (hit) {
-                    "Saved ES-DE artwork for ${game.displayTitle}"
-                } else {
-                    "No matching No-Intro cover found on Libretro for ${game.displayTitle}"
+                when {
+                    hit -> "Saved ES-DE artwork for ${game.displayTitle}"
+                    !lastErr.isNullOrBlank() -> "Artwork scrape failed for ${game.displayTitle}: $lastErr"
+                    else -> "No matching cover art found for ${game.displayTitle}"
                 }
             )
         }
@@ -1581,10 +1582,11 @@ class LocalLibraryViewModel(
             val finalState = scraper.progress.value
             statusBus.postInline(
                 "scraper",
-                if (finalState.wasCancelled) {
-                    "Artwork scrape cancelled (${finalState.hits} cover(s) saved)"
-                } else {
-                    "Scrape finished (${finalState.hits} cover(s) saved) ✓"
+                when {
+                    finalState.wasCancelled -> "Artwork scrape cancelled (${finalState.hits} cover(s) saved)"
+                    finalState.hits == 0 && !finalState.lastError.isNullOrBlank() ->
+                        "Scrape finished (0 matches — ${finalState.lastError})"
+                    else -> "Scrape finished (${finalState.hits} cover(s) saved) ✓"
                 }
             )
         }

@@ -216,15 +216,15 @@ fun ConsoleFolderCard(
                         )
                     )
                 }
-                // Bespoke vector console hardware silhouette anchored cleanly on right side
+                // Bespoke studio-lit vector console hardware art anchored cleanly on right side
                 ConsoleHardwareSilhouetteArt(
                     slug = item.system.slug,
                     accentColor = accent,
-                    alpha = if (active) 0.96f else 0.72f,
+                    alpha = if (active) 1.0f else 0.86f,
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
-                        .padding(end = 6.dp, top = 8.dp, bottom = 6.dp)
-                        .size(if (cardHeight < 118.dp) 74.dp else 94.dp)
+                        .padding(end = 8.dp, top = 6.dp, bottom = 6.dp)
+                        .size(if (cardHeight < 118.dp) 80.dp else 102.dp)
                 )
             }
 

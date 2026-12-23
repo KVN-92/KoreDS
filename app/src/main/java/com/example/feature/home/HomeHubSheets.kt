@@ -227,7 +227,6 @@ internal fun HomeModalShell(
         Surface(
             shape = shape,
             color = Color.Transparent,
-            shadowElevation = 18.dp,
             border = BorderStroke(
                 width = 1.dp,
                 brush = androidx.compose.ui.graphics.Brush.verticalGradient(

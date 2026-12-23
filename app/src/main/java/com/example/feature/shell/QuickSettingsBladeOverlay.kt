@@ -88,6 +88,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -756,7 +757,6 @@ fun QuickSettingsBladeOverlay(
                 shape = bladeShape,
                 color = Color.Transparent,
                 border = null,
-                shadowElevation = 24.dp,
                 modifier = Modifier
                     .width(bladeWidth)
                     .fillMaxHeight()
@@ -1847,7 +1847,8 @@ private fun BladeCapsuleSlider(
                 focusedScale = 1.015f,
                 restingBorderColor = if (!enabled) HardcoreGold.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.08f),
                 restingBorderWidth = 1.dp,
-                enableShimmer = false
+                enableShimmer = false,
+                enable3dTilt = false
             )
             .clip(shape)
             .onSizeChanged { trackWidthPx = it.width.coerceAtLeast(1) }
@@ -2051,7 +2052,7 @@ private fun BladeQuickToggleTile(
 ) {
     val topBg by animateColorAsState(
         targetValue = when {
-            showFocusRing -> accent.copy(alpha = 0.28f)
+            showFocusRing -> lerp(Color(0xFF1A2236), accent, 0.28f).copy(alpha = 0.94f)
             isActive -> accent.copy(alpha = 0.18f)
             else -> Color(0xFF171E2E).copy(alpha = 0.72f)
         },
@@ -2060,7 +2061,7 @@ private fun BladeQuickToggleTile(
     )
     val bottomBg by animateColorAsState(
         targetValue = when {
-            showFocusRing -> accent.copy(alpha = 0.14f)
+            showFocusRing -> lerp(Color(0xFF0E131F), accent, 0.14f).copy(alpha = 0.96f)
             isActive -> accent.copy(alpha = 0.08f)
             else -> Color(0xFF0E131F).copy(alpha = 0.85f)
         },
@@ -2080,7 +2081,8 @@ private fun BladeQuickToggleTile(
                 focusedScale = 1.02f,
                 restingBorderColor = if (isActive) accent.copy(alpha = 0.36f) else Color.White.copy(alpha = 0.08f),
                 restingBorderWidth = 1.dp,
-                enableShimmer = false
+                enableShimmer = false,
+                enable3dTilt = false
             )
             .clip(tileShape)
             .background(Brush.verticalGradient(listOf(topBg, bottomBg)))
@@ -2137,7 +2139,11 @@ private fun BladeQuickToggleTile(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = if (isActive) accent else TextMuted,
+                    color = when {
+                        isActive -> accent
+                        showFocusRing -> TextPrimary.copy(alpha = 0.82f)
+                        else -> TextMuted
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

@@ -85,7 +85,6 @@ fun CompanionTweaksSheet(
                     )
                 )
             ),
-            shadowElevation = 18.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(sheetShape)

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,10 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Android
@@ -77,11 +72,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.runtime.derivedStateOf
 import com.example.ui.components.GamePosterCard
 import com.example.ui.components.KoreAlertDialog
 import com.example.ui.components.KoreCompactSearchToggleButton
 import com.example.ui.components.KoreExpandableSearchField
+import com.example.ui.components.KoreGridArchetype
+import com.example.ui.components.KorePagedGridMath
+import com.example.ui.components.KoreVerticalPagedGrid
+import com.example.ui.components.computeScalablePagedGridSpec
 import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HairlineBorder
@@ -160,10 +158,6 @@ internal fun ColumnScope.GamePosterGrid(
         }
     }
     val initialMemory = remember(memoryKey) { getScrollMemory(memoryKey) }
-    val gridState = rememberLazyGridState(
-        initialFirstVisibleItemIndex = initialMemory?.firstVisibleItemIndex ?: 0,
-        initialFirstVisibleItemScrollOffset = initialMemory?.firstVisibleItemScrollOffset ?: 0
-    )
 
     val shelfCollection = remember(activeShelf, collections) {
         if (activeShelf is LibraryShelf.CustomCollection) {
@@ -263,14 +257,15 @@ internal fun ColumnScope.GamePosterGrid(
         }
     }
 
-    // Persist exact scroll + focused game ID when leaving this console/shelf
+    // Persist exact focused game index + ID when leaving this console/shelf
     DisposableEffect(memoryKey) {
         onDispose {
             onCornerOverlapChanged(false, false)
+            val focusedIdx = latestGames.indexOfFirst { it.id == latestHighlighted?.id }.coerceAtLeast(0)
             saveScrollMemory(
                 memoryKey,
-                gridState.firstVisibleItemIndex,
-                gridState.firstVisibleItemScrollOffset,
+                focusedIdx,
+                0,
                 latestHighlighted?.id
             )
         }
@@ -581,124 +576,60 @@ internal fun ColumnScope.GamePosterGrid(
                 .weight(1f)
                 .fillMaxWidth()
         ) {
-            val columns = if (maxWidth >= 500.dp) 5 else 3
-            val targetRows = 2
-            val hPadding = 12.dp
-            val vPadding = 10.dp
-            val gridSpacing = 10.dp
-            val cardHeight = ((maxHeight - vPadding * 2 - gridSpacing * (targetRows - 1)) / targetRows.toFloat())
-                .coerceIn(92.dp, 220.dp)
-            val latestColumns by rememberUpdatedState(columns)
-
-            val cornerOverlap by remember(activeConsoleGames, highlightedGame?.id, columns) {
-                derivedStateOf {
-                    val focusedIdx = activeConsoleGames.indexOfFirst { it.id == highlightedGame?.id }
-                    if (focusedIdx < 0) {
-                        false to false
-                    } else {
-                        val visible = gridState.layoutInfo.visibleItemsInfo
-                        val viewportHeight = gridState.layoutInfo.viewportSize.height
-                        val focusedInfo = visible.firstOrNull { it.index == focusedIdx }
-                        val nearBottomViewport = if (focusedInfo != null && viewportHeight > 0) {
-                            (focusedInfo.offset.y + focusedInfo.size.height) >= (viewportHeight - 96)
-                        } else {
-                            val totalRows = (activeConsoleGames.size + columns - 1) / columns
-                            (focusedIdx / columns) == (totalRows - 1)
-                        }
-                        val col = focusedIdx % columns
-                        (nearBottomViewport && col == 0) to (nearBottomViewport && col == columns - 1)
-                    }
-                }
+            val spec = remember(maxWidth, maxHeight, adaptiveLayout.gridDensity) {
+                computeScalablePagedGridSpec(
+                    availableWidth = maxWidth,
+                    availableHeight = maxHeight,
+                    archetype = KoreGridArchetype.GAME_POSTER,
+                    gridDensity = adaptiveLayout.gridDensity
+                )
             }
-            LaunchedEffect(cornerOverlap) {
-                onCornerOverlapChanged(cornerOverlap.first, cornerOverlap.second)
+            val pageSize = spec.pageSize
+            val totalPages = KorePagedGridMath.pageCount(visibleGames.size, pageSize)
+            val focusedIdx = remember(visibleGames, highlightedGame?.id) {
+                visibleGames.indexOfFirst { it.id == highlightedGame?.id }.let { if (it < 0) 0 else it }
+            }
+            val currentPage = KorePagedGridMath.pageOf(focusedIdx, pageSize).coerceIn(0, totalPages - 1)
+            val latestSpec by rememberUpdatedState(spec)
+
+            val localIdx = (focusedIdx - currentPage * pageSize).coerceAtLeast(0)
+            val localRow = localIdx / spec.columns
+            val localCol = localIdx % spec.columns
+            val isBottomPhysicalRow = localRow == spec.rows - 1
+            val overlapBottomLeft = visibleGames.isNotEmpty() && isBottomPhysicalRow && localCol == 0
+            val overlapBottomRight = visibleGames.isNotEmpty() && isBottomPhysicalRow && localCol == spec.columns - 1
+            LaunchedEffect(overlapBottomLeft, overlapBottomRight) {
+                onCornerOverlapChanged(overlapBottomLeft, overlapBottomRight)
             }
 
-            // Index-locked D-pad & Right Stick paging navigation
+            // Unified vertical full-page snap D-pad & Right Stick paging navigation
             LaunchedEffect(gridNavEvents, memoryKey) {
                 gridNavEvents.collect { event ->
                     val games = latestGames
                     if (games.isEmpty()) return@collect
-                    val cols = latestColumns.coerceAtLeast(1)
+                    val activeSpec = latestSpec
                     val currentIndex = games.indexOfFirst { it.id == latestHighlighted?.id }
                         .let { if (it < 0) 0 else it }
-                    val row = currentIndex / cols
-                    val col = currentIndex % cols
-                    val lastIndex = games.lastIndex
-                    val totalRows = (games.size + cols - 1) / cols
 
-                    when (event) {
-                        GridNavEvent.CONFIRM -> {
-                            onLaunchGame(games[currentIndex])
-                        }
-                        GridNavEvent.MOVE_LEFT -> {
-                            if (col == 0) {
-                                HapticHelper.performBoundaryThud(context, latestHaptics)
-                                UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
-                            } else {
-                                val nextIdx = currentIndex - 1
-                                HapticHelper.performFocusTick(context, latestHaptics)
-                                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                                onGameFocused(games[nextIdx])
-                                scrollGridWithLookahead(gridState, nextIdx, cols, movingDown = false)
-                            }
-                        }
-                        GridNavEvent.MOVE_RIGHT -> {
-                            if (col == cols - 1 || currentIndex == lastIndex) {
-                                HapticHelper.performBoundaryThud(context, latestHaptics)
-                                UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
-                            } else {
-                                val nextIdx = currentIndex + 1
-                                HapticHelper.performFocusTick(context, latestHaptics)
-                                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                                onGameFocused(games[nextIdx])
-                                scrollGridWithLookahead(gridState, nextIdx, cols, movingDown = true)
-                            }
-                        }
-                        GridNavEvent.MOVE_UP -> {
-                            if (row == 0) {
-                                HapticHelper.performBoundaryThud(context, latestHaptics)
-                                UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
-                            } else {
-                                val nextIdx = (currentIndex - cols).coerceAtLeast(0)
-                                HapticHelper.performFocusTick(context, latestHaptics)
-                                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                                onGameFocused(games[nextIdx])
-                                scrollGridWithLookahead(gridState, nextIdx, cols, movingDown = false)
-                            }
-                        }
-                        GridNavEvent.MOVE_DOWN -> {
-                            if (row >= totalRows - 1) {
-                                HapticHelper.performBoundaryThud(context, latestHaptics)
-                                UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
-                            } else {
-                                val nextIdx = (currentIndex + cols).coerceAtMost(lastIndex)
-                                HapticHelper.performFocusTick(context, latestHaptics)
-                                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                                onGameFocused(games[nextIdx])
-                                scrollGridWithLookahead(gridState, nextIdx, cols, movingDown = true)
-                            }
-                        }
-                        GridNavEvent.PAGE_UP -> {
-                            val nextIdx = (currentIndex - cols * targetRows).coerceAtLeast(0)
-                            if (nextIdx == currentIndex) {
-                                HapticHelper.performBoundaryThud(context, latestHaptics)
-                            } else {
-                                HapticHelper.performFocusTick(context, latestHaptics)
-                                onGameFocused(games[nextIdx])
-                                scrollGridWithLookahead(gridState, nextIdx, cols, movingDown = false)
-                            }
-                        }
-                        GridNavEvent.PAGE_DOWN -> {
-                            val nextIdx = (currentIndex + cols * targetRows).coerceAtMost(lastIndex)
-                            if (nextIdx == currentIndex) {
-                                HapticHelper.performBoundaryThud(context, latestHaptics)
-                            } else {
-                                HapticHelper.performFocusTick(context, latestHaptics)
-                                onGameFocused(games[nextIdx])
-                                scrollGridWithLookahead(gridState, nextIdx, cols, movingDown = true)
-                            }
-                        }
+                    if (event == GridNavEvent.CONFIRM) {
+                        onLaunchGame(games[currentIndex])
+                        return@collect
+                    }
+
+                    val nextIdx = KorePagedGridMath.moveVerticalPagedFocus(
+                        currentIndex = currentIndex,
+                        totalItems = games.size,
+                        columns = activeSpec.columns,
+                        rows = activeSpec.rows,
+                        event = event
+                    )
+                    if (nextIdx != currentIndex) {
+                        HapticHelper.performFocusTick(context, latestHaptics)
+                        UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
+                        onGameFocused(games[nextIdx])
+                    } else {
+                        HapticHelper.performBoundaryThud(context, latestHaptics)
+                        UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
                     }
                 }
             }
@@ -722,72 +653,73 @@ internal fun ColumnScope.GamePosterGrid(
                     letterHudChar = targetLetter
                     letterHudTick++
                     onGameFocused(games[targetGameIdx])
-                    gridState.animateScrollToItem(targetGameIdx)
                 }
             }
 
-            LazyVerticalGrid(
-                state = gridState,
-                columns = GridCells.Fixed(columns),
-                verticalArrangement = Arrangement.spacedBy(gridSpacing),
-                horizontalArrangement = Arrangement.spacedBy(gridSpacing),
-                contentPadding = PaddingValues(horizontal = hPadding, vertical = vPadding),
+            KoreVerticalPagedGrid(
+                items = visibleGames,
+                spec = spec,
+                activePage = currentPage,
+                accentColor = accent,
+                onPageSwiped = { swipedPage ->
+                    val target = (swipedPage * pageSize).coerceIn(0, visibleGames.lastIndex)
+                    onGameFocused(visibleGames[target])
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag("console_games_grid")
-            ) {
-                items(visibleGames, key = { it.id }, contentType = { "game_poster" }) { game ->
-                    val gameSystem = system ?: ConsoleCatalog.getBySlug(game.consoleSlug)
-                    val isSelected = game.id in selectedGameIds
-                    Box {
-                        GamePosterCard(
-                            game = game,
-                            consoleSystem = gameSystem,
-                            isHighlighted = if (isMultiSelectMode) isSelected else highlightedGame?.id == game.id,
-                            hapticsEnabled = hapticsEnabled,
-                            uiSoundsEnabled = uiSoundsEnabled,
-                            pureArtMode = isDualCompanionVisible,
-                            cardHeight = cardHeight,
-                            onFocused = { onGameFocused(game) },
-                            onClick = {
-                                if (isMultiSelectMode) {
-                                    HapticHelper.performFocusTick(context, hapticsEnabled)
-                                    selectedGameIds = if (isSelected) {
-                                        selectedGameIds - game.id
-                                    } else {
-                                        selectedGameIds + game.id
-                                    }
-                                } else if (highlightedGame?.id == game.id) {
-                                    HapticHelper.performConfirmClick(context, hapticsEnabled)
-                                    UiSoundEngine.play(UiSoundEffect.CONFIRM, uiSoundsEnabled)
-                                    onLaunchGame(game)
+            ) { _, game, _, cardH ->
+                val gameSystem = system ?: ConsoleCatalog.getBySlug(game.consoleSlug)
+                val isSelected = game.id in selectedGameIds
+                Box(modifier = Modifier.fillMaxSize()) {
+                    GamePosterCard(
+                        game = game,
+                        consoleSystem = gameSystem,
+                        isHighlighted = if (isMultiSelectMode) isSelected else highlightedGame?.id == game.id,
+                        hapticsEnabled = hapticsEnabled,
+                        uiSoundsEnabled = uiSoundsEnabled,
+                        pureArtMode = isDualCompanionVisible,
+                        cardHeight = cardH,
+                        onFocused = { onGameFocused(game) },
+                        onClick = {
+                            if (isMultiSelectMode) {
+                                HapticHelper.performFocusTick(context, hapticsEnabled)
+                                selectedGameIds = if (isSelected) {
+                                    selectedGameIds - game.id
                                 } else {
-                                    HapticHelper.performFocusTick(context, hapticsEnabled)
-                                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, uiSoundsEnabled)
-                                    onGameFocused(game)
+                                    selectedGameIds + game.id
                                 }
+                            } else if (highlightedGame?.id == game.id) {
+                                HapticHelper.performConfirmClick(context, hapticsEnabled)
+                                UiSoundEngine.play(UiSoundEffect.CONFIRM, uiSoundsEnabled)
+                                onLaunchGame(game)
+                            } else {
+                                HapticHelper.performFocusTick(context, hapticsEnabled)
+                                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, uiSoundsEnabled)
+                                onGameFocused(game)
                             }
-                        )
-                        if (isMultiSelectMode) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(6.dp)
-                                    .size(26.dp)
-                                    .background(
-                                        color = if (isSelected) KoreCyan else AmoledBlack.copy(alpha = 0.72f),
-                                        shape = CircleShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = "Selected",
-                                        tint = Color.Black,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    if (isMultiSelectMode) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(6.dp)
+                                .size(26.dp)
+                                .background(
+                                    color = if (isSelected) KoreCyan else AmoledBlack.copy(alpha = 0.72f),
+                                    shape = CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = "Selected",
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(16.dp)
+                                )
                             }
                         }
                     }
@@ -806,7 +738,6 @@ internal fun ColumnScope.GamePosterGrid(
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = com.example.ui.components.KoreConsoleTokens.ModalTop.copy(alpha = 0.90f),
-                    shadowElevation = 16.dp,
                     border = BorderStroke(2.dp, osAccent)
                 ) {
                     Box(
