@@ -728,7 +728,7 @@ fun HomeScreen(
                         columns = GridCells.Fixed(searchColumns),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(top = 2.dp, bottom = 36.dp),
+                        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 36.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
                         itemsIndexed(searchResults, key = { _, g -> g.id }) { idx, game ->
@@ -752,7 +752,7 @@ fun HomeScreen(
                 LazyColumn(
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(top = 2.dp, bottom = 36.dp),
+                    contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 36.dp),
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("home_bento_grid")

@@ -4,6 +4,20 @@ All notable updates to **KoreDS** are documented here, newest first. Every relea
 
 ## [Unreleased]
 
+**Exact-Fit 5×2 Game Cards & 6×3 Android Apps, Zero Hover Clipping, Cloud Electric Magenta Theme, Cleaner Top Bar & No APK Popups.** Refines viewport grid math so game posters and Android apps fit cleanly without vertical or hover cutoff, gives the Cloud page a distinct unified color across both screens, removes global APK install banners, and moves the active console title directly onto the top bar.
+
+### Improved
+- **Exact-Fit 6×3 Android Apps Viewport**: Recalculated vertical tile heights to account for the active alphabetical divider and vertical gaps so 3 full rows fit cleanly without bottom cutoff.
+- **Exact-Fit 5×2 Game Cards**: Sized Local Library and Cloud Library game grids to a crisp 5×2 layout with proportional poster height and compact footers so both rows fit completely on screen.
+- **Cloud Electric Magenta Theme Throughout**: Updated the Cloud tab accent to **Electric Magenta (`#F45BA5`)** and unified all Cloud login cards, headers, download queues, badges, platform/ROM cards, and Companion views to match.
+- **Console Title on Top-Left Bar**: Removed the `Page X / Y` badge and placed the active console or Cloud platform name (with back button and accent dot) on the far top-left on the same line as the centered pages bar, trimming the duplicate inner title bar.
+
+### Fixed
+- **Zero Hover & Focus-Halo Cutoff**: Raised focused tile `zIndex` inside `koreConsoleFocusHalo`, clipped shimmer to card corners, inset focus strokes, and added breathing `contentPadding` across Home, Console, Game, Android Apps, and Cloud grids (plus refined 2-row viewport scroll framing).
+- **Removed App-Wide APK Install Popups**: Removed the global `GitHubUpdateBanner` across tabs and disabled the startup `NewUpdateApkDetected` banner; updates remain available anytime in **Settings → Updates**.
+
+## [v1.0-pre.14] - 2026-12-23
+
 **Per-Page Colored Themes, Redesigned Top Bar & Quick Settings Blade, Real Hardware Vitals, L2/R2 Page Switching, 6×3 A–Z Android Apps Grid, AYN/Nintendo Auto A/B Swap, Controller Stability & SAF-Only Storage.** This update gives every top-level space its own color identity, modernizes the HUD and right-edge Quick Settings Blade with accurate SoC telemetry, upgrades Android Apps into a vertical A–Z grid, eliminates raw folder paths across the app, and fixes every root cause of controller unresponsiveness.
 
 ### Added

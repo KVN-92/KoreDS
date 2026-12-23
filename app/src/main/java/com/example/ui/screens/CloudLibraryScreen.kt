@@ -273,13 +273,14 @@ fun CloudLibraryScreen(
                 }
             }
 
+            val cloudAccent = LocalKoreOsTheme.current.accent
             IllustratedServiceLoginCard(
                 illustrationRes = R.drawable.img_cloud_neon_1797913648590,
                 illustrationContentDescription = "RomM Cloud Server Neon Illustration",
                 badgeLabel = "SELF-HOSTED ROMM CLOUD",
                 title = stringResource(R.string.cloud_not_connected_title),
-                subtitle = "Connect your RomM server to browse platforms and download games directly into your ES-DE console folders.",
-                accentColor = CloudEmerald,
+                subtitle = "Connect your RomM server to browse platforms and download games directly into your console folders.",
+                accentColor = cloudAccent,
                 modeOptions = listOf(
                     ServiceLoginModeOption(
                         id = RommAuthMode.OAUTH.name,
@@ -462,119 +463,87 @@ fun CloudLibraryScreen(
             }
         }
 
-        // Slim Frosted Glass Header Strip
-        val headerShape = RoundedCornerShape(14.dp)
-        Surface(
-            shape = headerShape,
-            color = Color.Transparent,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.09f)),
+        // Slim Utility Header Strip (when inside a platform, its name is displayed in the top-left bar)
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(headerShape)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            KoreConsoleTokens.GlassTop.copy(alpha = 0.80f),
-                            KoreConsoleTokens.GlassBottom.copy(alpha = 0.88f)
-                        )
-                    )
-                )
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    if (selectedPlatform != null) {
-                        KoreConsoleIconPill(
-                            icon = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.legend_back),
-                            onClick = onClosePlatform,
-                            accentColor = osAccent,
-                            size = 32.dp,
-                            modifier = Modifier.testTag("cloud_back_button")
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = selectedPlatform?.name ?: stringResource(R.string.cloud_header),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (selectedPlatform != null) {
-                                "${cloudRoms.size} Cloud ROMs"
-                            } else {
-                                rommServerUrl
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CloudEmerald,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+            Column(modifier = Modifier.weight(1f)) {
+                if (selectedPlatform == null) {
+                    Text(
+                        text = stringResource(R.string.cloud_header),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
+                Text(
+                    text = if (selectedPlatform != null) {
+                        "${cloudRoms.size} Cloud ROMs"
+                    } else {
+                        rommServerUrl
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = osAccent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
-                Spacer(modifier = Modifier.width(8.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    KoreCompactSearchToggleButton(
-                        isExpanded = isSearchExpanded,
-                        hasActiveQuery = searchQuery.isNotBlank(),
-                        onToggle = {
-                            val next = !(isSearchExpanded || searchQuery.isNotBlank())
-                            isSearchExpanded = next
-                            if (!next) {
-                                searchQuery = ""
-                                onSetTextEditing(false)
-                            } else {
-                                onSetTextEditing(true)
-                            }
-                        },
-                        testTag = "cloud_search_toggle_button",
-                        contentDescription = "Search cloud library",
-                        accentColor = osAccent
-                    )
-                    KoreConsolePill(
-                        label = stringResource(R.string.cloud_refresh),
-                        icon = Icons.Default.Refresh,
-                        selected = true,
-                        accentColor = osAccent,
-                        onClick = {
-                            if (selectedPlatform != null) onOpenPlatform(selectedPlatform)
-                            else onRefreshPlatforms()
-                        },
-                        height = 32.dp,
-                        modifier = Modifier.testTag("cloud_sync_button")
-                    )
-                    KoreConsolePill(
-                        label = "Server",
-                        icon = Icons.Default.Dns,
-                        accentColor = osAccent,
-                        onClick = { isEditingServer = true },
-                        height = 32.dp,
-                        modifier = Modifier.testTag("cloud_edit_server_button")
-                    )
-                    KoreConsolePill(
-                        label = "Sign Out",
-                        icon = Icons.AutoMirrored.Filled.Logout,
-                        accentColor = AlertCrimson,
-                        onClick = onSignOut,
-                        height = 32.dp,
-                        modifier = Modifier.testTag("cloud_sign_out_button")
-                    )
-                }
+            Spacer(modifier = Modifier.width(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                KoreCompactSearchToggleButton(
+                    isExpanded = isSearchExpanded,
+                    hasActiveQuery = searchQuery.isNotBlank(),
+                    onToggle = {
+                        val next = !(isSearchExpanded || searchQuery.isNotBlank())
+                        isSearchExpanded = next
+                        if (!next) {
+                            searchQuery = ""
+                            onSetTextEditing(false)
+                        } else {
+                            onSetTextEditing(true)
+                        }
+                    },
+                    testTag = "cloud_search_toggle_button",
+                    contentDescription = "Search cloud library",
+                    accentColor = osAccent
+                )
+                KoreConsolePill(
+                    label = stringResource(R.string.cloud_refresh),
+                    icon = Icons.Default.Refresh,
+                    selected = true,
+                    accentColor = osAccent,
+                    onClick = {
+                        if (selectedPlatform != null) onOpenPlatform(selectedPlatform)
+                        else onRefreshPlatforms()
+                    },
+                    height = 28.dp,
+                    modifier = Modifier.testTag("cloud_sync_button")
+                )
+                KoreConsolePill(
+                    label = "Server",
+                    icon = Icons.Default.Dns,
+                    accentColor = osAccent,
+                    onClick = { isEditingServer = true },
+                    height = 28.dp,
+                    modifier = Modifier.testTag("cloud_edit_server_button")
+                )
+                KoreConsolePill(
+                    label = "Sign Out",
+                    icon = Icons.AutoMirrored.Filled.Logout,
+                    accentColor = AlertCrimson,
+                    onClick = onSignOut,
+                    height = 28.dp,
+                    modifier = Modifier.testTag("cloud_sign_out_button")
+                )
             }
         }
 
@@ -598,12 +567,12 @@ fun CloudLibraryScreen(
         )
 
         if (!isDualCompanionVisible && downloads.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(8.dp))
-            DownloadQueuePanel(downloads = downloads.takeLast(3))
+            Spacer(modifier = Modifier.height(6.dp))
+            DownloadQueuePanel(downloads = downloads.takeLast(3), accentColor = osAccent)
         }
 
         if (errorMessage != null) {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Surface(
                 color = AlertCrimson.copy(alpha = 0.14f),
                 shape = RoundedCornerShape(10.dp),
@@ -619,7 +588,7 @@ fun CloudLibraryScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         if (isLoading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -628,7 +597,9 @@ fun CloudLibraryScreen(
         } else if (selectedPlatform == null) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val spacing = adaptiveLayout.gridSpacing
-                val cols = ((maxWidth + spacing) / (adaptiveLayout.consoleMinCellWidth + spacing))
+                val hPad = 10.dp
+                val vPad = 8.dp
+                val cols = ((maxWidth - hPad * 2 + spacing) / (adaptiveLayout.consoleMinCellWidth + spacing))
                     .toInt()
                     .coerceAtLeast(1)
                 if (platformCols != cols) {
@@ -639,7 +610,7 @@ fun CloudLibraryScreen(
                     columns = GridCells.Fixed(cols),
                     verticalArrangement = Arrangement.spacedBy(spacing),
                     horizontalArrangement = Arrangement.spacedBy(spacing),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    contentPadding = PaddingValues(horizontal = hPad, vertical = vPad),
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("romm_platforms_grid")
@@ -665,10 +636,13 @@ fun CloudLibraryScreen(
             }
         } else {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val spacing = adaptiveLayout.gridSpacing
-                val cols = ((maxWidth + spacing) / (adaptiveLayout.gameMinCellWidth + spacing))
-                    .toInt()
-                    .coerceAtLeast(1)
+                val spacing = 10.dp
+                val hPad = 10.dp
+                val vPad = 8.dp
+                val cols = if (maxWidth >= 500.dp) 5 else 3
+                val targetRows = 2
+                val cardHeight = ((maxHeight - vPad * 2 - spacing * (targetRows - 1)) / targetRows.toFloat())
+                    .coerceIn(96.dp, 220.dp)
                 if (romCols != cols) {
                     LaunchedEffect(cols) { romCols = cols }
                 }
@@ -677,7 +651,7 @@ fun CloudLibraryScreen(
                     columns = GridCells.Fixed(cols),
                     verticalArrangement = Arrangement.spacedBy(spacing),
                     horizontalArrangement = Arrangement.spacedBy(spacing),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    contentPadding = PaddingValues(horizontal = hPad, vertical = vPad),
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("romm_roms_grid")
@@ -694,6 +668,7 @@ fun CloudLibraryScreen(
                             isDownloaded = isDownloaded,
                             downloadTask = activeTask,
                             hapticsEnabled = hapticsEnabled,
+                            cardHeight = cardHeight,
                             onFocused = {
                                 romFocusIdx = idx
                                 onRomFocused(rom)
@@ -715,12 +690,15 @@ fun CloudLibraryScreen(
 }
 
 @Composable
-private fun DownloadQueuePanel(downloads: List<RommDownloadTask>) {
+private fun DownloadQueuePanel(
+    downloads: List<RommDownloadTask>,
+    accentColor: Color
+) {
     val shape = RoundedCornerShape(12.dp)
     Surface(
         shape = shape,
         color = Color.Transparent,
-        border = BorderStroke(1.dp, CloudEmerald.copy(alpha = 0.45f)),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
@@ -740,16 +718,18 @@ private fun DownloadQueuePanel(downloads: List<RommDownloadTask>) {
             Text(
                 text = stringResource(R.string.cloud_queue_header).uppercase(Locale.US),
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = CloudEmerald
+                color = accentColor
             )
             downloads.forEach { task ->
+                val consoleLabel = ConsoleCatalog.getBySlug(task.consoleSlug)?.displayName
+                    ?: task.consoleSlug.uppercase(Locale.US)
                 Column {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "${task.title} → /${task.consoleSlug}/",
+                            text = "${task.title} • $consoleLabel",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextPrimary,
                             maxLines = 1,
@@ -765,14 +745,14 @@ private fun DownloadQueuePanel(downloads: List<RommDownloadTask>) {
                                 DownloadStatus.FAILED -> "ERROR"
                             },
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (task.status == DownloadStatus.FAILED) AlertCrimson else CloudEmerald
+                            color = if (task.status == DownloadStatus.FAILED) AlertCrimson else accentColor
                         )
                     }
                     if (task.status == DownloadStatus.DOWNLOADING) {
                         Spacer(modifier = Modifier.height(4.dp))
                         KoreConsoleProgressBar(
                             progress = task.progressFraction,
-                            accentColor = CloudEmerald,
+                            accentColor = accentColor,
                             height = 6.dp,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -804,7 +784,6 @@ private fun RommPlatformCard(
     var isFocused by remember { mutableStateOf(false) }
     val active = isFocused || isHighlighted
     val system = ConsoleCatalog.getBySlug(platform.mappedLocalSlug)
-    val accent = consoleAccentColor(system?.accentColorHex ?: 0xFF10B981)
     val cardShape = RoundedCornerShape(14.dp)
 
     Box(
@@ -823,7 +802,7 @@ private fun RommPlatformCard(
             .background(
                 Brush.linearGradient(
                     listOf(
-                        accent.copy(alpha = if (active) 0.28f else 0.18f),
+                        osAccent.copy(alpha = if (active) 0.28f else 0.16f),
                         KoreConsoleTokens.GlassBottom.copy(alpha = 0.90f)
                     )
                 )
@@ -851,18 +830,18 @@ private fun RommPlatformCard(
                 Icon(
                     imageVector = iconForConsole(platform.mappedLocalSlug),
                     contentDescription = platform.name,
-                    tint = accent,
+                    tint = osAccent,
                     modifier = Modifier.size(22.dp)
                 )
                 Surface(
                     color = KoreConsoleTokens.GlassTop.copy(alpha = 0.85f),
                     shape = CircleShape,
-                    border = BorderStroke(1.dp, CloudEmerald.copy(alpha = 0.45f))
+                    border = BorderStroke(1.dp, osAccent.copy(alpha = 0.50f))
                 ) {
                     Text(
                         text = "${platform.romCount}",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = CloudEmerald,
+                        color = osAccent,
                         maxLines = 1,
                         softWrap = false,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
@@ -871,10 +850,10 @@ private fun RommPlatformCard(
             }
             Column {
                 Text(
-                    text = ConsoleCatalog.getBySlug(platform.mappedLocalSlug)?.shortBadge
+                    text = system?.shortBadge
                         ?: platform.mappedLocalSlug.uppercase(Locale.US),
                     style = MaterialTheme.typography.labelSmall,
-                    color = accent,
+                    color = osAccent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -897,6 +876,7 @@ private fun RommGameCard(
     isDownloaded: Boolean,
     downloadTask: RommDownloadTask?,
     hapticsEnabled: Boolean,
+    cardHeight: Dp? = null,
     onFocused: () -> Unit,
     onClick: () -> Unit
 ) {
@@ -905,11 +885,12 @@ private fun RommGameCard(
     var isFocused by remember { mutableStateOf(false) }
     val active = isFocused || isHighlighted
     val system = ConsoleCatalog.getBySlug(rom.mappedLocalSlug)
-    val accent = consoleAccentColor(system?.accentColorHex ?: 0xFF10B981)
     val cardShape = RoundedCornerShape(14.dp)
+    val compactFooter = cardHeight != null && cardHeight < 155.dp
 
     Box(
         modifier = Modifier
+            .then(if (cardHeight != null) Modifier.fillMaxWidth().height(cardHeight) else Modifier)
             .koreConsoleFocusHalo(
                 focused = active,
                 shape = cardShape,
@@ -937,12 +918,12 @@ private fun RommGameCard(
             .focusable()
             .clickable(onClick = onClick)
     ) {
-        Column {
+        Column(modifier = if (cardHeight != null) Modifier.fillMaxSize() else Modifier) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(0.88f)
-                    .background(Brush.verticalGradient(listOf(accent.copy(alpha = 0.22f), KoreConsoleTokens.GlassBottom)))
+                    .then(if (cardHeight != null) Modifier.weight(1f) else Modifier.aspectRatio(0.88f))
+                    .background(Brush.verticalGradient(listOf(osAccent.copy(alpha = 0.22f), KoreConsoleTokens.GlassBottom)))
             ) {
                 if (!rom.coverUrl.isNullOrBlank()) {
                     AsyncImage(
@@ -955,35 +936,35 @@ private fun RommGameCard(
                     Icon(
                         imageVector = Icons.Default.CloudDownload,
                         contentDescription = null,
-                        tint = accent,
+                        tint = osAccent,
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(30.dp)
                             .align(Alignment.Center)
                     )
                 }
 
                 if (isDownloaded || downloadTask?.status == DownloadStatus.COMPLETED) {
                     Surface(
-                        color = EmeraldContainer.copy(alpha = 0.94f),
+                        color = AmoledBlack.copy(alpha = 0.88f),
                         shape = RoundedCornerShape(bottomStart = 10.dp),
-                        border = BorderStroke(1.dp, CloudEmerald),
+                        border = BorderStroke(1.dp, osAccent.copy(alpha = 0.80f)),
                         modifier = Modifier.align(Alignment.TopEnd)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,
                                 contentDescription = null,
-                                tint = CloudEmerald,
-                                modifier = Modifier.size(12.dp)
+                                tint = osAccent,
+                                modifier = Modifier.size(11.dp)
                             )
                             Text(
                                 text = stringResource(R.string.cloud_badge_downloaded),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = CloudEmerald,
+                                color = osAccent,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -1001,35 +982,46 @@ private fun RommGameCard(
                             contentDescription = stringResource(R.string.cloud_download_rom),
                             tint = osAccent,
                             modifier = Modifier
-                                .padding(7.dp)
-                                .size(16.dp)
+                                .padding(6.dp)
+                                .size(15.dp)
                         )
                     }
                 }
             }
 
-            Column(modifier = Modifier.padding(10.dp)) {
+            Column(
+                modifier = Modifier.padding(
+                    horizontal = if (compactFooter) 7.dp else 10.dp,
+                    vertical = if (compactFooter) 4.dp else 8.dp
+                )
+            ) {
                 Text(
                     text = rom.name,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    style = if (compactFooter) {
+                        MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                    } else {
+                        MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                    },
                     color = TextPrimary,
-                    maxLines = 2,
+                    maxLines = if (compactFooter) 1 else 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = "${formatBytes(rom.fileSizeBytes)} • ${system?.shortBadge ?: rom.mappedLocalSlug.uppercase(Locale.US)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (!compactFooter) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "${formatBytes(rom.fileSizeBytes)} • ${system?.shortBadge ?: rom.mappedLocalSlug.uppercase(Locale.US)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 if (downloadTask?.status == DownloadStatus.DOWNLOADING) {
-                    Spacer(modifier = Modifier.height(5.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     KoreConsoleProgressBar(
                         progress = downloadTask.progressFraction,
-                        accentColor = CloudEmerald,
-                        height = 5.dp,
+                        accentColor = osAccent,
+                        height = 4.dp,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }

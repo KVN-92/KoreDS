@@ -169,7 +169,7 @@ internal fun GameShelfWidgetBody(
             LazyRow(
                 state = listState,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(end = 4.dp)
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
             ) {
                 itemsIndexed(games, key = { _, g -> "${widgetId}_${g.id}" }) { index, game ->
                     val isTileFocused = focusedIndex == index
@@ -423,7 +423,7 @@ internal fun FavoriteAppsWidgetBody(
             LazyRow(
                 state = listState,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(end = 4.dp)
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
             ) {
                 itemsIndexed(pinnedApps, key = { _, app -> "${widgetId}_${app.id}" }) { index, app ->
                     HomeMinimalPosterTile(

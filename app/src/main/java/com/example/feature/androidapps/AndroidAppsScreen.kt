@@ -569,8 +569,8 @@ fun AndroidAppsScreen(
             .padding(
                 start = adaptiveLayout.screenHorizontalPadding,
                 end = adaptiveLayout.screenHorizontalPadding,
-                top = if (adaptiveLayout.isCompactHeight) 4.dp else 6.dp,
-                bottom = if (adaptiveLayout.isCompactHeight) 6.dp else 10.dp
+                top = 2.dp,
+                bottom = 2.dp
             )
             .testTag("android_apps_screen")
     ) {
@@ -607,7 +607,7 @@ fun AndroidAppsScreen(
                     focusState = AndroidAppsFocusState()
                 },
                 accentColor = osAccent,
-                height = 32.dp,
+                height = 30.dp,
                 scrollable = true
             )
 
@@ -670,7 +670,7 @@ fun AndroidAppsScreen(
         )
 
         if (inlineFeedback != null) {
-            Spacer(modifier = Modifier.height(3.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = inlineFeedback.message,
                 style = MaterialTheme.typography.labelSmall,
@@ -681,7 +681,7 @@ fun AndroidAppsScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(2.dp))
 
         // Vertical 6×3 Alphabetical Grid + Far-Right # A–Z Quick-Jump Rail
         if (orderedApps.isEmpty()) {
@@ -721,8 +721,10 @@ fun AndroidAppsScreen(
             val railWidth = 28.dp
             val railGap = 6.dp
             val hPadding = 12.dp
-            val vPadding = 10.dp
-            val gridSpacing = 10.dp
+            val vPadding = 8.dp
+            val hSpacing = 10.dp
+            val vSpacing = 8.dp
+            val headerHeight = 20.dp
 
             BoxWithConstraints(
                 modifier = Modifier
@@ -730,12 +732,13 @@ fun AndroidAppsScreen(
                     .weight(1f)
             ) {
                 val availW = (maxWidth - railWidth - railGap).coerceAtLeast(180.dp)
-                val innerGridW = (availW - hPadding * 2 - gridSpacing * (AndroidAppsGridMath.COLS - 1))
+                val innerGridW = (availW - hPadding * 2 - hSpacing * (AndroidAppsGridMath.COLS - 1))
                     .coerceAtLeast(120.dp)
                 val tileWidth = innerGridW / AndroidAppsGridMath.COLS.toFloat()
-                val headerReserve = 28.dp
-                val tileHeight = ((maxHeight - vPadding * 2 - gridSpacing * (AndroidAppsGridMath.ROWS - 1) - headerReserve) / AndroidAppsGridMath.ROWS.toFloat())
-                    .coerceIn(72.dp, 128.dp)
+                // Exact 3-row viewport fit: top+bottom padding + 1 visible alpha divider + 3 vertical gaps (header->r1, r1->r2, r2->r3)
+                val totalOverhead = vPadding * 2 + headerHeight + vSpacing * AndroidAppsGridMath.ROWS
+                val tileHeight = ((maxHeight - totalOverhead) / AndroidAppsGridMath.ROWS.toFloat())
+                    .coerceIn(48.dp, 120.dp)
 
                 val activeLetter = if (safeFocusState.isOnRail) {
                     safeFocusState.railLetter
@@ -753,8 +756,8 @@ fun AndroidAppsScreen(
                         columns = GridCells.Fixed(AndroidAppsGridMath.COLS),
                         state = gridState,
                         contentPadding = PaddingValues(horizontal = hPadding, vertical = vPadding),
-                        horizontalArrangement = Arrangement.spacedBy(gridSpacing),
-                        verticalArrangement = Arrangement.spacedBy(gridSpacing),
+                        horizontalArrangement = Arrangement.spacedBy(hSpacing),
+                        verticalArrangement = Arrangement.spacedBy(vSpacing),
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
@@ -770,7 +773,9 @@ fun AndroidAppsScreen(
                                     count = section.apps.size,
                                     accent = osAccent,
                                     isActive = section.letter == activeLetter,
-                                    modifier = Modifier.testTag("android_alpha_header_${section.letter}")
+                                    modifier = Modifier
+                                        .height(headerHeight)
+                                        .testTag("android_alpha_header_${section.letter}")
                                 )
                             }
 
@@ -842,15 +847,13 @@ private fun AndroidAlphaDividerHeader(
     modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 2.dp),
+        modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Surface(
             color = if (isActive) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
-            shape = RoundedCornerShape(7.dp),
+            shape = RoundedCornerShape(6.dp),
             border = BorderStroke(
                 width = 1.dp,
                 color = if (isActive) accent.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.12f)
@@ -858,12 +861,12 @@ private fun AndroidAlphaDividerHeader(
         ) {
             Text(
                 text = letter.toString(),
-                style = MaterialTheme.typography.labelMedium.copy(
+                style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 0.4.sp
                 ),
                 color = if (isActive) accent else Color.White.copy(alpha = 0.85f),
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
             )
         }
         Text(
@@ -1006,15 +1009,15 @@ private fun AndroidApp6x3Tile(
 ) {
     val iconBitmap = rememberAndroidAppIcon(app.packageName)
     val minCell = minOf(tileWidth, tileHeight)
-    val cornerRadius = (minCell * 0.16f).coerceIn(10.dp, 16.dp)
-    val iconSize = (minCell * 0.48f).coerceIn(28.dp, 48.dp)
-    val iconCorner = (iconSize * 0.24f).coerceIn(7.dp, 12.dp)
-    val badgeIconSize = (minCell * 0.15f).coerceIn(10.dp, 13.dp)
-    val labelGap = (tileHeight * 0.06f).coerceIn(4.dp, 7.dp)
-    val padH = (tileWidth * 0.07f).coerceIn(5.dp, 10.dp)
-    val padV = (tileHeight * 0.07f).coerceIn(4.dp, 9.dp)
+    val cornerRadius = (minCell * 0.16f).coerceIn(9.dp, 16.dp)
+    val iconSize = (minCell * 0.46f).coerceIn(24.dp, 46.dp)
+    val iconCorner = (iconSize * 0.24f).coerceIn(6.dp, 12.dp)
+    val badgeIconSize = (minCell * 0.15f).coerceIn(9.dp, 13.dp)
+    val labelGap = (tileHeight * 0.05f).coerceIn(2.dp, 6.dp)
+    val padH = (tileWidth * 0.06f).coerceIn(4.dp, 10.dp)
+    val padV = (tileHeight * 0.05f).coerceIn(3.dp, 8.dp)
     val labelFontSize = when {
-        tileWidth < 74.dp || tileHeight < 70.dp -> 10.sp
+        tileWidth < 74.dp || tileHeight < 66.dp -> 10.sp
         else -> 11.sp
     }
 
@@ -1027,13 +1030,12 @@ private fun AndroidApp6x3Tile(
 
     Box(
         modifier = modifier
-            .minimumInteractiveComponentSize()
             .koreConsoleFocusHalo(
                 focused = isFocused,
                 shape = tileShape,
                 accentColor = osAccent,
                 borderWidth = 2.dp,
-                focusedScale = 1.035f,
+                focusedScale = 1.03f,
                 restingBorderColor = restingBorder,
                 restingBorderWidth = 1.dp,
                 enableShimmer = false

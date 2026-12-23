@@ -118,9 +118,9 @@ fun computeExactFitConsoleGridSpec(
     gridSpacing: Dp,
     gridDensity: GridDensity
 ): ExactFitConsoleGridSpec {
-    val safeWidth = availableWidth.coerceAtLeast(160.dp)
-    // Reserve 6dp vertical breathing room so active 1.03x hover scaling never clips against container edges
-    val safeHeight = (availableHeight - 6.dp).coerceAtLeast(64.dp)
+    val safeWidth = (availableWidth - 16.dp).coerceAtLeast(160.dp)
+    // Reserve 12dp vertical breathing room so active 1.03x hover scaling never clips against container edges
+    val safeHeight = (availableHeight - 12.dp).coerceAtLeast(64.dp)
 
     val (minCardHeight, maxCardHeight) = when (gridDensity) {
         GridDensity.COMPACT -> 104.dp to 186.dp
@@ -357,7 +357,7 @@ internal fun ConsoleFolderGrid(
                     columns = GridCells.Fixed(searchColumns),
                     verticalArrangement = Arrangement.spacedBy(adaptiveLayout.gridSpacing),
                     horizontalArrangement = Arrangement.spacedBy(adaptiveLayout.gridSpacing),
-                    contentPadding = PaddingValues(bottom = 16.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("console_folders_grid")
@@ -603,7 +603,7 @@ internal fun ConsoleFolderGrid(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(vertical = 3.dp)
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
                         .let { base ->
                             if (totalPages > 1) {
                                 base.pointerInput(totalPages, currentPage, pageSize, consoleFolders.size) {
@@ -740,22 +740,28 @@ internal suspend fun scrollGridWithLookahead(
     columns: Int,
     movingDown: Boolean
 ) {
-    val visible = gridState.layoutInfo.visibleItemsInfo
+    val layoutInfo = gridState.layoutInfo
+    val visible = layoutInfo.visibleItemsInfo
     if (visible.isEmpty()) {
         gridState.animateScrollToItem(targetFlatIndex.coerceAtLeast(0))
         return
     }
+    val targetInfo = visible.firstOrNull { it.index == targetFlatIndex }
+    val viewportStart = layoutInfo.viewportStartOffset
+    val viewportEnd = layoutInfo.viewportEndOffset
+    val isFullyVisible = targetInfo != null &&
+        targetInfo.offset.y >= viewportStart &&
+        (targetInfo.offset.y + targetInfo.size.height) <= viewportEnd
+    if (isFullyVisible) return
+
     val firstVisible = visible.first().index
-    val lastVisible = visible.last().index
-    val margin = columns.coerceAtLeast(1)
-    if (movingDown && targetFlatIndex >= lastVisible - margin) {
-        val desiredTop = (firstVisible + columns).coerceAtMost(targetFlatIndex)
+    val cols = columns.coerceAtLeast(1)
+    val rowStart = (targetFlatIndex / cols) * cols
+    if (movingDown) {
+        val desiredTop = (firstVisible + cols).coerceAtMost(rowStart)
         gridState.animateScrollToItem(desiredTop.coerceAtLeast(0))
-    } else if (!movingDown && targetFlatIndex <= firstVisible + margin) {
-        val desiredTop = (targetFlatIndex - columns).coerceAtLeast(0)
-        gridState.animateScrollToItem(desiredTop)
-    } else if (targetFlatIndex < firstVisible || targetFlatIndex > lastVisible) {
-        gridState.animateScrollToItem((targetFlatIndex - columns).coerceAtLeast(0))
+    } else {
+        gridState.animateScrollToItem(rowStart.coerceAtLeast(0))
     }
 }
 

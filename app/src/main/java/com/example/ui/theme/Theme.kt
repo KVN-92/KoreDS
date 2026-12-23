@@ -21,7 +21,7 @@ fun accentColorForTab(tab: KoreTab): Color = when (tab) {
     KoreTab.HOME -> Color(0xFF00E5FF)               // Electric Cyan
     KoreTab.LOCAL_LIBRARY -> Color(0xFF818CF8)      // Royal Indigo
     KoreTab.ANDROID_APPS -> Color(0xFF10B981)       // Vivid Emerald
-    KoreTab.CLOUD_LIBRARY -> Color(0xFF38BDF8)      // Sky Blue
+    KoreTab.CLOUD_LIBRARY -> Color(0xFFF45BA5)      // Electric Magenta
     KoreTab.RETRO_ACHIEVEMENTS -> Color(0xFFFFB800) // Hardcore Gold
     KoreTab.DOWNLOADS -> Color(0xFFFF7849)          // Coral / Warm Orange
     KoreTab.SETTINGS -> Color(0xFFC084FC)           // Soft Lavender

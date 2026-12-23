@@ -57,13 +57,18 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -156,6 +161,7 @@ fun Modifier.koreConsoleFocusHalo(
     }
 
     this
+        .zIndex(if (focused) 1f else 0f)
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
@@ -170,30 +176,38 @@ fun Modifier.koreConsoleFocusHalo(
             } else {
                 Modifier.drawWithContent {
                     drawContent()
+                    val outline = shape.createOutline(size, layoutDirection, this)
                     val shimmerProgress = shimmerProgressState?.value
                     if (shimmerProgress != null) {
                         val bandWidth = size.width * 0.28f
                         val startX = shimmerProgress * size.width
-                        drawRect(
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    resolvedAccent.copy(alpha = 0.14f),
-                                    Color.White.copy(alpha = 0.16f),
-                                    resolvedAccent.copy(alpha = 0.08f),
-                                    Color.Transparent
-                                ),
-                                start = Offset(startX - bandWidth, 0f),
-                                end = Offset(startX + bandWidth, size.height)
+                        val clipPath = Path().apply { addOutline(outline) }
+                        clipPath(clipPath) {
+                            drawRect(
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        resolvedAccent.copy(alpha = 0.14f),
+                                        Color.White.copy(alpha = 0.16f),
+                                        resolvedAccent.copy(alpha = 0.08f),
+                                        Color.Transparent
+                                    ),
+                                    start = Offset(startX - bandWidth, 0f),
+                                    end = Offset(startX + bandWidth, size.height)
+                                )
                             )
+                        }
+                    }
+                    val strokeWidthPx = borderWidth.toPx()
+                    val halfStroke = strokeWidthPx / 2f
+                    val strokeAlpha = breathingAlphaState?.value ?: 1f
+                    inset(halfStroke, halfStroke, halfStroke, halfStroke) {
+                        drawOutline(
+                            outline = shape.createOutline(size, layoutDirection, this),
+                            color = resolvedAccent.copy(alpha = strokeAlpha),
+                            style = Stroke(width = strokeWidthPx)
                         )
                     }
-                    val strokeAlpha = breathingAlphaState?.value ?: 1f
-                    drawOutline(
-                        outline = shape.createOutline(size, layoutDirection, this),
-                        color = resolvedAccent.copy(alpha = strokeAlpha),
-                        style = Stroke(width = borderWidth.toPx())
-                    )
                 }
             }
         )

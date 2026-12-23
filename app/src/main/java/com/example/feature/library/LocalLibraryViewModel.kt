@@ -622,23 +622,6 @@ class LocalLibraryViewModel(
             } else if (romFingerprint.isNotBlank() && current.lastRomFingerprint.isBlank()) {
                 preferences.setLastRomFingerprint(romFingerprint)
             }
-
-            val updatesDir = KoreWorkspaceManager.updatesDirForRoot(current.workspaceRootPath)
-            val apkFingerprint = scanner.computeUpdatesApkFingerprint(updatesDir.absolutePath)
-            if (apkFingerprint.isNotBlank() &&
-                apkFingerprint != current.lastUpdatesFingerprint
-            ) {
-                val latestApk = withContext(Dispatchers.IO) {
-                    scanner.findUpdateApks(updatesDir.absolutePath).firstOrNull()
-                }
-                if (latestApk != null) {
-                    _pendingChangePrompt.value = PendingLibraryChangePrompt.NewUpdateApkDetected(
-                        apkFilePath = latestApk.absolutePath,
-                        apkFileName = latestApk.name,
-                        fingerprint = apkFingerprint
-                    )
-                }
-            }
         }
     }
 

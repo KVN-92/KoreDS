@@ -43,7 +43,7 @@
       <stop offset="0%" stop-color="#00E5FF"/>
       <stop offset="17%" stop-color="#818CF8"/>
       <stop offset="33%" stop-color="#10B981"/>
-      <stop offset="50%" stop-color="#38BDF8"/>
+      <stop offset="50%" stop-color="#F45BA5"/>
       <stop offset="67%" stop-color="#FFB800"/>
       <stop offset="83%" stop-color="#FF7849"/>
       <stop offset="100%" stop-color="#C084FC"/>
@@ -129,7 +129,7 @@
       <rect x="52" y="104" width="122" height="22" rx="6" fill="url(#glassCard)" stroke="#FFFFFF" stroke-opacity="0.10"/>
       <rect x="60" y="112" width="60" height="6" rx="3" fill="#10B981" fill-opacity="0.65"/>
       <rect x="182" y="104" width="122" height="22" rx="6" fill="url(#glassCard)" stroke="#FFFFFF" stroke-opacity="0.10"/>
-      <rect x="190" y="112" width="74" height="6" rx="3" fill="#38BDF8" fill-opacity="0.60"/>
+      <rect x="190" y="112" width="74" height="6" rx="3" fill="#F45BA5" fill-opacity="0.60"/>
 
       <!-- Clamshell Hinge -->
       <rect x="46" y="148" width="264" height="10" rx="5" fill="#0B1220" stroke="#334155" stroke-width="1"/>
@@ -198,7 +198,7 @@
         <circle cx="170" cy="230" r="4" fill="#10B981"/>
         <text x="180" y="234" fill="#CBD5E1">Apps</text>
 
-        <circle cx="244" cy="230" r="4" fill="#38BDF8"/>
+        <circle cx="244" cy="230" r="4" fill="#F45BA5"/>
         <text x="254" y="234" fill="#CBD5E1">Cloud</text>
 
         <circle cx="322" cy="230" r="4" fill="#FFB800"/>

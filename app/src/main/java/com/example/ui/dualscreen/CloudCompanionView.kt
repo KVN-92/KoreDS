@@ -78,10 +78,9 @@ import com.example.data.remote.RommPlatform
 import com.example.data.remote.RommRomItem
 import com.example.model.ConsoleCatalog
 import com.example.ui.theme.AlertCrimson
-import com.example.ui.theme.CloudEmerald
+import com.example.ui.theme.LocalKoreOsTheme
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.consoleAccentColor
 import java.util.Locale
 
 /**
@@ -111,6 +110,8 @@ fun CloudCompanionView(
     onFinishTouchEditing: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val cloudAccent = LocalKoreOsTheme.current.accent
+
     if (!isRommConfigured) {
         val clipboardManager = LocalClipboardManager.current
         val keyboardController = LocalSoftwareKeyboardController.current
@@ -146,7 +147,7 @@ fun CloudCompanionView(
                 .clip(RoundedCornerShape(14.dp))
                 .testTag("companion_cloud_touch_login")
         ) {
-            BlurredArtworkBackdrop(artModel = null, accentColor = CloudEmerald)
+            BlurredArtworkBackdrop(artModel = null, accentColor = cloudAccent)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -155,7 +156,7 @@ fun CloudCompanionView(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 CompanionGlassCard(
-                    accentColor = CloudEmerald,
+                    accentColor = cloudAccent,
                     borderAccentAlpha = 0.36f,
                     contentPadding = PaddingValues(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -168,7 +169,7 @@ fun CloudCompanionView(
                         Icon(
                             imageVector = Icons.Default.Cloud,
                             contentDescription = null,
-                            tint = CloudEmerald,
+                            tint = cloudAccent,
                             modifier = Modifier.size(20.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
@@ -193,7 +194,7 @@ fun CloudCompanionView(
                         testTagFor = {
                             if (it == RommAuthMode.OAUTH) "companion_cloud_mode_oauth" else "companion_cloud_mode_token"
                         },
-                        accentColor = CloudEmerald,
+                        accentColor = cloudAccent,
                         height = 32.dp
                     )
 
@@ -318,8 +319,8 @@ fun CloudCompanionView(
                                 onLogin(baseUrl, authMode, username, password, apiToken)
                             }
                         },
-                        containerColor = CloudEmerald,
-                        contentColor = Color(0xFF04140D),
+                        containerColor = cloudAccent,
+                        contentColor = Color(0xFF14050C),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("companion_cloud_connect_button")
@@ -330,11 +331,7 @@ fun CloudCompanionView(
         return
     }
 
-    val romAccent = highlightedRom?.let { rom ->
-        consoleAccentColor(ConsoleCatalog.getBySlug(rom.mappedLocalSlug)?.accentColorHex ?: 0xFF00E676)
-    } ?: highlightedPlatform?.let { platform ->
-        consoleAccentColor(ConsoleCatalog.getBySlug(platform.mappedLocalSlug)?.accentColorHex ?: 0xFF00E676)
-    } ?: CloudEmerald
+    val romAccent = cloudAccent
 
     Box(
         modifier = modifier
@@ -387,16 +384,16 @@ fun CloudCompanionView(
                         if (isDownloadedLocally) {
                             Surface(
                                 shape = CircleShape,
-                                color = CloudEmerald.copy(alpha = 0.16f),
-                                border = BorderStroke(1.dp, CloudEmerald.copy(alpha = 0.45f))
+                                color = cloudAccent.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, cloudAccent.copy(alpha = 0.45f))
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
-                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = CloudEmerald, modifier = Modifier.size(11.dp))
-                                    Text("Saved", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold), color = CloudEmerald)
+                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = cloudAccent, modifier = Modifier.size(11.dp))
+                                    Text("Saved", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold), color = cloudAccent)
                                 }
                             }
                         } else if (isDownloading && activeTask != null) {
@@ -405,7 +402,7 @@ fun CloudCompanionView(
                                     "Downloading ${(activeTask.progressFraction * 100).toInt()}%"
                                 } else "Queued",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                color = CloudEmerald
+                                color = cloudAccent
                             )
                         }
                     }
@@ -591,12 +588,12 @@ fun CloudCompanionView(
                                     fontWeight = FontWeight.Black,
                                     fontFeatureSettings = "tnum"
                                 ),
-                                color = CloudEmerald
+                                color = cloudAccent
                             )
                         }
                         CompanionCapsuleProgressBar(
                             progress = syncRatio,
-                            accentColor = CloudEmerald,
+                            accentColor = cloudAccent,
                             height = 9.dp
                         )
                     }
@@ -608,7 +605,7 @@ fun CloudCompanionView(
                         CompanionMetricTile(
                             label = "Local ROMs",
                             value = localCount.toString(),
-                            accent = CloudEmerald,
+                            accent = cloudAccent,
                             modifier = Modifier.weight(1f)
                         )
                         CompanionMetricTile(
@@ -643,7 +640,7 @@ fun CloudCompanionView(
                 }
             } else {
                 CompanionGlassCard(
-                    accentColor = CloudEmerald,
+                    accentColor = cloudAccent,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)

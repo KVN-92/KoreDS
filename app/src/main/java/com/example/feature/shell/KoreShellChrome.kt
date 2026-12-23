@@ -32,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Icon
@@ -70,6 +71,7 @@ import com.example.core.plugins.KoreTab
 import com.example.core.plugins.KoreTabDescriptor
 import com.example.data.local.FaceButtonLayout
 import com.example.system.DeviceQuickStatus
+import com.example.ui.components.KoreConsoleIconPill
 import com.example.ui.components.KorePercentageBatteryIcon
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.CloudEmerald
@@ -345,8 +347,16 @@ fun KoreUnifiedSlimTopBar(
             val maxW = constraints.maxWidth
             val minGap = 8.dp.roundToPx()
             val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val maxLeadingW = (maxW * 0.26f).toInt().coerceAtLeast(88.dp.roundToPx()).coerceAtMost(maxW)
 
-            val leadingPlaceable = measurables[0].measure(loose)
+            val leadingPlaceable = measurables[0].measure(
+                Constraints(
+                    minWidth = 0,
+                    maxWidth = maxLeadingW,
+                    minHeight = 0,
+                    maxHeight = constraints.maxHeight
+                )
+            )
             val trailingPlaceable = measurables[2].measure(loose)
 
             val leftOccupied = if (leadingPlaceable.width > 0) leadingPlaceable.width + minGap else 0
@@ -385,6 +395,47 @@ fun KoreUnifiedSlimTopBar(
                 )
             }
         }
+    }
+}
+
+@Composable
+fun TopBarConsoleTitle(
+    title: String,
+    accent: Color,
+    backButtonTestTag: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        KoreConsoleIconPill(
+            icon = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = "Back",
+            onClick = onBack,
+            size = 26.dp,
+            iconSize = 15.dp,
+            tint = Color.White,
+            accentColor = accent,
+            modifier = Modifier.testTag(backButtonTestTag)
+        )
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .background(accent, CircleShape)
+        )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = FontWeight.Bold
+            ),
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("top_bar_console_title")
+        )
     }
 }
 

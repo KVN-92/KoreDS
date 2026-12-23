@@ -312,6 +312,7 @@ fun GamePosterCard(
     modifier: Modifier = Modifier,
     uiSoundsEnabled: Boolean = true,
     pureArtMode: Boolean = false,
+    cardHeight: Dp? = null,
     onFocused: () -> Unit,
     onClick: () -> Unit
 ) {
@@ -336,6 +337,7 @@ fun GamePosterCard(
 
     Card(
         modifier = modifier
+            .then(if (cardHeight != null) Modifier.fillMaxWidth().height(cardHeight) else Modifier)
             .graphicsLayer {
                 val pressedScale = if (isPressed) 0.97f else 1f
                 scaleX = pressedScale
@@ -344,7 +346,7 @@ fun GamePosterCard(
             .koreConsoleFocusHalo(
                 focused = active,
                 shape = cardShape,
-                focusedScale = 1.035f,
+                focusedScale = 1.03f,
                 restingBorderColor = Color.White.copy(alpha = 0.12f)
             )
             .testTag("game_card_${game.id.hashCode()}")
@@ -364,11 +366,17 @@ fun GamePosterCard(
         colors = CardDefaults.cardColors(containerColor = KoreConsoleTokens.GlassTop.copy(alpha = 0.80f)),
         border = null
     ) {
-        Column {
+        Column(modifier = if (cardHeight != null) Modifier.fillMaxSize() else Modifier) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio((consoleSystem?.posterAspectRatio ?: 1f).coerceIn(0.68f, 1.15f))
+                    .then(
+                        if (cardHeight != null) {
+                            Modifier.weight(1f)
+                        } else {
+                            Modifier.aspectRatio((consoleSystem?.posterAspectRatio ?: 1f).coerceIn(0.68f, 1.15f))
+                        }
+                    )
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(accent.copy(alpha = 0.22f), ObsidianDeck)
@@ -480,47 +488,53 @@ fun GamePosterCard(
             }
 
             if (!renderPureArtOnly) {
+                val compactFooter = cardHeight != null && cardHeight < 155.dp
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 9.dp)
+                        .padding(
+                            horizontal = if (compactFooter) 7.dp else 10.dp,
+                            vertical = if (compactFooter) 4.dp else 9.dp
+                        )
                 ) {
                     Text(
                         text = game.displayTitle,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = if (compactFooter) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 2,
+                        maxLines = if (compactFooter) 1 else 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val playTimeLabel = com.example.system.PlaytimeTracker.formatPlayTime(game.totalPlayTimeMs)
-                        val subtitleStat = when {
-                            playTimeLabel.isNotBlank() && game.launchCount > 0 -> "$playTimeLabel • ${game.launchCount}x"
-                            playTimeLabel.isNotBlank() -> playTimeLabel
-                            game.launchCount > 0 -> "${game.launchCount}x played"
-                            else -> formatBytes(game.fileSizeBytes)
+                    if (!compactFooter) {
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val playTimeLabel = com.example.system.PlaytimeTracker.formatPlayTime(game.totalPlayTimeMs)
+                            val subtitleStat = when {
+                                playTimeLabel.isNotBlank() && game.launchCount > 0 -> "$playTimeLabel • ${game.launchCount}x"
+                                playTimeLabel.isNotBlank() -> playTimeLabel
+                                game.launchCount > 0 -> "${game.launchCount}x played"
+                                else -> formatBytes(game.fileSizeBytes)
+                            }
+                            Text(
+                                text = subtitleStat,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (game.launchCount > 0 || playTimeLabel.isNotBlank()) CloudEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = game.consoleSlug.uppercase(Locale.US),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accent,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
-                        Text(
-                            text = subtitleStat,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (game.launchCount > 0 || playTimeLabel.isNotBlank()) CloudEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = game.consoleSlug.uppercase(Locale.US),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = accent,
-                            maxLines = 1,
-                            softWrap = false
-                        )
                     }
                 }
             }

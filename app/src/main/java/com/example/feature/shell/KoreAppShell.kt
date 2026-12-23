@@ -922,22 +922,6 @@ fun MainAppDeck(
             Column(
                 modifier = contentModifier.padding(bottom = if (showBottomPromptBar) 28.dp else 0.dp)
             ) {
-                AnimatedVisibility(
-                    visible = availableRelease != null &&
-                        availableRelease.tagName != settings.dismissedUpdateTag &&
-                        !shellState.showEmulatorManager
-                ) {
-                    availableRelease?.let { release ->
-                        GitHubUpdateBanner(
-                            release = release,
-                            apkDownloadState = settingsState.apkDownloadState,
-                            onViewUpdate = settingsViewModel::openUpdateDialog,
-                            onDismissForBuild = { settingsViewModel.dismissUpdateForTag(release.tagName) },
-                            horizontalPadding = adaptiveLayout.screenHorizontalPadding
-                        )
-                    }
-                }
-
                 val idleStageGridNav = remember { MutableSharedFlow<GridNavEvent>() }
                 val stageGridNav = if (
                     hasInlineModal &&
@@ -1756,23 +1740,48 @@ fun MainAppDeck(
                 Column(
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    KoreUnifiedSlimTopBar(
-                        tabs = shellState.tabs,
-                        currentTab = shellState.currentTab,
-                        inputMode = shellState.activeInputMode,
-                        pageBadgeText = if (shellState.currentTab == KoreTab.LOCAL_LIBRARY) {
-                            libraryConsolePageInfo?.let { (cur, tot) -> "Page $cur / $tot" }
-                        } else {
-                            null
-                        },
-                        showSingleScreenUtilities = !isAnyDualCompanionVisible,
-                        deviceQuickStatus = shellState.deviceQuickStatus,
-                        batteryPercent = settingsState.hardwareTelemetry.batteryPercent,
-                        isBatteryCharging = settingsState.hardwareTelemetry.isCharging,
-                        buttonLayout = settings.buttonLayout,
-                        onSelectTab = selectTabCoordinated,
-                        hasActiveDownloadsOrJobs = hasActiveDownloadsOrJobs,
-                        leadingActions = if (shellState.currentTab == KoreTab.HOME) {
+                    val selectedCloudPlatform = cloudState.selectedPlatform
+                    val activeLibraryConsoleHeader: Triple<String, Color, () -> Unit>? = remember(
+                        shellState.currentTab,
+                        isShowingGameGrid,
+                        libraryState.selectedConsoleSlug,
+                        libraryState.activeShelf,
+                        libraryState.collections,
+                        selectedCloudPlatform,
+                        osAccent
+                    ) {
+                        when {
+                            shellState.currentTab == KoreTab.LOCAL_LIBRARY && isShowingGameGrid -> {
+                                val slug = libraryState.selectedConsoleSlug
+                                val system = slug?.let { ConsoleCatalog.getBySlug(it) }
+                                val title = when {
+                                    system != null -> system.displayName
+                                    slug != null -> slug.uppercase()
+                                    libraryState.activeShelf is LibraryShelf.Favorites -> "Favorites"
+                                    libraryState.activeShelf is LibraryShelf.ContinuePlaying -> "Continue Playing"
+                                    libraryState.activeShelf is LibraryShelf.CustomCollection -> {
+                                        val cid = (libraryState.activeShelf as LibraryShelf.CustomCollection).collectionId
+                                        libraryState.collections.firstOrNull { it.id == cid }?.name ?: "Collection"
+                                    }
+                                    else -> "Games"
+                                }
+                                val accent = when {
+                                    system != null -> consoleAccentColor(system.accentColorHex)
+                                    else -> osAccent
+                                }
+                                Triple(title, accent) {
+                                    libraryViewModel.closeConsoleFolder(raViewModel::clearLocalGamePreview)
+                                }
+                            }
+                            shellState.currentTab == KoreTab.CLOUD_LIBRARY && selectedCloudPlatform != null -> {
+                                Triple(selectedCloudPlatform.name, osAccent) { cloudViewModel.closePlatform() }
+                            }
+                            else -> null
+                        }
+                    }
+
+                    val topBarLeadingActions: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? =
+                        if (shellState.currentTab == KoreTab.HOME) {
                             {
                                 HomeTopBarActions(
                                     isSearchVisible = isHomeSearchBarVisible,
@@ -1793,9 +1802,38 @@ fun MainAppDeck(
                                     onToggleEditMode = homeHubActions.onToggleEditMode
                                 )
                             }
+                        } else if (activeLibraryConsoleHeader != null) {
+                            val (consoleTitle, consoleAccent, onBackAction) = activeLibraryConsoleHeader
+                            val backTag = if (shellState.currentTab == KoreTab.CLOUD_LIBRARY) {
+                                "cloud_back_button"
+                            } else {
+                                "back_to_consoles_button"
+                            }
+                            {
+                                TopBarConsoleTitle(
+                                    title = consoleTitle,
+                                    accent = consoleAccent,
+                                    backButtonTestTag = backTag,
+                                    onBack = onBackAction
+                                )
+                            }
                         } else {
                             null
                         }
+
+                    KoreUnifiedSlimTopBar(
+                        tabs = shellState.tabs,
+                        currentTab = shellState.currentTab,
+                        inputMode = shellState.activeInputMode,
+                        pageBadgeText = null,
+                        showSingleScreenUtilities = !isAnyDualCompanionVisible,
+                        deviceQuickStatus = shellState.deviceQuickStatus,
+                        batteryPercent = settingsState.hardwareTelemetry.batteryPercent,
+                        isBatteryCharging = settingsState.hardwareTelemetry.isCharging,
+                        buttonLayout = settings.buttonLayout,
+                        onSelectTab = selectTabCoordinated,
+                        hasActiveDownloadsOrJobs = hasActiveDownloadsOrJobs,
+                        leadingActions = topBarLeadingActions
                     )
                     mainContentBody(
                         Modifier

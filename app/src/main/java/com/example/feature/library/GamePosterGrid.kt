@@ -285,168 +285,140 @@ internal fun ColumnScope.GamePosterGrid(
         }
     }
 
-    Spacer(modifier = Modifier.height(4.dp))
+    Spacer(modifier = Modifier.height(2.dp))
     val osAccent = com.example.ui.theme.LocalKoreOsTheme.current.accent
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = com.example.ui.components.KoreConsoleTokens.GlassTop.copy(alpha = 0.72f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
-        modifier = Modifier.fillMaxWidth()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        Text(
+            text = headerSubtitle,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum"
+            ),
+            color = accent.copy(alpha = 0.88f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Spacer(modifier = Modifier.weight(1f))
+
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 38.dp)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                com.example.ui.components.KoreConsoleIconPill(
-                    icon = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.legend_back),
-                    onClick = onCloseConsole,
-                    size = 32.dp,
-                    iconSize = 16.dp,
-                    tint = Color.White,
+            KoreCompactSearchToggleButton(
+                isExpanded = isConsoleSearchExpanded,
+                hasActiveQuery = consoleSearchQuery.isNotBlank(),
+                onToggle = {
+                    val next = !(isConsoleSearchExpanded || consoleSearchQuery.isNotBlank())
+                    isConsoleSearchExpanded = next
+                    if (!next) consoleSearchQuery = ""
+                },
+                testTag = "console_search_toggle_button",
+                contentDescription = "Search games in $headerTitle",
+                accentColor = osAccent
+            )
+
+            com.example.ui.components.KoreConsolePill(
+                label = sortOrder.shortLabel,
+                icon = Icons.AutoMirrored.Filled.Sort,
+                accentColor = osAccent,
+                height = 28.dp,
+                onClick = { onSortOrderChanged(sortOrder.next()) },
+                modifier = Modifier.testTag("console_sort_cycle_button")
+            )
+
+            if (activeConsoleGames.isNotEmpty()) {
+                com.example.ui.components.KoreConsolePill(
+                    label = if (isMultiSelectMode) "Select (${selectedGameIds.size})" else "Select",
+                    icon = if (isMultiSelectMode) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+                    selected = isMultiSelectMode,
                     accentColor = osAccent,
-                    modifier = Modifier.testTag("back_to_consoles_button")
+                    height = 28.dp,
+                    onClick = {
+                        isMultiSelectMode = !isMultiSelectMode
+                        if (!isMultiSelectMode) selectedGameIds = emptySet()
+                    },
+                    modifier = Modifier.testTag("console_multi_select_toggle_button")
                 )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = headerTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = headerSubtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                KoreCompactSearchToggleButton(
-                    isExpanded = isConsoleSearchExpanded,
-                    hasActiveQuery = consoleSearchQuery.isNotBlank(),
-                    onToggle = {
-                        val next = !(isConsoleSearchExpanded || consoleSearchQuery.isNotBlank())
-                        isConsoleSearchExpanded = next
-                        if (!next) consoleSearchQuery = ""
-                    },
-                    testTag = "console_search_toggle_button",
-                    contentDescription = "Search games in $headerTitle",
-                    accentColor = osAccent
-                )
-
-                com.example.ui.components.KoreConsolePill(
-                    label = sortOrder.shortLabel,
-                    icon = Icons.AutoMirrored.Filled.Sort,
-                    accentColor = osAccent,
-                    height = 30.dp,
-                    onClick = { onSortOrderChanged(sortOrder.next()) },
-                    modifier = Modifier.testTag("console_sort_cycle_button")
-                )
-
-                if (activeConsoleGames.isNotEmpty()) {
-                    com.example.ui.components.KoreConsolePill(
-                        label = if (isMultiSelectMode) "Select (${selectedGameIds.size})" else "Select",
-                        icon = if (isMultiSelectMode) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
-                        selected = isMultiSelectMode,
+            if (!isDualCompanionVisible) {
+                if (activeConsoleGames.size > 1) {
+                    com.example.ui.components.KoreConsoleIconPill(
+                        icon = Icons.Default.Casino,
+                        contentDescription = "Surprise Me",
+                        onClick = onSurpriseMe,
+                        size = 28.dp,
+                        iconSize = 15.dp,
                         accentColor = osAccent,
-                        height = 30.dp,
-                        onClick = {
-                            isMultiSelectMode = !isMultiSelectMode
-                            if (!isMultiSelectMode) selectedGameIds = emptySet()
-                        },
-                        modifier = Modifier.testTag("console_multi_select_toggle_button")
+                        modifier = Modifier.testTag("console_surprise_me_button")
                     )
                 }
-
-                if (!isDualCompanionVisible) {
-                    if (activeConsoleGames.size > 1) {
+                if (system?.isVirtualAndroid == true) {
+                    com.example.ui.components.KoreConsolePill(
+                        label = stringResource(R.string.local_add_android_games),
+                        icon = Icons.Default.Android,
+                        selected = true,
+                        accentColor = osAccent,
+                        height = 28.dp,
+                        onClick = onOpenAndroidPicker
+                    )
+                } else if (selectedConsoleSlug != null) {
+                    com.example.ui.components.KoreConsoleIconPill(
+                        icon = Icons.Default.Image,
+                        contentDescription = stringResource(R.string.game_custom_console_cover),
+                        onClick = onPickCustomCover,
+                        size = 28.dp,
+                        iconSize = 15.dp,
+                        accentColor = osAccent,
+                        modifier = Modifier.testTag("custom_console_cover_button")
+                    )
+                    com.example.ui.components.KoreConsoleIconPill(
+                        icon = Icons.Default.Tune,
+                        contentDescription = stringResource(R.string.game_change_emulator),
+                        onClick = onOpenConsoleEmulatorDialog,
+                        size = 28.dp,
+                        iconSize = 15.dp,
+                        accentColor = osAccent,
+                        modifier = Modifier.testTag("console_emulator_preset_button")
+                    )
+                    com.example.ui.components.KoreConsoleIconPill(
+                        icon = Icons.Default.Mic,
+                        contentDescription = stringResource(R.string.voice_search_cd),
+                        onClick = onVoiceSearchClick,
+                        size = 28.dp,
+                        iconSize = 15.dp,
+                        selected = voiceSearchState is VoiceSearchState.Listening,
+                        accentColor = osAccent,
+                        modifier = Modifier.testTag("console_voice_search_button")
+                    )
+                    if (scrapeProgress.isScraping) {
                         com.example.ui.components.KoreConsoleIconPill(
-                            icon = Icons.Default.Casino,
-                            contentDescription = "Surprise Me",
-                            onClick = onSurpriseMe,
-                            size = 32.dp,
-                            iconSize = 16.dp,
-                            accentColor = osAccent,
-                            modifier = Modifier.testTag("console_surprise_me_button")
+                            icon = Icons.Default.Close,
+                            contentDescription = "Cancel Scrape",
+                            onClick = onCancelScrape,
+                            size = 28.dp,
+                            iconSize = 15.dp,
+                            tint = MaterialTheme.colorScheme.error,
+                            accentColor = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.testTag("console_cancel_scrape_button")
                         )
-                    }
-                    if (system?.isVirtualAndroid == true) {
-                        com.example.ui.components.KoreConsolePill(
-                            label = stringResource(R.string.local_add_android_games),
-                            icon = Icons.Default.Android,
-                            selected = true,
-                            accentColor = osAccent,
-                            height = 30.dp,
-                            onClick = onOpenAndroidPicker
-                        )
-                    } else if (selectedConsoleSlug != null) {
+                    } else {
                         com.example.ui.components.KoreConsoleIconPill(
-                            icon = Icons.Default.Image,
-                            contentDescription = stringResource(R.string.game_custom_console_cover),
-                            onClick = onPickCustomCover,
-                            size = 32.dp,
-                            iconSize = 16.dp,
+                            icon = Icons.Default.ImageSearch,
+                            contentDescription = stringResource(R.string.local_scrape_art),
+                            onClick = onScrapeConsole,
+                            size = 28.dp,
+                            iconSize = 15.dp,
                             accentColor = osAccent,
-                            modifier = Modifier.testTag("custom_console_cover_button")
+                            modifier = Modifier.testTag("scrape_console_button")
                         )
-                        com.example.ui.components.KoreConsoleIconPill(
-                            icon = Icons.Default.Tune,
-                            contentDescription = stringResource(R.string.game_change_emulator),
-                            onClick = onOpenConsoleEmulatorDialog,
-                            size = 32.dp,
-                            iconSize = 16.dp,
-                            accentColor = osAccent,
-                            modifier = Modifier.testTag("console_emulator_preset_button")
-                        )
-                        com.example.ui.components.KoreConsoleIconPill(
-                            icon = Icons.Default.Mic,
-                            contentDescription = stringResource(R.string.voice_search_cd),
-                            onClick = onVoiceSearchClick,
-                            size = 32.dp,
-                            iconSize = 16.dp,
-                            selected = voiceSearchState is VoiceSearchState.Listening,
-                            accentColor = osAccent,
-                            modifier = Modifier.testTag("console_voice_search_button")
-                        )
-                        if (scrapeProgress.isScraping) {
-                            com.example.ui.components.KoreConsoleIconPill(
-                                icon = Icons.Default.Close,
-                                contentDescription = "Cancel Scrape",
-                                onClick = onCancelScrape,
-                                size = 32.dp,
-                                iconSize = 16.dp,
-                                tint = MaterialTheme.colorScheme.error,
-                                accentColor = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.testTag("console_cancel_scrape_button")
-                            )
-                        } else {
-                            com.example.ui.components.KoreConsoleIconPill(
-                                icon = Icons.Default.ImageSearch,
-                                contentDescription = stringResource(R.string.local_scrape_art),
-                                onClick = onScrapeConsole,
-                                size = 32.dp,
-                                iconSize = 16.dp,
-                                accentColor = osAccent,
-                                modifier = Modifier.testTag("scrape_console_button")
-                            )
-                        }
                     }
                 }
             }
@@ -553,7 +525,7 @@ internal fun ColumnScope.GamePosterGrid(
         }
     }
 
-    Spacer(modifier = Modifier.height(6.dp))
+    Spacer(modifier = Modifier.height(2.dp))
 
     if (activeConsoleGames.isEmpty()) {
         Surface(
@@ -618,7 +590,13 @@ internal fun ColumnScope.GamePosterGrid(
                 .weight(1f)
                 .fillMaxWidth()
         ) {
-            val columns = maxOf(1, (maxWidth / adaptiveLayout.gameMinCellWidth).toInt())
+            val columns = if (maxWidth >= 500.dp) 5 else 3
+            val targetRows = 2
+            val hPadding = 10.dp
+            val vPadding = 8.dp
+            val gridSpacing = 10.dp
+            val cardHeight = ((maxHeight - vPadding * 2 - gridSpacing * (targetRows - 1)) / targetRows.toFloat())
+                .coerceIn(92.dp, 220.dp)
             val latestColumns by rememberUpdatedState(columns)
 
             val cornerOverlap by remember(activeConsoleGames, highlightedGame?.id, columns) {
@@ -711,7 +689,7 @@ internal fun ColumnScope.GamePosterGrid(
                             }
                         }
                         GridNavEvent.PAGE_UP -> {
-                            val nextIdx = (currentIndex - cols * 3).coerceAtLeast(0)
+                            val nextIdx = (currentIndex - cols * targetRows).coerceAtLeast(0)
                             if (nextIdx == currentIndex) {
                                 HapticHelper.performBoundaryThud(context, latestHaptics)
                             } else {
@@ -721,7 +699,7 @@ internal fun ColumnScope.GamePosterGrid(
                             }
                         }
                         GridNavEvent.PAGE_DOWN -> {
-                            val nextIdx = (currentIndex + cols * 3).coerceAtMost(lastIndex)
+                            val nextIdx = (currentIndex + cols * targetRows).coerceAtMost(lastIndex)
                             if (nextIdx == currentIndex) {
                                 HapticHelper.performBoundaryThud(context, latestHaptics)
                             } else {
@@ -734,7 +712,7 @@ internal fun ColumnScope.GamePosterGrid(
                 }
             }
 
-            // L2 / R2 A-Z Quick Letter Jump
+            // L1 / R1 A-Z Quick Letter Jump
             LaunchedEffect(letterJumpEvents, memoryKey) {
                 letterJumpEvents.collect { delta ->
                     val games = latestGames
@@ -760,9 +738,9 @@ internal fun ColumnScope.GamePosterGrid(
             LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Fixed(columns),
-                verticalArrangement = Arrangement.spacedBy(adaptiveLayout.gridSpacing),
-                horizontalArrangement = Arrangement.spacedBy(adaptiveLayout.gridSpacing),
-                contentPadding = PaddingValues(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(gridSpacing),
+                horizontalArrangement = Arrangement.spacedBy(gridSpacing),
+                contentPadding = PaddingValues(horizontal = hPadding, vertical = vPadding),
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag("console_games_grid")
@@ -778,6 +756,7 @@ internal fun ColumnScope.GamePosterGrid(
                             hapticsEnabled = hapticsEnabled,
                             uiSoundsEnabled = uiSoundsEnabled,
                             pureArtMode = isDualCompanionVisible,
+                            cardHeight = cardHeight,
                             onFocused = { onGameFocused(game) },
                             onClick = {
                                 if (isMultiSelectMode) {
