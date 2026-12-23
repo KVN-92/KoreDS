@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -42,6 +43,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +54,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -82,6 +86,7 @@ import com.example.feature.home.HomeHubSheet
 import com.example.feature.home.HomeHubUiState
 import com.example.feature.home.HomeHubViewModel
 import com.example.feature.home.HomeScreen
+import com.example.feature.home.HomeTopBarActions
 import com.example.feature.home.toHomeHubActions
 import com.example.feature.library.CollectionsManagerDialog
 import com.example.feature.library.LibraryShelf
@@ -104,12 +109,16 @@ import com.example.ui.adaptive.computeAdaptiveLayout
 import com.example.ui.components.FloatingCornerPromptsOverlay
 import com.example.ui.components.GitHubUpdateBanner
 import com.example.ui.components.GitHubUpdateDialog
+import com.example.ui.components.KoreAtmosphericBackdrop
+import com.example.ui.components.KoreConsoleBootOverlay
 import com.example.ui.components.LocalTopScreenModalHost
 import com.example.ui.components.TopScreenModalHostState
 import com.example.ui.components.TopScreenModalOverlayHost
 import com.example.ui.screens.CloudLibraryScreen
 import com.example.ui.screens.RetroAchievementsScreen
 import com.example.ui.theme.KoreCyan
+import com.example.ui.theme.LocalKoreOsTheme
+import com.example.ui.theme.consoleAccentColor
 import java.io.File
 import kotlinx.coroutines.flow.MutableSharedFlow
 
@@ -182,6 +191,7 @@ fun PrimaryDisplayHost(
         } else {
             WindowInsets.safeDrawing
         }
+        var showBootOverlay by rememberSaveable { mutableStateOf(true) }
 
         when {
             usePhysicalHardwareDualScreen && swapActive -> {
@@ -541,6 +551,13 @@ fun PrimaryDisplayHost(
                 )
             }
         }
+
+        KoreConsoleBootOverlay(
+            visible = showBootOverlay,
+            accent = LocalKoreOsTheme.current.accent,
+            reduceMotion = settings.reduceMotion,
+            onFinished = { showBootOverlay = false }
+        )
     }
 }
 
@@ -636,7 +653,17 @@ fun MainAppDeck(
     }
 
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val shellState by shellViewModel.uiState.collectAsStateWithLifecycle()
+    var isHomeSearchBarVisible by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(shellState.currentTab) {
+        if (shellState.currentTab != KoreTab.HOME) {
+            isHomeSearchBarVisible = false
+        }
+    }
+
     val libraryState by libraryViewModel.uiState.collectAsStateWithLifecycle()
     val cloudState by cloudViewModel.uiState.collectAsStateWithLifecycle()
     val raState by raViewModel.uiState.collectAsStateWithLifecycle()
@@ -751,7 +778,7 @@ fun MainAppDeck(
 
     BoxWithConstraints(
         modifier = modifier
-            .background(MaterialTheme.colorScheme.background)
+            .background(Color.Transparent)
             .testTag("main_app_deck")
     ) {
         val adaptiveLayout = computeAdaptiveLayout(
@@ -762,6 +789,7 @@ fun MainAppDeck(
             splitSimulatorActive = useSplitDualScreen
         )
 
+        val osAccent = LocalKoreOsTheme.current.accent
         val isAnyDualCompanionVisible = isDualScreenActive
         val topScreenModalHost = remember { TopScreenModalHostState() }
         val hasInlineModal = topScreenModalHost.hasActiveModals
@@ -780,10 +808,14 @@ fun MainAppDeck(
         val isShowingGameGrid = libraryState.selectedConsoleSlug != null ||
             libraryState.activeShelf != LibraryShelf.AllConsoles
         var libraryConsolePageInfo by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+        var androidAppsPageInfo by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
         LaunchedEffect(shellState.currentTab, isShowingGameGrid) {
             if (shellState.currentTab != KoreTab.LOCAL_LIBRARY || isShowingGameGrid) {
                 libraryConsolePageInfo = null
+            }
+            if (shellState.currentTab != KoreTab.ANDROID_APPS) {
+                androidAppsPageInfo = null
             }
         }
 
@@ -815,8 +847,61 @@ fun MainAppDeck(
             )
         }
 
+        val backdropArtAndTint = remember(
+            shellState.currentTab,
+            isShowingGameGrid,
+            libraryState.highlightedGame,
+            libraryState.highlightedConsoleSlug,
+            libraryState.consoleOverrides,
+            libraryState.allGames,
+            cloudState.highlightedRom,
+            raState.highlightedPlayedGame,
+            osAccent
+        ) {
+            when (shellState.currentTab) {
+                KoreTab.HOME -> {
+                    val game = libraryState.highlightedGame
+                        ?: libraryState.allGames
+                            .filter { it.lastPlayedAt != null && !it.isHidden }
+                            .maxByOrNull { it.lastPlayedAt ?: 0L }
+                    val art = game?.boxartUrl ?: game?.titleScreenUrl
+                    art to osAccent
+                }
+                KoreTab.LOCAL_LIBRARY -> {
+                    if (isShowingGameGrid) {
+                        val game = libraryState.highlightedGame
+                        val slug = game?.consoleSlug ?: libraryState.selectedConsoleSlug
+                        val tint = slug?.let {
+                            ConsoleCatalog.findByFolderOrRommSlug(it)?.accentColorHex?.let(::consoleAccentColor)
+                        } ?: osAccent
+                        (game?.boxartUrl ?: game?.titleScreenUrl) to tint
+                    } else {
+                        val slug = libraryState.highlightedConsoleSlug
+                        val cover = slug?.let { libraryState.consoleOverrides[it]?.customCoverUri }
+                        val tint = slug?.let {
+                            ConsoleCatalog.findByFolderOrRommSlug(it)?.accentColorHex?.let(::consoleAccentColor)
+                        } ?: osAccent
+                        cover to tint
+                    }
+                }
+                KoreTab.CLOUD_LIBRARY -> {
+                    cloudState.highlightedRom?.coverUrl to osAccent
+                }
+                KoreTab.RETRO_ACHIEVEMENTS -> {
+                    raState.highlightedPlayedGame?.iconUrl to osAccent
+                }
+                KoreTab.ANDROID_APPS,
+                KoreTab.DOWNLOADS,
+                KoreTab.SETTINGS -> null to osAccent
+            }
+        }
+
+        val showBottomPromptBar = shellState.activeInputMode == ShellInputMode.CONTROLLER
+
         val mainContentBody: @Composable (Modifier) -> Unit = { contentModifier ->
-            Column(modifier = contentModifier) {
+            Column(
+                modifier = contentModifier.padding(bottom = if (showBottomPromptBar) 28.dp else 0.dp)
+            ) {
                 AnimatedVisibility(
                     visible = availableRelease != null &&
                         availableRelease.tagName != settings.dismissedUpdateTag &&
@@ -848,22 +933,27 @@ fun MainAppDeck(
                 AnimatedContent(
                     targetState = shellState.currentTab,
                     transitionSpec = {
-                        val movingRight = targetState.ordinal >= initialState.ordinal
-                        (
-                            slideInHorizontally(
-                                animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing),
-                                initialOffsetX = { fullWidth ->
-                                    if (movingRight) fullWidth / 8 else -fullWidth / 8
-                                }
-                            ) + fadeIn(animationSpec = tween(durationMillis = 190))
-                            ).togetherWith(
-                            slideOutHorizontally(
-                                animationSpec = tween(durationMillis = 175, easing = FastOutSlowInEasing),
-                                targetOffsetX = { fullWidth ->
-                                    if (movingRight) -fullWidth / 8 else fullWidth / 8
-                                }
-                            ) + fadeOut(animationSpec = tween(durationMillis = 135))
-                        )
+                        if (settings.reduceMotion) {
+                            fadeIn(animationSpec = tween(durationMillis = 0))
+                                .togetherWith(fadeOut(animationSpec = tween(durationMillis = 0)))
+                        } else {
+                            val movingRight = targetState.ordinal >= initialState.ordinal
+                            (
+                                slideInHorizontally(
+                                    animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing),
+                                    initialOffsetX = { fullWidth ->
+                                        if (movingRight) fullWidth / 8 else -fullWidth / 8
+                                    }
+                                ) + fadeIn(animationSpec = tween(durationMillis = 190))
+                                ).togetherWith(
+                                slideOutHorizontally(
+                                    animationSpec = tween(durationMillis = 175, easing = FastOutSlowInEasing),
+                                    targetOffsetX = { fullWidth ->
+                                        if (movingRight) -fullWidth / 8 else fullWidth / 8
+                                    }
+                                ) + fadeOut(animationSpec = tween(durationMillis = 135))
+                            )
+                        }
                     },
                     label = "kore_top_page_stage_slide",
                     modifier = Modifier
@@ -888,6 +978,8 @@ fun MainAppDeck(
                             pageShortcutEvents = shellViewModel.pageShortcutEvents,
                             focusSearchRequestTick = focusSearchRequestTick,
                             quickActionBarRequestTick = quickActionBarRequestTick,
+                            externalSearchBarVisible = isHomeSearchBarVisible,
+                            onSearchBarVisibleChanged = { isHomeSearchBarVisible = it },
                             onSearchQueryChanged = libraryViewModel::setSearchQuery,
                             onVoiceSearchClick = triggerVoiceSearch,
                             onSetTextEditing = shellViewModel::setSettingsTextEditing,
@@ -1102,6 +1194,9 @@ fun MainAppDeck(
                                     )
                                 }
                             },
+                            onPageInfoChanged = { current1Based, total ->
+                                androidAppsPageInfo = if (total > 1) current1Based to total else null
+                            },
                             modifier = Modifier.fillMaxSize()
                         )
 
@@ -1124,7 +1219,7 @@ fun MainAppDeck(
                             highlightedPlatformId = cloudState.highlightedPlatform?.id,
                             highlightedRomId = cloudState.highlightedRom?.id,
                             adaptiveLayout = adaptiveLayout,
-                            gridNavEvents = shellViewModel.gridNavEvents,
+                            gridNavEvents = stageGridNav,
                             pageShortcutEvents = shellViewModel.pageShortcutEvents,
                             focusSearchRequestTick = focusSearchRequestTick,
                             quickActionBarRequestTick = quickActionBarRequestTick,
@@ -1158,7 +1253,7 @@ fun MainAppDeck(
                             highlightedGameId = raState.highlightedPlayedGame?.gameId,
                             hapticsEnabled = settings.focusHapticsEnabled,
                             adaptiveLayout = adaptiveLayout,
-                            gridNavEvents = shellViewModel.gridNavEvents,
+                            gridNavEvents = stageGridNav,
                             pageShortcutEvents = shellViewModel.pageShortcutEvents,
                             focusSearchRequestTick = focusSearchRequestTick,
                             quickActionBarRequestTick = quickActionBarRequestTick,
@@ -1285,6 +1380,9 @@ fun MainAppDeck(
                                     adaptiveLayout = adaptiveLayout,
                                     onSelectCategory = shellViewModel::selectSettingsCategory,
                                     onFocusZoneChanged = shellViewModel::setSettingsFocusZone,
+                                    onSetOsThemeAccent = settingsViewModel::setOsThemeAccent,
+                                    onSetAtmosphericBackdropEnabled = settingsViewModel::setAtmosphericBackdropEnabled,
+                                    onSetReduceMotion = settingsViewModel::setReduceMotion,
                                     onSetImmersiveMode = settingsViewModel::setImmersiveMode,
                                     onSetDisplayMode = settingsViewModel::setDisplayMode,
                                     onSetSwapPrimaryAndSecondaryScreens = settingsViewModel::setSwapPrimaryAndSecondaryScreens,
@@ -1387,6 +1485,9 @@ fun MainAppDeck(
                                                 permissionsManager = shellViewModel.permissionsManager,
                                                 allGames = libraryState.allGames,
                                                 companionState = gameCompanionState,
+                                                activeCategory = shellState.activeCompanionSettingsCategory,
+                                                onSelectCategory = shellViewModel::selectCompanionSettingsCategory,
+                                                onSetTextEditing = shellViewModel::setSettingsTextEditing,
                                                 inlineFeedback = settingsState.inlineFeedback["game_companion"],
                                                 onSetPersistentOverlay = settingsViewModel::setPersistentSecondaryOverlay,
                                                 onSelectStudioGame = gameCompanionViewModel::selectStudioGame,
@@ -1449,6 +1550,7 @@ fun MainAppDeck(
             shellState.currentTab,
             shellState.showEmulatorManager,
             shellState.settingsFocusZone,
+            shellState.activeSettingsCategory,
             libraryState.selectedConsoleSlug,
             libraryState.activeShelf,
             cloudState.selectedPlatform,
@@ -1545,7 +1647,7 @@ fun MainAppDeck(
                 KoreTab.SETTINGS -> when {
                     shellState.showEmulatorManager -> Triple(
                         listOf(
-                            DynamicLegendHint("L2/R2", "Filter"),
+                            DynamicLegendHint("LB/RB", "Filter"),
                             DynamicLegendHint("X", "Reset$swapHint"),
                             DynamicLegendHint("Hold Y", if (isDualScreenActive) "2nd Screen" else "Inspector"),
                             DynamicLegendHint("START", "Blade / Hold Tools")
@@ -1556,7 +1658,14 @@ fun MainAppDeck(
                     shellState.settingsFocusZone == SettingsFocusZone.CATEGORY_CONTENT -> Triple(
                         listOf(
                             DynamicLegendHint("START", "Blade"),
-                            DynamicLegendHint("LB/RB", "Pages")
+                            DynamicLegendHint(
+                                "LB/RB",
+                                if (shellState.activeSettingsCategory == SettingsCategory.GAME_COMPANION) {
+                                    "Sub-Tabs"
+                                } else {
+                                    "Pages"
+                                }
+                            )
                         ),
                         "Toggle / Edit",
                         "Categories"
@@ -1599,6 +1708,14 @@ fun MainAppDeck(
                         }
                     }
             ) {
+                KoreAtmosphericBackdrop(
+                    artModel = backdropArtAndTint.first,
+                    tintColor = backdropArtAndTint.second,
+                    enabled = settings.atmosphericBackdropEnabled,
+                    reduceMotion = settings.reduceMotion,
+                    modifier = Modifier.fillMaxSize()
+                )
+
                 Column(
                     modifier = Modifier.fillMaxSize()
                 ) {
@@ -1606,11 +1723,37 @@ fun MainAppDeck(
                         tabs = shellState.tabs,
                         currentTab = shellState.currentTab,
                         inputMode = shellState.activeInputMode,
-                        pageBadgeText = libraryConsolePageInfo?.let { (cur, tot) -> "Page $cur / $tot" },
+                        pageBadgeText = (if (shellState.currentTab == KoreTab.ANDROID_APPS) androidAppsPageInfo else libraryConsolePageInfo)?.let { (cur, tot) -> "Page $cur / $tot" },
                         showSingleScreenUtilities = !isAnyDualCompanionVisible,
                         deviceQuickStatus = shellState.deviceQuickStatus,
+                        batteryPercent = settingsState.hardwareTelemetry.batteryPercent,
+                        isBatteryCharging = settingsState.hardwareTelemetry.isCharging,
                         onSelectTab = selectTabCoordinated,
-                        hasActiveDownloadsOrJobs = hasActiveDownloadsOrJobs
+                        hasActiveDownloadsOrJobs = hasActiveDownloadsOrJobs,
+                        trailingActions = if (shellState.currentTab == KoreTab.HOME) {
+                            {
+                                HomeTopBarActions(
+                                    isSearchVisible = isHomeSearchBarVisible,
+                                    hasSearchQuery = libraryState.searchQuery.isNotBlank(),
+                                    isEditMode = homeHubState.isEditMode,
+                                    onToggleSearch = {
+                                        if (isHomeSearchBarVisible || libraryState.searchQuery.isNotBlank()) {
+                                            isHomeSearchBarVisible = false
+                                            libraryViewModel.setSearchQuery("")
+                                            shellViewModel.setSettingsTextEditing(false)
+                                            focusManager.clearFocus()
+                                            keyboardController?.hide()
+                                        } else {
+                                            isHomeSearchBarVisible = true
+                                            shellViewModel.setSettingsTextEditing(true)
+                                        }
+                                    },
+                                    onToggleEditMode = homeHubActions.onToggleEditMode
+                                )
+                            }
+                        } else {
+                            null
+                        }
                     )
                     mainContentBody(
                         Modifier
@@ -1620,10 +1763,10 @@ fun MainAppDeck(
                 }
 
                 FloatingCornerPromptsOverlay(
-                    visible = shellState.activeInputMode == ShellInputMode.CONTROLLER &&
-                        shellState.areCornerPromptsVisible,
+                    visible = showBottomPromptBar,
                     overlapBottomLeft = shellState.cornerCursorOverlap.bottomLeft,
                     overlapBottomRight = shellState.cornerCursorOverlap.bottomRight,
+                    buttonLayout = settings.buttonLayout,
                     extraHints = dynamicLegendHints,
                     confirmActionLabel = dynamicConfirmLabel,
                     backActionLabel = dynamicBackLabel,
@@ -1642,6 +1785,7 @@ fun MainAppDeck(
                     permissionState = settingsState.permissionState,
                     deviceQuickStatus = shellState.deviceQuickStatus,
                     batteryPercent = settingsState.hardwareTelemetry.batteryPercent,
+                    isBatteryCharging = settingsState.hardwareTelemetry.isCharging,
                     isDualScreenActive = isDualScreenActive,
                     swapScreensActive = settings.swapPrimaryAndSecondaryScreens,
                     isSecondaryManuallySleeping = shellState.isSecondaryManuallySleeping,
@@ -1653,6 +1797,7 @@ fun MainAppDeck(
                     hasUnreadNotifications = shellState.hasUnreadBladeNotifications,
                     notificationEdgePulseTick = shellState.notificationEdgePulseTick,
                     hapticsEnabled = settings.focusHapticsEnabled,
+                    uiSoundsEnabled = settings.uiSoundsEnabled,
                     bladeNavEvents = shellViewModel.bladeNavEvents,
                     onOpen = shellViewModel::openQuickSettingsBlade,
                     onClose = shellViewModel::closeQuickSettingsBlade,
@@ -1786,6 +1931,7 @@ fun MainAppDeck(
                             } else {
                                 null
                             },
+                            gridNavEvents = shellViewModel.gridNavEvents,
                             onDismiss = shellViewModel::closeQuickActionSheet
                         )
                     }
@@ -1849,7 +1995,8 @@ fun MainAppDeck(
                             game = surpriseGame,
                             onPlayNow = { launchGameCoordinated(surpriseGame) },
                             onRollAgain = { triggerSurpriseMeCoordinated(surpriseGame.id) },
-                            onDismiss = shellViewModel::closeSurpriseMeDialog
+                            onDismiss = shellViewModel::closeSurpriseMeDialog,
+                            gridNavEvents = shellViewModel.gridNavEvents
                         )
                     }
 

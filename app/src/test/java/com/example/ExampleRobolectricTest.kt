@@ -5,6 +5,8 @@ import android.view.KeyEvent
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
@@ -17,6 +19,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.core.di.AppContainer
 import com.example.data.local.GameEntity
 import com.example.feature.settings.SettingsRowFocusedKey
+import com.example.feature.shell.BladeItemFocusedKey
 import com.example.ui.components.CornerPromptTargetAlphaKey
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -26,6 +29,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlin.math.abs
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -217,24 +221,8 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("controller_prompt_bar").assertDoesNotExist()
 
-        composeRule.mainClock.autoAdvance = false
-        try {
-            dispatchKeyPress(KeyEvent.KEYCODE_DPAD_LEFT)
-            composeRule.mainClock.advanceTimeBy(100L)
-            composeRule.onNodeWithTag("corner_prompt_bottom_left").assertDoesNotExist()
-            composeRule.onNodeWithTag("corner_prompt_bottom_right").assertDoesNotExist()
-
-            // At 450ms total elapsed (< 600ms idle threshold), corner prompts must still stay hidden
-            composeRule.mainClock.advanceTimeBy(350L)
-            composeRule.onNodeWithTag("corner_prompt_bottom_left").assertDoesNotExist()
-            composeRule.onNodeWithTag("corner_prompt_bottom_right").assertDoesNotExist()
-
-            // Past 600ms idle threshold, both bottom-left and bottom-right corner pills appear
-            composeRule.mainClock.advanceTimeBy(250L)
-            composeRule.mainClock.advanceTimeBy(200L)
-        } finally {
-            composeRule.mainClock.autoAdvance = true
-        }
+        // Controller input immediately shows the slim bottom console prompt bar (no 600ms idle hide delay)
+        dispatchKeyPress(KeyEvent.KEYCODE_DPAD_LEFT)
         composeRule.waitUntil(timeoutMillis = 3000) {
             composeRule.onAllNodes(hasTestTag("corner_prompt_bottom_left")).fetchSemanticsNodes().isNotEmpty() &&
                 composeRule.onAllNodes(hasTestTag("corner_prompt_bottom_right")).fetchSemanticsNodes().isNotEmpty()
@@ -251,32 +239,18 @@ class ExampleRobolectricTest {
         val rightBounds = rightNode.fetchSemanticsNode().boundsInRoot
         assertTrue("Bottom-left pill should sit left of bottom-right pill", leftBounds.right < rightBounds.left)
 
-        // Touching the primary screen switches to TOUCH mode and keeps corner prompts hidden even past 700ms idle
+        // Touching the primary screen switches to TOUCH mode and keeps corner prompts hidden
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_tab_emulators").performClick()
         composeRule.waitForIdle()
 
-        composeRule.mainClock.autoAdvance = false
-        try {
-            composeRule.mainClock.advanceTimeBy(750L)
-        } finally {
-            composeRule.mainClock.autoAdvance = true
-        }
-        composeRule.waitForIdle()
         composeRule.onNodeWithTag("corner_prompt_bottom_left").assertDoesNotExist()
         composeRule.onNodeWithTag("corner_prompt_bottom_right").assertDoesNotExist()
 
-        // Pressing a controller key switches back to CONTROLLER mode; after 600ms idle on bottom row,
-        // corner prompts appear at 25% overlap ghosting alpha (0.25f)
-        composeRule.mainClock.autoAdvance = false
-        try {
-            dispatchKeyPress(KeyEvent.KEYCODE_DPAD_RIGHT)
-            composeRule.mainClock.advanceTimeBy(750L)
-        } finally {
-            composeRule.mainClock.autoAdvance = true
-        }
-
+        // Pressing a controller key switches back to CONTROLLER mode; on Emulators bottom row,
+        // corner prompts appear immediately at 25% overlap ghosting alpha (0.25f)
+        dispatchKeyPress(KeyEvent.KEYCODE_DPAD_RIGHT)
         composeRule.waitUntil(timeoutMillis = 3000) {
             val nodes = composeRule.onAllNodes(hasTestTag("corner_prompt_bottom_left")).fetchSemanticsNodes()
             nodes.isNotEmpty() &&
@@ -604,6 +578,99 @@ class ExampleRobolectricTest {
 
     @Test
     @Config(sdk = [36], qualifiers = "w960dp-h540dp-land")
+    fun quickSettingsBlade_supports2dGridNavigationSlidersAndToggles() {
+        composeRule.waitForIdle()
+
+        // 1. Open Blade via START -> focuses Brightness first
+        dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_START)
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodes(hasTestTag("quick_settings_blade")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("quick_blade_brightness_slider")
+            .assert(SemanticsMatcher.expectValue(BladeItemFocusedKey, true))
+
+        // 2. DPAD_DOWN -> Volume slider; Right/Left adjust volume; Confirm toggles Mute
+        dispatchKeyPress(KeyEvent.KEYCODE_DPAD_DOWN)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quick_blade_volume_slider")
+            .assert(SemanticsMatcher.expectValue(BladeItemFocusedKey, true))
+
+        val initialVolume = composeRule.activity.getSystemService(android.media.AudioManager::class.java)
+            ?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) ?: 0
+        dispatchKeyPress(KeyEvent.KEYCODE_DPAD_RIGHT)
+        composeRule.waitForIdle()
+        dispatchKeyPress(KeyEvent.KEYCODE_DPAD_LEFT)
+        composeRule.waitForIdle()
+        val afterStepVolume = composeRule.activity.getSystemService(android.media.AudioManager::class.java)
+            ?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) ?: 0
+        assertEquals("Left/Right steps should keep Volume slider balanced", initialVolume, afterStepVolume)
+
+        dispatchKeyPress(KeyEvent.KEYCODE_DPAD_CENTER)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quick_blade_volume_slider")
+            .assert(SemanticsMatcher.expectValue(BladeItemFocusedKey, true))
+
+        // Verify Mute label toggled (or restore state cleanly if supported by Robolectric AudioManager)
+        val isMutedVisible = composeRule.onAllNodes(
+            androidx.compose.ui.test.hasText("MUTED"),
+            useUnmergedTree = true
+        ).fetchSemanticsNodes().isNotEmpty()
+        if (isMutedVisible) {
+            dispatchKeyPress(KeyEvent.KEYCODE_DPAD_CENTER)
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("MUTED", useUnmergedTree = true).assertDoesNotExist()
+        }
+
+        // 3. DPAD_DOWN enters 2-column quick-toggle grid (single-screen: Bluetooth | Wi-Fi)
+        dispatchKeyPress(KeyEvent.KEYCODE_DPAD_DOWN)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quick_blade_toggle_bluetooth")
+            .assert(SemanticsMatcher.expectValue(BladeItemFocusedKey, true))
+
+        // DPAD_RIGHT moves horizontally to Wi-Fi (col 1)
+        dispatchKeyPress(KeyEvent.KEYCODE_DPAD_RIGHT)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quick_blade_toggle_wifi")
+            .assert(SemanticsMatcher.expectValue(BladeItemFocusedKey, true))
+
+        // DPAD_DOWN preserves column 1 onto Companion
+        dispatchKeyPress(KeyEvent.KEYCODE_DPAD_DOWN)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quick_blade_toggle_companion")
+            .assert(SemanticsMatcher.expectValue(BladeItemFocusedKey, true))
+
+        // DPAD_LEFT moves back to column 0 (Gaming DND); Confirm toggles Gaming DND ON
+        dispatchKeyPress(KeyEvent.KEYCODE_DPAD_LEFT)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quick_blade_toggle_dnd")
+            .assert(SemanticsMatcher.expectValue(BladeItemFocusedKey, true))
+        composeRule.onNodeWithTag("quick_blade_toggle_dnd")
+            .assert(androidx.compose.ui.test.hasText("Off", substring = false))
+
+        dispatchKeyPress(KeyEvent.KEYCODE_DPAD_CENTER)
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodes(
+                hasTestTag("quick_blade_toggle_dnd") and androidx.compose.ui.test.hasText("Active", substring = false)
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Toggle back OFF to keep test state clean
+        dispatchKeyPress(KeyEvent.KEYCODE_DPAD_CENTER)
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodes(
+                hasTestTag("quick_blade_toggle_dnd") and androidx.compose.ui.test.hasText("Off", substring = false)
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // 4. Back dismisses the Quick Settings Blade cleanly
+        dispatchKeyPress(KeyEvent.KEYCODE_BACK)
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodes(hasTestTag("quick_settings_blade")).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w960dp-h540dp-land")
     fun updatesSettingsCard_hidesRepoAndTokenFieldsAndShowsManualScanButton() {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("tab_settings").performClick()
@@ -620,6 +687,277 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("settings_github_prerelease_switch").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_github_autocheck_switch").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_github_check_button").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w960dp-h540dp-land")
+    fun homeTopBarActions_removeHomeHubHeaderAndAlignWithPagesBar() {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
+        composeRule.onNodeWithText("Home Hub").assertDoesNotExist()
+
+        val pageBarBounds = composeRule.onNodeWithTag("kore_landscape_top_page_bar")
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val searchBtnBounds = composeRule.onNodeWithTag("home_search_toggle_button")
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val editBtnBounds = composeRule.onNodeWithTag("home_edit_toggle_button")
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+
+        val pageBarCenterY = (pageBarBounds.top + pageBarBounds.bottom) / 2f
+        val searchCenterY = (searchBtnBounds.top + searchBtnBounds.bottom) / 2f
+        val editCenterY = (editBtnBounds.top + editBtnBounds.bottom) / 2f
+
+        assertTrue("Search button should sit vertically aligned with pages bar", abs(searchCenterY - pageBarCenterY) <= 8f)
+        assertTrue("Edit button should sit vertically aligned with pages bar", abs(editCenterY - pageBarCenterY) <= 8f)
+        assertTrue("Search button should sit to the right of pages cluster start", searchBtnBounds.left > pageBarBounds.left)
+        assertTrue("Edit button should sit to the right of search button", editBtnBounds.left >= searchBtnBounds.right - 1f)
+
+        composeRule.onNodeWithTag("home_search_toggle_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_search_input").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w800dp-h380dp-land")
+    fun downloadsTab_displaysUnclippedLabelAndHomeActionsAlign_landscapeHandheld() {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Home Hub").assertDoesNotExist()
+
+        val pageBarBounds = composeRule.onNodeWithTag("kore_landscape_top_page_bar")
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val searchBtnBounds = composeRule.onNodeWithTag("home_search_toggle_button")
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val editBtnBounds = composeRule.onNodeWithTag("home_edit_toggle_button")
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val pageBarCenterY = (pageBarBounds.top + pageBarBounds.bottom) / 2f
+        assertTrue("Search button should align with pages bar", abs((searchBtnBounds.top + searchBtnBounds.bottom) / 2f - pageBarCenterY) <= 8f)
+        assertTrue("Edit button should align with pages bar", abs((editBtnBounds.top + editBtnBounds.bottom) / 2f - pageBarCenterY) <= 8f)
+        assertTrue("Search button should sit right of pages bar start", searchBtnBounds.left > pageBarBounds.left)
+
+        composeRule.onNodeWithTag("tab_downloads").performClick()
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(300L)
+        composeRule.waitForIdle()
+
+        val topBarBounds = composeRule.onNodeWithTag("kore_unified_slim_top_bar")
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val downloadsBounds = composeRule.onNodeWithText("Downloads", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+
+        assertTrue(
+            "Downloads label left (${downloadsBounds.left}) must fit inside top bar (${topBarBounds.left})",
+            downloadsBounds.left >= topBarBounds.left - 1f
+        )
+        assertTrue(
+            "Downloads label right (${downloadsBounds.right}) must fit inside top bar (${topBarBounds.right})",
+            downloadsBounds.right <= topBarBounds.right + 1f
+        )
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w420dp-h480dp-port")
+    fun downloadsTab_scrollsFullyIntoViewWithoutClipping_narrowWindow() {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tab_downloads").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(400L)
+        composeRule.waitForIdle()
+
+        val topBarBounds = composeRule.onNodeWithTag("kore_unified_slim_top_bar")
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            val nodes = composeRule.onAllNodes(androidx.compose.ui.test.hasText("Downloads"), useUnmergedTree = true)
+                .fetchSemanticsNodes()
+            nodes.isNotEmpty() &&
+                nodes.first().boundsInRoot.left >= topBarBounds.left - 1f &&
+                nodes.first().boundsInRoot.right <= topBarBounds.right + 1f
+        }
+        val downloadsBounds = composeRule.onNodeWithText("Downloads", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+
+        assertTrue(
+            "Downloads label left (${downloadsBounds.left}) must fit inside top bar (${topBarBounds.left})",
+            downloadsBounds.left >= topBarBounds.left - 1f
+        )
+        assertTrue(
+            "Downloads label right (${downloadsBounds.right}) must fit inside top bar (${topBarBounds.right})",
+            downloadsBounds.right <= topBarBounds.right + 1f
+        )
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w960dp-h540dp-land")
+    fun settingsGameCompanion_l1R1SwitchesTopPills_dpadNavigatesControls_backExitsToRail() {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tab_settings").performClick()
+        composeRule.waitForIdle()
+
+        // Navigate rail to Game Companion (General -> Controller -> Game Companion) and enter content pane
+        composeRule.onNodeWithTag("settings_tab_game_companion").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_game_companion_studio").assertIsDisplayed()
+
+        // Top pill starts on Studio; D-pad Up does NOT jump into top pills — focus stays on first content row
+        composeRule.onNodeWithTag("companion_settings_chip_STUDIO").assertIsSelected()
+        composeRule.onNodeWithTag("settings_row_companion_overlay_setup")
+            .assert(SemanticsMatcher.expectValue(SettingsRowFocusedKey, true))
+        dispatchKeyPress(KeyEvent.KEYCODE_DPAD_UP)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_row_companion_overlay_setup")
+            .assert(SemanticsMatcher.expectValue(SettingsRowFocusedKey, true))
+
+        // R1 switches top pills: Studio -> Home -> Speedrun (without leaving Settings!)
+        dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_R1)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("companion_settings_chip_DECK_HOME").assertIsSelected()
+        composeRule.onNodeWithTag("companion_tweaks_panel_deck_home").assertIsDisplayed()
+
+        dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_R1)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("companion_settings_chip_SPEEDRUN").assertIsSelected()
+        composeRule.onNodeWithTag("companion_tweaks_panel_speedrun").assertIsDisplayed()
+
+        // First row inside Speedrun tweaks (Simple Splitter Mode) is focused; D-pad Right toggles it ON, Left toggles it OFF
+        composeRule.onNodeWithTag("settings_row_tweak_speedrun_simple_mode")
+            .assert(SemanticsMatcher.expectValue(SettingsRowFocusedKey, true))
+        composeRule.onNodeWithTag("tweaks_speedrun_simple_mode_switch").assertIsOff()
+        dispatchKeyPress(KeyEvent.KEYCODE_DPAD_RIGHT)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tweaks_speedrun_simple_mode_switch").assertIsOn()
+        dispatchKeyPress(KeyEvent.KEYCODE_DPAD_LEFT)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tweaks_speedrun_simple_mode_switch").assertIsOff()
+
+        // L1 switches top pills back: Speedrun -> Home -> Studio
+        dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_L1)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("companion_settings_chip_DECK_HOME").assertIsSelected()
+        dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_L1)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("companion_settings_chip_STUDIO").assertIsSelected()
+
+        // Pressing Back returns to the Settings category rail, where L1 switches top-level KoreDS pages again
+        dispatchKeyPress(KeyEvent.KEYCODE_BACK)
+        composeRule.waitForIdle()
+        dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_L1)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_category_rail").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w960dp-h540dp-land")
+    fun emulatorManager_l1R1SwitchesTopFilterPills() {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tab_settings").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_tab_emulators").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_open_emulator_manager_button").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("emulator_manager_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("manager_filter_all").assertIsSelected()
+
+        // R1 steps forward through top filter pills without leaving Emulator Manager
+        dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_R1)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("emulator_manager_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("manager_filter_all").assertIsNotSelected()
+
+        // L1 steps back to All filter pill
+        dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_L1)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("manager_filter_all").assertIsSelected()
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w960dp-h540dp-land")
+    fun settingsGeneralHomeHub_dpadLeftRightTogglesGlassCards() {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tab_settings").performClick()
+        composeRule.waitForIdle()
+
+        // Enter General content pane
+        dispatchKeyPress(KeyEvent.KEYCODE_DPAD_RIGHT)
+        composeRule.waitForIdle()
+
+        // Step down until Home Hub Transparent Glass Cards row is focused
+        var steps = 0
+        while (steps < 50) {
+            val focusedNodes = composeRule.onAllNodes(
+                hasTestTag("settings_row_home_hub_transparent_cards") and
+                    SemanticsMatcher.expectValue(SettingsRowFocusedKey, true)
+            ).fetchSemanticsNodes()
+            if (focusedNodes.isNotEmpty()) break
+            dispatchKeyPress(KeyEvent.KEYCODE_DPAD_DOWN)
+            composeRule.waitForIdle()
+            steps++
+        }
+        composeRule.onNodeWithTag("settings_row_home_hub_transparent_cards")
+            .assert(SemanticsMatcher.expectValue(SettingsRowFocusedKey, true))
+
+        // Glass Cards now default ON: D-pad Left turns OFF, D-pad Right turns ON (async DataStore update)
+        composeRule.onNodeWithTag("settings_home_glass_switch").performScrollTo().assertIsOn()
+        dispatchKeyPress(KeyEvent.KEYCODE_DPAD_LEFT)
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            runCatching {
+                composeRule.onNodeWithTag("settings_home_glass_switch").assertIsOff()
+                true
+            }.getOrDefault(false)
+        }
+        dispatchKeyPress(KeyEvent.KEYCODE_DPAD_RIGHT)
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            runCatching {
+                composeRule.onNodeWithTag("settings_home_glass_switch").assertIsOn()
+                true
+            }.getOrDefault(false)
+        }
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w960dp-h540dp-land")
+    fun settingsGeneralOsAppearance_accentBackdropAndReduceMotionToggleCleanly() {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tab_settings").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("os_accent_lavender").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            runCatching {
+                composeRule.onNodeWithTag("os_accent_lavender").assertIsSelected()
+                true
+            }.getOrDefault(false)
+        }
+
+        // Atmospheric Backdrop defaults ON -> click toggles OFF
+        composeRule.onNodeWithTag("settings_atmospheric_backdrop_switch").performScrollTo().assertIsOn()
+        composeRule.onNodeWithTag("settings_atmospheric_backdrop_switch").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            runCatching {
+                composeRule.onNodeWithTag("settings_atmospheric_backdrop_switch").assertIsOff()
+                true
+            }.getOrDefault(false)
+        }
+
+        // Reduce Motion defaults OFF -> click toggles ON
+        composeRule.onNodeWithTag("settings_reduce_motion_switch").performScrollTo().assertIsOff()
+        composeRule.onNodeWithTag("settings_reduce_motion_switch").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            runCatching {
+                composeRule.onNodeWithTag("settings_reduce_motion_switch").assertIsOn()
+                true
+            }.getOrDefault(false)
+        }
     }
 
     private fun dispatchKeyPress(keyCode: Int) {

@@ -710,6 +710,18 @@ class SettingsViewModel(
         viewModelScope.launch { preferences.setSpeedrunSplitHaptics(enabled) }
     }
 
+    fun setOsThemeAccent(accent: com.example.data.local.OsThemeAccent) {
+        viewModelScope.launch { preferences.setOsThemeAccent(accent) }
+    }
+
+    fun setAtmosphericBackdropEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferences.setAtmosphericBackdropEnabled(enabled) }
+    }
+
+    fun setReduceMotion(enabled: Boolean) {
+        viewModelScope.launch { preferences.setReduceMotion(enabled) }
+    }
+
     fun isSafeGitHubUrl(url: String): Boolean = githubUpdateClient.isSafeGitHubUrl(url)
 
     fun openUpdateDialog() {

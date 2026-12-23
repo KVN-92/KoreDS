@@ -41,19 +41,15 @@ import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.foundation.background
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -65,10 +61,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -91,15 +89,22 @@ import com.example.data.launcher.SmartEmulatorResolver
 import com.example.data.local.ConsoleOverrideEntity
 import com.example.data.local.GameEntity
 import com.example.data.scanner.InstalledAppInfo
+import com.example.feature.settings.SettingsActionButton
+import com.example.feature.settings.SettingsActionButtonStyle
 import com.example.feature.shell.GridNavEvent
 import com.example.model.ConsoleCatalog
 import com.example.model.EmulatorPreset
 import com.example.model.SecondScreenLaunchPolicy
+import com.example.ui.components.KoreConsoleIconPill
+import com.example.ui.components.KoreConsolePill
+import com.example.ui.components.KoreConsoleTokens
 import com.example.ui.components.KoreDialog
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.KoreAmber
-import com.example.ui.theme.KoreCyan
+import com.example.ui.theme.LocalKoreOsTheme
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 import com.example.util.HapticHelper
 import com.example.util.UiSoundEffect
 import com.example.util.UiSoundEngine
@@ -151,8 +156,9 @@ fun UnifiedEmulatorPickerDialog(
     val keyboardController = LocalSoftwareKeyboardController.current
     val listState = rememberLazyListState()
 
+    val osAccentFallback = LocalKoreOsTheme.current.accent
     val system = remember(consoleSlug) { ConsoleCatalog.getBySlug(consoleSlug) }
-    val accent = remember(system) { system?.let { Color(it.accentColorHex) } ?: KoreCyan }
+    val accent = remember(system, osAccentFallback) { system?.let { Color(it.accentColorHex) } ?: osAccentFallback }
 
     val smartAutoMatch = remember(consoleSlug, targetGame, consoleOverride, inventory) {
         val inspection = targetGame?.let { SmartEmulatorResolver.inspectRomFile(it.fileName, it.filePath) }
@@ -607,11 +613,10 @@ fun UnifiedEmulatorPickerDialog(
                         target?.let { runCatching { listState.animateScrollToItem(it.lazyIndex) } }
                         HapticHelper.performFocusTick(context, hapticsEnabled)
                         UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, uiSoundsEnabled)
-                    } else if (cursorRow == 0) {
-                        cursorRow = -1
-                        cursorCol = UnifiedPickerTab.entries.indexOf(currentSelectedTabState.value)
-                        HapticHelper.performFocusTick(context, hapticsEnabled)
-                        UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, uiSoundsEnabled)
+                    } else {
+                        // Top pills are navigated via LB / RB bumpers rather than D-pad Up
+                        HapticHelper.performBoundaryThud(context, hapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.BOUNDARY, uiSoundsEnabled)
                     }
                 }
 
@@ -713,6 +718,7 @@ fun UnifiedEmulatorPickerDialog(
         }
     }
 
+    val osAccent = LocalKoreOsTheme.current.accent
     val activeTargetKey = cursorTargets.getOrNull(cursorRow)?.key
 
     KoreDialog(
@@ -722,13 +728,20 @@ fun UnifiedEmulatorPickerDialog(
         },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        val modalShape = RoundedCornerShape(20.dp)
         Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.5.dp, accent.copy(alpha = 0.65f)),
+            shape = modalShape,
+            color = Color.Transparent,
+            border = BorderStroke(1.2.dp, accent.copy(alpha = 0.62f)),
             modifier = Modifier
                 .fillMaxWidth(0.94f)
                 .widthIn(max = 680.dp)
+                .clip(modalShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(KoreConsoleTokens.ModalTop, KoreConsoleTokens.ModalBottom)
+                    )
+                )
                 .onPreviewKeyEvent { keyEvent ->
                     if (keyEvent.type == KeyEventType.KeyDown && keyEvent.nativeKeyEvent.repeatCount == 0) {
                         when (keyEvent.nativeKeyEvent.keyCode) {
@@ -785,6 +798,7 @@ fun UnifiedEmulatorPickerDialog(
                                 },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
+                                color = TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -797,23 +811,21 @@ fun UnifiedEmulatorPickerDialog(
                                 "Active: ${currentResolved.displayName} (${currentResolved.resolutionSource.badgeLabel})"
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    IconButton(
+                    KoreConsoleIconPill(
+                        icon = Icons.Default.Close,
+                        contentDescription = "Close emulator picker",
+                        accentColor = osAccent,
                         onClick = {
                             closeImeToControllerCursor()
                             onDismiss()
                         },
                         modifier = Modifier.testTag("unified_picker_close_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close emulator picker"
-                        )
-                    }
+                    )
                 }
 
                 if (isMissingAlert && targetGame != null) {
@@ -838,7 +850,7 @@ fun UnifiedEmulatorPickerDialog(
                             Text(
                                 text = "Assigned emulator or RetroArch build isn't installed. Choose a replacement below to save & launch immediately.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = TextPrimary
                             )
                         }
                     }
@@ -846,66 +858,30 @@ fun UnifiedEmulatorPickerDialog(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // 4 Tabbed Sections (L2/R2 + D-pad Up + touch)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    UnifiedPickerTab.entries.forEach { tab ->
-                        val isSelected = selectedTab == tab
-                        val isHeaderCursorOnTab = cursorRow == -1 && isSelected
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isSelected) accent.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceContainer,
-                            border = BorderStroke(
-                                width = when {
-                                    isHeaderCursorOnTab -> 2.dp
-                                    isSelected -> 1.5.dp
-                                    else -> 1.dp
-                                },
-                                color = when {
-                                    isHeaderCursorOnTab -> Color.White
-                                    isSelected -> accent
-                                    else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
-                                }
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .clickable {
-                                    closeImeToControllerCursor()
-                                    selectedTab = tab
-                                    HapticHelper.performFocusTick(context, hapticsEnabled)
-                                }
-                                .testTag("picker_tab_${tab.tagSuffix}")
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = tab.label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
+                // 4 Tabbed Sections (LB/RB + L2/R2 + touch — never steals D-pad Up)
+                com.example.feature.settings.SettingsTopPillsBar(
+                    items = UnifiedPickerTab.entries,
+                    selectedItem = selectedTab,
+                    labelFor = { it.label },
+                    testTagFor = { "picker_tab_${it.tagSuffix}" },
+                    onSelect = { tab ->
+                        closeImeToControllerCursor()
+                        selectedTab = tab
+                        HapticHelper.performFocusTick(context, hapticsEnabled)
+                    },
+                    showShoulderBadges = true,
+                    accentColor = osAccent
+                )
 
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "L2 / R2 Switch Section • D-Pad Navigate • Confirm Select • Back Cancel",
+                    text = "LB / RB Switch Section • D-Pad Navigate • Confirm Select • Back Cancel",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = TextSecondary
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                 Spacer(modifier = Modifier.height(8.dp))
 
                 // Tab Content Body
@@ -923,10 +899,10 @@ fun UnifiedEmulatorPickerDialog(
                                 val isAutoButtonHighlighted = activeTargetKey == "use_auto"
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    color = KoreConsoleTokens.GlassTop.copy(alpha = 0.80f),
                                     border = BorderStroke(
                                         width = if (isAutoButtonHighlighted) 2.dp else 1.dp,
-                                        color = if (isAutoButtonHighlighted) KoreCyan else KoreCyan.copy(alpha = 0.45f)
+                                        color = if (isAutoButtonHighlighted) osAccent else osAccent.copy(alpha = 0.42f)
                                     ),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -938,21 +914,22 @@ fun UnifiedEmulatorPickerDialog(
                                             Icon(
                                                 imageVector = Icons.Default.AutoAwesome,
                                                 contentDescription = null,
-                                                tint = KoreCyan,
+                                                tint = osAccent,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                             Text(
                                                 text = "Smart Auto-Match Recommendation",
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.Bold,
-                                                color = KoreCyan
+                                                color = osAccent
                                             )
                                         }
                                         Spacer(modifier = Modifier.height(8.dp))
                                         Text(
                                             text = smartAutoMatch.displayName,
                                             style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            color = TextPrimary
                                         )
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
@@ -965,42 +942,29 @@ fun UnifiedEmulatorPickerDialog(
                                             Text(
                                                 text = "Core: $coreFile",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = TextSecondary
                                             )
                                         }
                                         Spacer(modifier = Modifier.height(12.dp))
-                                        Button(
+                                        SettingsActionButton(
+                                            label = if (targetGame != null) {
+                                                if (isMissingAlert) "Use Smart Auto & Launch" else "Reset Game to Console / Auto Default"
+                                            } else {
+                                                "Use Smart Auto-Match (Unlock Override)"
+                                            },
+                                            icon = if (isMissingAlert) Icons.Default.PlayArrow else Icons.Default.AutoAwesome,
+                                            style = SettingsActionButtonStyle.PRIMARY,
+                                            isSubFocused = isAutoButtonHighlighted,
+                                            accentColor = osAccent,
                                             onClick = {
                                                 HapticHelper.performFocusTick(context, hapticsEnabled)
                                                 onSelectAssignment(EmulatorAssignment.Auto, isMissingAlert)
                                             },
-                                            border = if (isAutoButtonHighlighted) {
-                                                BorderStroke(2.dp, Color.White)
-                                            } else null,
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = KoreCyan,
-                                                contentColor = Color.Black
-                                            ),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .heightIn(min = 48.dp)
+                                                .height(44.dp)
                                                 .testTag("picker_use_auto_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isMissingAlert) Icons.Default.PlayArrow else Icons.Default.AutoAwesome,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = if (targetGame != null) {
-                                                    if (isMissingAlert) "Use Smart Auto & Launch" else "Reset Game to Console / Auto Default"
-                                                } else {
-                                                    "Use Smart Auto-Match (Unlock Override)"
-                                                },
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
+                                        )
                                     }
                                 }
                             }
@@ -1014,7 +978,7 @@ fun UnifiedEmulatorPickerDialog(
                                 item(key = "inherited_console_info") {
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainer,
+                                        color = KoreConsoleTokens.GlassTop.copy(alpha = 0.72f),
                                         border = BorderStroke(1.dp, HardcoreGold.copy(alpha = 0.4f)),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
@@ -1135,7 +1099,8 @@ fun UnifiedEmulatorPickerDialog(
                                 item(key = "no_detected_ra_note") {
                                     Surface(
                                         shape = RoundedCornerShape(10.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainer,
+                                        color = KoreConsoleTokens.GlassTop.copy(alpha = 0.72f),
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Text(
@@ -1145,7 +1110,7 @@ fun UnifiedEmulatorPickerDialog(
                                                 "RetroArch is not currently installed. You can still pre-select a core or install RetroArch 64-bit."
                                             },
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = TextSecondary,
                                             modifier = Modifier.padding(10.dp)
                                         )
                                     }
@@ -1158,7 +1123,7 @@ fun UnifiedEmulatorPickerDialog(
                                         text = "RECOMMENDED ${system?.shortBadge ?: consoleSlug.uppercase()} CORES",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = KoreCyan,
+                                        color = osAccent,
                                         modifier = Modifier.padding(top = 6.dp)
                                     )
                                 }
@@ -1176,7 +1141,7 @@ fun UnifiedEmulatorPickerDialog(
                                             if (preset.supportsChd) append(" • .chd")
                                         },
                                         badgeText = "CORE",
-                                        badgeColor = KoreCyan,
+                                        badgeColor = osAccent,
                                         isActiveSelection = isSelected,
                                         isControllerHighlighted = activeTargetKey == "rec_${preset.id}",
                                         accent = accent,
@@ -1209,76 +1174,48 @@ fun UnifiedEmulatorPickerDialog(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        OutlinedButton(
+                                        SettingsActionButton(
+                                            label = if (showAllKnownCores) "Hide All Cores" else "All Known Cores",
+                                            icon = if (showAllKnownCores) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                            style = SettingsActionButtonStyle.SECONDARY,
+                                            isSubFocused = isToggleAllHighlighted,
+                                            accentColor = osAccent,
                                             onClick = {
                                                 showAllKnownCores = !showAllKnownCores
                                                 HapticHelper.performFocusTick(context, hapticsEnabled)
                                             },
-                                            border = BorderStroke(
-                                                width = if (isToggleAllHighlighted) 2.dp else 1.dp,
-                                                color = if (isToggleAllHighlighted) accent else MaterialTheme.colorScheme.outline
-                                            ),
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .heightIn(min = 48.dp)
+                                                .height(42.dp)
                                                 .testTag("picker_toggle_all_cores_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = if (showAllKnownCores) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                text = if (showAllKnownCores) "Hide All Cores" else "All Known Cores",
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-
-                                        OutlinedButton(
+                                        )
+                                        SettingsActionButton(
+                                            label = "Browse .so/.info",
+                                            icon = Icons.Default.FolderOpen,
+                                            style = SettingsActionButtonStyle.SECONDARY,
+                                            isSubFocused = isBrowseHighlighted,
+                                            accentColor = osAccent,
                                             onClick = {
                                                 HapticHelper.performFocusTick(context, hapticsEnabled)
                                                 runCatching {
                                                     browseCoreFileLauncher.launch(arrayOf("*/*"))
                                                 }
                                             },
-                                            border = BorderStroke(
-                                                width = if (isBrowseHighlighted) 2.dp else 1.dp,
-                                                color = if (isBrowseHighlighted) accent else MaterialTheme.colorScheme.outline
-                                            ),
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .heightIn(min = 48.dp)
+                                                .height(42.dp)
                                                 .testTag("picker_browse_core_file_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.FolderOpen,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                text = "Browse .so/.info",
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-
-                                    TextButton(
-                                        onClick = { showManualCoreInput = !showManualCoreInput },
-                                        border = if (isManualToggleHighlighted) {
-                                            BorderStroke(1.5.dp, accent)
-                                        } else null,
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .testTag("picker_manual_core_toggle")
-                                    ) {
-                                        Text(
-                                            text = if (showManualCoreInput) "Hide Custom Core Filename" else "Enter Custom Core Filename Manually…"
                                         )
                                     }
+
+                                    KoreConsolePill(
+                                        label = if (showManualCoreInput) "Hide Custom Core Filename" else "Enter Custom Core Filename Manually…",
+                                        selected = isManualToggleHighlighted,
+                                        accentColor = osAccent,
+                                        onClick = { showManualCoreInput = !showManualCoreInput },
+                                        height = 34.dp,
+                                        modifier = Modifier.testTag("picker_manual_core_toggle")
+                                    )
 
                                     if (showManualCoreInput) {
                                         Row(
@@ -1312,14 +1249,19 @@ fun UnifiedEmulatorPickerDialog(
                                             }
                                             Button(
                                                 onClick = applyManualCoreDraft,
+                                                shape = RoundedCornerShape(10.dp),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = osAccent,
+                                                    contentColor = Color.Black
+                                                ),
                                                 border = if (isManualApplyHighlighted) {
                                                     BorderStroke(2.dp, Color.White)
                                                 } else null,
                                                 modifier = Modifier
-                                                    .heightIn(min = 48.dp)
+                                                    .heightIn(min = 44.dp)
                                                     .testTag("picker_manual_core_apply")
                                             ) {
-                                                Text("Apply")
+                                                Text("Apply", fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }
@@ -1416,52 +1358,54 @@ fun UnifiedEmulatorPickerDialog(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        FilterChip(
-                                            selected = !showAllAndroidApps,
-                                            onClick = {
-                                                showAllAndroidApps = false
-                                                HapticHelper.performFocusTick(context, hapticsEnabled)
-                                            },
-                                            label = { Text("Emulator-Like (${inventory.emulatorLikeApps.size})") },
-                                            border = FilterChipDefaults.filterChipBorder(
-                                                enabled = true,
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = Color.Transparent,
+                                            border = if (isEmuFilterHighlighted) {
+                                                BorderStroke(2.dp, Color.White)
+                                            } else {
+                                                null
+                                            }
+                                        ) {
+                                            KoreConsolePill(
+                                                label = "Emulator-Like (${inventory.emulatorLikeApps.size})",
                                                 selected = !showAllAndroidApps,
-                                                borderColor = if (isEmuFilterHighlighted) accent else MaterialTheme.colorScheme.outline,
-                                                selectedBorderColor = if (isEmuFilterHighlighted) Color.White else accent,
-                                                borderWidth = if (isEmuFilterHighlighted) 2.dp else 1.dp,
-                                                selectedBorderWidth = if (isEmuFilterHighlighted) 2.dp else 1.dp
-                                            ),
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = accent.copy(alpha = 0.22f),
-                                                selectedLabelColor = accent
-                                            ),
-                                            modifier = Modifier
-                                                .heightIn(min = 48.dp)
-                                                .testTag("picker_filter_emulator_like")
-                                        )
-                                        FilterChip(
-                                            selected = showAllAndroidApps,
-                                            onClick = {
-                                                showAllAndroidApps = true
-                                                HapticHelper.performFocusTick(context, hapticsEnabled)
-                                            },
-                                            label = { Text("All Android Apps (${inventory.allInstalledApps.size})") },
-                                            border = FilterChipDefaults.filterChipBorder(
-                                                enabled = true,
+                                                accentColor = accent,
+                                                height = 40.dp,
+                                                onClick = {
+                                                    showAllAndroidApps = false
+                                                    HapticHelper.performFocusTick(context, hapticsEnabled)
+                                                },
+                                                modifier = Modifier
+                                                    .padding(if (isEmuFilterHighlighted) 2.dp else 0.dp)
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("picker_filter_emulator_like")
+                                            )
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = Color.Transparent,
+                                            border = if (isAllFilterHighlighted) {
+                                                BorderStroke(2.dp, Color.White)
+                                            } else {
+                                                null
+                                            }
+                                        ) {
+                                            KoreConsolePill(
+                                                label = "All Android Apps (${inventory.allInstalledApps.size})",
                                                 selected = showAllAndroidApps,
-                                                borderColor = if (isAllFilterHighlighted) accent else MaterialTheme.colorScheme.outline,
-                                                selectedBorderColor = if (isAllFilterHighlighted) Color.White else accent,
-                                                borderWidth = if (isAllFilterHighlighted) 2.dp else 1.dp,
-                                                selectedBorderWidth = if (isAllFilterHighlighted) 2.dp else 1.dp
-                                            ),
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = accent.copy(alpha = 0.22f),
-                                                selectedLabelColor = accent
-                                            ),
-                                            modifier = Modifier
-                                                .heightIn(min = 48.dp)
-                                                .testTag("picker_filter_all_apps")
-                                        )
+                                                accentColor = accent,
+                                                height = 40.dp,
+                                                onClick = {
+                                                    showAllAndroidApps = true
+                                                    HapticHelper.performFocusTick(context, hapticsEnabled)
+                                                },
+                                                modifier = Modifier
+                                                    .padding(if (isAllFilterHighlighted) 2.dp else 0.dp)
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("picker_filter_all_apps")
+                                            )
+                                        }
                                     }
                                     Surface(
                                         shape = RoundedCornerShape(10.dp),
@@ -1547,11 +1491,22 @@ private fun RetroArchVariantSelectorHeader(
     val installed = inventory.installedRetroArch
     val activeInstall = inventory.retroArchInstallFor(selectedPackage)
 
+    val headerShape = RoundedCornerShape(12.dp)
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
-        modifier = Modifier.fillMaxWidth()
+        shape = headerShape,
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(headerShape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        KoreConsoleTokens.GlassTop.copy(alpha = 0.78f),
+                        KoreConsoleTokens.GlassBottom.copy(alpha = 0.72f)
+                    )
+                )
+            )
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             Row(
@@ -1572,7 +1527,8 @@ private fun RetroArchVariantSelectorHeader(
                     Text(
                         text = "RetroArch Build",
                         style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
                     )
                 }
                 Text(
@@ -1593,7 +1549,11 @@ private fun RetroArchVariantSelectorHeader(
                         val isHighlighted = highlightedVariantIndex == idx
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = if (isChosen) accent.copy(alpha = 0.24f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            color = if (isChosen) {
+                                accent.copy(alpha = 0.22f)
+                            } else {
+                                KoreConsoleTokens.GlassBottom.copy(alpha = 0.72f)
+                            },
                             border = BorderStroke(
                                 width = when {
                                     isHighlighted -> 2.dp
@@ -1603,7 +1563,7 @@ private fun RetroArchVariantSelectorHeader(
                                 color = when {
                                     isHighlighted -> Color.White
                                     isChosen -> accent
-                                    else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                                    else -> Color.White.copy(alpha = 0.10f)
                                 }
                             ),
                             modifier = Modifier
@@ -1623,7 +1583,7 @@ private fun RetroArchVariantSelectorHeader(
                                     text = ra.variant.shortLabel,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (isChosen) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isChosen) accent else MaterialTheme.colorScheme.onSurface
+                                    color = if (isChosen) accent else TextPrimary
                                 )
                             }
                         }
@@ -1634,7 +1594,7 @@ private fun RetroArchVariantSelectorHeader(
                 Text(
                     text = "${activeInstall.variant.displayName} (${activeInstall.variant.packageName})",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1676,24 +1636,44 @@ private fun PickerChoiceRow(
         label = "picker_choice_scale"
     )
 
+    val rowShape = RoundedCornerShape(12.dp)
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = when {
-            highlighted -> accent.copy(alpha = 0.18f)
-            isActiveSelection -> MaterialTheme.colorScheme.surfaceContainerHighest
-            else -> MaterialTheme.colorScheme.surfaceContainer
-        },
+        shape = rowShape,
+        color = Color.Transparent,
         border = BorderStroke(
             width = if (highlighted) 2.dp else 1.dp,
             color = when {
                 highlighted -> accent
-                isActiveSelection -> accent.copy(alpha = 0.55f)
-                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                isActiveSelection -> accent.copy(alpha = 0.58f)
+                else -> Color.White.copy(alpha = 0.10f)
             }
         ),
         modifier = Modifier
             .fillMaxWidth()
             .scale(scale)
+            .clip(rowShape)
+            .background(
+                when {
+                    highlighted -> Brush.verticalGradient(
+                        listOf(
+                            accent.copy(alpha = 0.22f),
+                            KoreConsoleTokens.GlassBottom.copy(alpha = 0.90f)
+                        )
+                    )
+                    isActiveSelection -> Brush.verticalGradient(
+                        listOf(
+                            accent.copy(alpha = 0.12f),
+                            KoreConsoleTokens.GlassBottom.copy(alpha = 0.88f)
+                        )
+                    )
+                    else -> Brush.verticalGradient(
+                        listOf(
+                            KoreConsoleTokens.GlassTop.copy(alpha = 0.78f),
+                            KoreConsoleTokens.GlassBottom.copy(alpha = 0.86f)
+                        )
+                    )
+                }
+            )
             .heightIn(min = 56.dp)
             .onFocusChanged { state ->
                 if (state.isFocused && !isFocused) {
@@ -1718,7 +1698,7 @@ private fun PickerChoiceRow(
             Icon(
                 imageVector = if (isActiveSelection) Icons.Default.CheckCircle else Icons.Default.SportsEsports,
                 contentDescription = null,
-                tint = if (isActiveSelection || highlighted) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (isActiveSelection || highlighted) accent else TextSecondary,
                 modifier = Modifier.size(20.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
@@ -1726,13 +1706,14 @@ private fun PickerChoiceRow(
                     text = title,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

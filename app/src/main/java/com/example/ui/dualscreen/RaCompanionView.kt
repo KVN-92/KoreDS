@@ -5,20 +5,20 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -43,6 +43,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -58,11 +59,15 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.remote.RaGameProgressDetail
 import com.example.data.remote.RaPlayedGameProgress
+import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.SoftcoreSky
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 import com.example.util.HapticHelper
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -75,11 +80,8 @@ private enum class RaTrophyFilter {
 }
 
 /**
- * Pure RetroAchievements Companion View:
- * - When unauthenticated: provides a Dual-Screen Quick Touch Login Helper for effortless thumb typing.
- * - When connected: dedicates the entire screen height to the Highlighted Game Trophy Checklist
- *   with `All / Unlocked / Locked / Hardcore` touch filter chips (removing duplicate Profile Hero
- *   and Refresh controls that live on the primary Trophies screen).
+ * Atmospheric RetroAchievements Companion View with blurred game icon backdrop,
+ * capsule mastery progress meter, slim 32.dp segmented filter bar, and frosted trophy cards.
  */
 @Composable
 fun RaCompanionView(
@@ -121,272 +123,317 @@ fun RaCompanionView(
             onFinishTouchEditing()
         }
 
-        Column(
+        Box(
             modifier = modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(8.dp)
-                .testTag("companion_ra_touch_login"),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .testTag("companion_ra_touch_login")
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            BlurredArtworkBackdrop(artModel = null, accentColor = HardcoreGold)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.EmojiEvents,
-                    contentDescription = null,
-                    tint = HardcoreGold,
-                    modifier = Modifier.size(22.dp)
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Quick Touch RetroAchievements Sign-In",
-                        style = MaterialTheme.typography.titleSmall
+                CompanionGlassCard(
+                    accentColor = HardcoreGold,
+                    borderAccentAlpha = 0.36f,
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.EmojiEvents,
+                            contentDescription = null,
+                            tint = HardcoreGold,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Quick Touch RA Sign-In",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "Enter username and Web API Key here or use controller on main screen.",
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                color = TextSecondary
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it },
+                        label = { Text("RA Username") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { dismissTouchIme() }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
+                            .testTag("companion_ra_user_input")
                     )
-                    Text(
-                        text = "Enter your username and Web API Key here or use controller cursor on the main screen.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+
+                    OutlinedTextField(
+                        value = apiKey,
+                        onValueChange = { apiKey = it },
+                        label = { Text("RA Web API Key") },
+                        singleLine = true,
+                        visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { dismissTouchIme() }),
+                        trailingIcon = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = {
+                                        clipboardManager.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                                            apiKey = it
+                                        }
+                                    },
+                                    modifier = Modifier.focusProperties { canFocus = false }
+                                ) {
+                                    Icon(Icons.Default.ContentPaste, contentDescription = "Paste Web API Key", modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(
+                                    onClick = { showKey = !showKey },
+                                    modifier = Modifier.focusProperties { canFocus = false }
+                                ) {
+                                    Icon(
+                                        if (showKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                        contentDescription = if (showKey) "Hide Web API Key" else "Show Web API Key",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
+                            .testTag("companion_ra_key_input")
+                    )
+
+                    if (!authErrorMessage.isNullOrBlank()) {
+                        Text(
+                            text = authErrorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AlertCrimson
+                        )
+                    }
+
+                    CompanionThumbPillButton(
+                        text = if (isAuthenticating) "Signing In…" else "Sign In & Sync",
+                        icon = Icons.Default.EmojiEvents,
+                        hapticsEnabled = hapticsEnabled,
+                        onClick = {
+                            if (!isAuthenticating) {
+                                dismissTouchIme()
+                                onLogin(username, apiKey)
+                            }
+                        },
+                        containerColor = HardcoreGold,
+                        contentColor = Color(0xFF1A1200),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("companion_ra_connect_button")
                     )
                 }
             }
-
-            OutlinedTextField(
-                value = username,
-                onValueChange = { username = it },
-                label = { Text("RA Username") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { dismissTouchIme() }),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
-                    .testTag("companion_ra_user_input")
-            )
-
-            OutlinedTextField(
-                value = apiKey,
-                onValueChange = { apiKey = it },
-                label = { Text("RA Web API Key") },
-                singleLine = true,
-                visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { dismissTouchIme() }),
-                trailingIcon = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = {
-                                clipboardManager.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let {
-                                    apiKey = it
-                                }
-                            },
-                            modifier = Modifier.focusProperties { canFocus = false }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ContentPaste,
-                                contentDescription = "Paste Web API Key",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = { showKey = !showKey },
-                            modifier = Modifier.focusProperties { canFocus = false }
-                        ) {
-                            Icon(
-                                imageVector = if (showKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = if (showKey) "Hide Web API Key" else "Show Web API Key",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
-                    .testTag("companion_ra_key_input")
-            )
-
-            if (!authErrorMessage.isNullOrBlank()) {
-                Text(
-                    text = authErrorMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-
-            CompanionThumbPillButton(
-                text = if (isAuthenticating) "Signing In…" else "Sign In & Sync",
-                icon = Icons.Default.EmojiEvents,
-                hapticsEnabled = hapticsEnabled,
-                onClick = {
-                    if (!isAuthenticating) {
-                        dismissTouchIme()
-                        onLogin(username, apiKey)
-                    }
-                },
-                containerColor = HardcoreGold,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("companion_ra_connect_button")
-            )
         }
         return
     }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .testTag("companion_ra_view"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .testTag("companion_ra_view")
     ) {
-        if (highlightedGame != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = highlightedGame.title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "HC ${highlightedGame.unlockedHardcore}/${highlightedGame.numPossible}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = HardcoreGold
-                    )
-                    Text(
-                        text = "SC ${highlightedGame.unlockedSoftcore}/${highlightedGame.numPossible}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = SoftcoreSky
-                    )
-                }
-            }
-        }
+        BlurredArtworkBackdrop(
+            artModel = highlightedGame?.iconUrl ?: gameDetail?.iconUrl,
+            accentColor = HardcoreGold
+        )
 
-        // Quick Touch Filter Chips for Trophy Checklist
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            val filters = listOf(
-                Triple(RaTrophyFilter.ALL, R.string.companion_ra_filter_all, "ra_filter_all"),
-                Triple(RaTrophyFilter.UNLOCKED, R.string.companion_ra_filter_unlocked, "ra_filter_unlocked"),
-                Triple(RaTrophyFilter.LOCKED, R.string.companion_ra_filter_locked, "ra_filter_locked"),
-                Triple(RaTrophyFilter.HARDCORE, R.string.companion_ra_filter_hardcore, "ra_filter_hardcore")
-            )
-            items(filters) { (entry, labelRes, tag) ->
-                val selected = filter == entry
-                Surface(
-                    onClick = {
-                        HapticHelper.performFocusTick(context, hapticsEnabled)
-                        filter = entry
-                    },
-                    shape = CircleShape,
-                    color = if (selected) {
-                        HardcoreGold.copy(alpha = 0.2f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant
-                    },
-                    border = BorderStroke(
-                        1.dp,
-                        if (selected) HardcoreGold else MaterialTheme.colorScheme.outline
-                    ),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .focusProperties { canFocus = false }
-                        .testTag(tag)
-                ) {
-                    Box(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = stringResource(labelRes),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (selected) HardcoreGold else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-
-        // Full-Height Scrollable Highlighted Trophy Checklist
-        Box(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
+                .fillMaxSize()
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            when {
-                isLoadingDetail -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(
-                            color = HardcoreGold,
-                            modifier = Modifier.size(24.dp),
-                            strokeWidth = 2.dp
-                        )
-                    }
-                }
+            if (highlightedGame != null) {
+                val total = highlightedGame.numPossible.coerceAtLeast(0)
+                val unlockedMax = maxOf(highlightedGame.unlockedHardcore, highlightedGame.unlockedSoftcore)
+                val masteryFraction = if (total > 0) unlockedMax.toFloat() / total.toFloat() else 0f
+                val meterColor = if (highlightedGame.unlockedHardcore > 0) HardcoreGold else SoftcoreSky
 
-                gameDetail == null -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(14.dp),
-                        contentAlignment = Alignment.Center
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Highlight a played game on the main screen to inspect its full RetroAchievements trophy checklist here.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = highlightedGame.title,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
-                    }
-                }
-
-                else -> {
-                    val filteredAchievements = remember(gameDetail.achievements, filter) {
-                        when (filter) {
-                            RaTrophyFilter.ALL -> gameDetail.achievements
-                            RaTrophyFilter.UNLOCKED -> gameDetail.achievements.filter {
-                                it.unlockedHardcore || it.unlockedSoftcore
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Surface(
+                                shape = CircleShape,
+                                color = HardcoreGold.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, HardcoreGold.copy(alpha = 0.42f))
+                            ) {
+                                Text(
+                                    text = "HC ${highlightedGame.unlockedHardcore}/$total",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = HardcoreGold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
                             }
-                            RaTrophyFilter.LOCKED -> gameDetail.achievements.filter {
-                                !it.unlockedHardcore && !it.unlockedSoftcore
-                            }
-                            RaTrophyFilter.HARDCORE -> gameDetail.achievements.filter {
-                                it.unlockedHardcore
+                            Surface(
+                                shape = CircleShape,
+                                color = SoftcoreSky.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, SoftcoreSky.copy(alpha = 0.36f))
+                            ) {
+                                Text(
+                                    text = "SC ${highlightedGame.unlockedSoftcore}/$total",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = SoftcoreSky,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
                             }
                         }
                     }
+                    CompanionCapsuleProgressBar(
+                        progress = masteryFraction,
+                        accentColor = meterColor,
+                        height = 6.dp
+                    )
+                }
+            }
 
-                    if (filteredAchievements.isEmpty()) {
+            // Slim 32.dp segmented filter bar
+            val allLabel = stringResource(R.string.companion_ra_filter_all)
+            val unlockedLabel = stringResource(R.string.companion_ra_filter_unlocked)
+            val lockedLabel = stringResource(R.string.companion_ra_filter_locked)
+            val hardcoreLabel = stringResource(R.string.companion_ra_filter_hardcore)
+
+            CompanionSegmentedBar(
+                items = RaTrophyFilter.entries,
+                selectedItem = filter,
+                labelFor = {
+                    when (it) {
+                        RaTrophyFilter.ALL -> allLabel
+                        RaTrophyFilter.UNLOCKED -> unlockedLabel
+                        RaTrophyFilter.LOCKED -> lockedLabel
+                        RaTrophyFilter.HARDCORE -> hardcoreLabel
+                    }
+                },
+                testTagFor = {
+                    when (it) {
+                        RaTrophyFilter.ALL -> "ra_filter_all"
+                        RaTrophyFilter.UNLOCKED -> "ra_filter_unlocked"
+                        RaTrophyFilter.LOCKED -> "ra_filter_locked"
+                        RaTrophyFilter.HARDCORE -> "ra_filter_hardcore"
+                    }
+                },
+                onSelect = { entry ->
+                    HapticHelper.performFocusTick(context, hapticsEnabled)
+                    filter = entry
+                },
+                accentColor = HardcoreGold,
+                height = 32.dp
+            )
+
+            // Full-height frosted trophy list
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                when {
+                    isLoadingDetail -> {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(
-                                text = "No trophies match this filter.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            CircularProgressIndicator(
+                                color = HardcoreGold,
+                                modifier = Modifier.size(22.dp),
+                                strokeWidth = 2.dp
                             )
                         }
-                    } else {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                    }
+
+                    gameDetail == null -> {
+                        CompanionGlassCard(
+                            accentColor = HardcoreGold,
+                            modifier = Modifier.fillMaxSize()
                         ) {
-                            items(filteredAchievements, key = { it.id }) { ach ->
-                                CompactAchievementRow(ach = ach)
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "Highlight a played game on the main screen to inspect its trophy checklist.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
                             }
-                            item { Spacer(modifier = Modifier.height(14.dp)) }
+                        }
+                    }
+
+                    else -> {
+                        val filteredAchievements = remember(gameDetail.achievements, filter) {
+                            when (filter) {
+                                RaTrophyFilter.ALL -> gameDetail.achievements
+                                RaTrophyFilter.UNLOCKED -> gameDetail.achievements.filter {
+                                    it.unlockedHardcore || it.unlockedSoftcore
+                                }
+                                RaTrophyFilter.LOCKED -> gameDetail.achievements.filter {
+                                    !it.unlockedHardcore && !it.unlockedSoftcore
+                                }
+                                RaTrophyFilter.HARDCORE -> gameDetail.achievements.filter {
+                                    it.unlockedHardcore
+                                }
+                            }
+                        }
+
+                        if (filteredAchievements.isEmpty()) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "No trophies match this filter.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                items(filteredAchievements, key = { it.id }) { ach ->
+                                    CompactAchievementRow(ach = ach)
+                                }
+                                item { Spacer(modifier = Modifier.height(10.dp)) }
+                            }
                         }
                     }
                 }
+                BottomScrollFade(modifier = Modifier.align(Alignment.BottomCenter))
             }
-            BottomScrollFade(modifier = Modifier.align(Alignment.BottomCenter))
         }
     }
 }

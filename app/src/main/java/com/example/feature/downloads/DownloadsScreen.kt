@@ -1,6 +1,7 @@
 package com.example.feature.downloads
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,12 +31,8 @@ import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,11 +40,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -63,24 +62,39 @@ import com.example.data.remote.DownloadStatus
 import com.example.data.remote.RommDownloadTask
 import com.example.data.remote.ScrapeProgress
 import com.example.data.remote.UpdateCheckState
+import com.example.feature.settings.SettingsActionButton
+import com.example.feature.settings.SettingsActionButtonStyle
 import com.example.feature.shell.GridNavEvent
 import com.example.feature.shell.PageShortcutAction
 import com.example.ui.adaptive.KoreAdaptiveLayout
+import com.example.ui.components.KoreConsolePill
+import com.example.ui.components.KoreConsoleProgressBar
+import com.example.ui.components.KoreConsoleTokens
 import com.example.ui.components.formatBytes
+import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
-import com.example.ui.theme.KoreCyan
+import com.example.ui.theme.LocalKoreOsTheme
 import com.example.ui.theme.SoftcoreSky
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 import com.example.util.HapticHelper
 import com.example.util.UiSoundEffect
 import com.example.util.UiSoundEngine
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 private class DownloadNavAction(
     val id: String,
     val onActivate: () -> Unit
+)
+
+private class DownloadNavRow(
+    val rowId: String,
+    val lazyIndex: Int,
+    val actions: List<DownloadNavAction>
 )
 
 /**
@@ -124,6 +138,8 @@ fun DownloadsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val osAccent = LocalKoreOsTheme.current.accent
+    val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
     val orderedDownloads = remember(downloads) {
@@ -145,8 +161,8 @@ fun DownloadsScreen(
             val matched = localGames.firstOrNull { g ->
                 !g.isAndroidApp &&
                     g.consoleSlug == task.consoleSlug &&
-                    ( (!task.fileName.isNullOrBlank() && g.fileName.equals(task.fileName, ignoreCase = true)) ||
-                        g.title.equals(task.title, ignoreCase = true) )
+                    ((!task.fileName.isNullOrBlank() && g.fileName.equals(task.fileName, ignoreCase = true)) ||
+                        g.title.equals(task.title, ignoreCase = true))
             }
             task.romId to matched
         }
@@ -155,8 +171,8 @@ fun DownloadsScreen(
     val availableRelease = (updateCheckState as? UpdateCheckState.UpdateAvailable)?.release
     val isApkDownloading = apkDownloadState is ApkUpdateDownloadState.Downloading
 
-    // Build deterministic controller cursor row list across Scraper, Updates, and Transfers
-    val navActions = remember(
+    // Build deterministic 2D row/sub-column cursor list across Header, Transfers, Scraper, and Updates
+    val navRows = remember(
         orderedDownloads,
         matchedGameByRomId,
         hasFinishedDownloads,
@@ -168,46 +184,113 @@ fun DownloadsScreen(
     ) {
         buildList {
             if (hasFinishedDownloads) {
-                add(DownloadNavAction("clear_finished", onClearFinishedDownloads))
+                add(
+                    DownloadNavRow(
+                        rowId = "clear_finished",
+                        lazyIndex = 0,
+                        actions = listOf(DownloadNavAction("clear_finished", onClearFinishedDownloads))
+                    )
+                )
             }
-            orderedDownloads.forEach { task ->
-                when (task.status) {
-                    DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> {
-                        add(DownloadNavAction("task_${task.romId}") { onCancelDownload(task.romId) })
-                    }
-                    DownloadStatus.FAILED -> {
-                        add(DownloadNavAction("task_${task.romId}") { onRetryDownload(task) })
-                    }
-                    DownloadStatus.COMPLETED -> {
-                        val game = matchedGameByRomId[task.romId]
-                        if (game != null) {
-                            add(DownloadNavAction("task_${task.romId}") { onLaunchGame(game) })
+            if (orderedDownloads.isEmpty()) {
+                if (showCloudPage && !isRommConfigured) {
+                    add(
+                        DownloadNavRow(
+                            rowId = "open_cloud",
+                            lazyIndex = 2,
+                            actions = listOf(DownloadNavAction("open_cloud", onOpenCloudPage))
+                        )
+                    )
+                }
+            } else {
+                orderedDownloads.forEachIndexed { idx, task ->
+                    val itemLazyIdx = 2 + idx
+                    when (task.status) {
+                        DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> {
+                            add(
+                                DownloadNavRow(
+                                    rowId = "task_${task.romId}",
+                                    lazyIndex = itemLazyIdx,
+                                    actions = listOf(
+                                        DownloadNavAction("cancel_${task.romId}") { onCancelDownload(task.romId) }
+                                    )
+                                )
+                            )
+                        }
+                        DownloadStatus.FAILED -> {
+                            add(
+                                DownloadNavRow(
+                                    rowId = "task_${task.romId}",
+                                    lazyIndex = itemLazyIdx,
+                                    actions = listOf(
+                                        DownloadNavAction("retry_${task.romId}") { onRetryDownload(task) },
+                                        DownloadNavAction("dismiss_${task.romId}") { onCancelDownload(task.romId) }
+                                    )
+                                )
+                            )
+                        }
+                        DownloadStatus.COMPLETED -> {
+                            val game = matchedGameByRomId[task.romId]
+                            if (game != null) {
+                                add(
+                                    DownloadNavRow(
+                                        rowId = "task_${task.romId}",
+                                        lazyIndex = itemLazyIdx,
+                                        actions = listOf(
+                                            DownloadNavAction("launch_${task.romId}") { onLaunchGame(game) }
+                                        )
+                                    )
+                                )
+                            }
                         }
                     }
                 }
             }
-            if (orderedDownloads.isEmpty() && showCloudPage && !isRommConfigured) {
-                add(DownloadNavAction("open_cloud", onOpenCloudPage))
-            }
-            if (scrapeProgress.isScraping) {
-                add(DownloadNavAction("scraper_primary", onCancelScrape))
-            } else {
-                add(DownloadNavAction("scraper_primary", onScrapeMissing))
-            }
-            when {
-                isApkDownloading -> add(DownloadNavAction("updates_primary", onCancelApkUpdate))
-                availableRelease != null -> add(DownloadNavAction("updates_primary", onOpenUpdateDialog))
-                else -> add(DownloadNavAction("updates_primary", onCheckUpdates))
-            }
+            val scraperLazyIdx = 2 + orderedDownloads.size.coerceAtLeast(1)
+            add(
+                DownloadNavRow(
+                    rowId = "scraper",
+                    lazyIndex = scraperLazyIdx,
+                    actions = if (scrapeProgress.isScraping) {
+                        listOf(DownloadNavAction("scraper_cancel", onCancelScrape))
+                    } else {
+                        listOf(
+                            DownloadNavAction("scraper_missing", onScrapeMissing),
+                            DownloadNavAction("scraper_rescrape", onRescrapeAll)
+                        )
+                    }
+                )
+            )
+            add(
+                DownloadNavRow(
+                    rowId = "updates",
+                    lazyIndex = scraperLazyIdx + 1,
+                    actions = when {
+                        isApkDownloading -> listOf(DownloadNavAction("updates_cancel", onCancelApkUpdate))
+                        availableRelease != null -> listOf(
+                            DownloadNavAction("updates_view", onOpenUpdateDialog),
+                            DownloadNavAction("updates_recheck", onCheckUpdates)
+                        )
+                        else -> listOf(DownloadNavAction("updates_check", onCheckUpdates))
+                    }
+                )
+            )
         }
     }
 
-    var focusedActionIdx by rememberSaveable { mutableIntStateOf(0) }
-    val safeIdx = focusedActionIdx.coerceIn(0, (navActions.size - 1).coerceAtLeast(0))
-    LaunchedEffect(navActions.size) {
-        if (focusedActionIdx != safeIdx) focusedActionIdx = safeIdx
+    var focusedRowIdx by rememberSaveable { mutableIntStateOf(0) }
+    var focusedSubCol by rememberSaveable { mutableIntStateOf(0) }
+    val safeRowIdx = focusedRowIdx.coerceIn(0, (navRows.size - 1).coerceAtLeast(0))
+    val activeRow = navRows.getOrNull(safeRowIdx)
+    val safeSubCol = focusedSubCol.coerceIn(0, ((activeRow?.actions?.size ?: 1) - 1).coerceAtLeast(0))
+    LaunchedEffect(navRows.size) {
+        if (focusedRowIdx != safeRowIdx) {
+            focusedRowIdx = safeRowIdx
+            focusedSubCol = 0
+        }
     }
-    val focusedActionId = navActions.getOrNull(safeIdx)?.id
+    val focusedRowId = activeRow?.rowId
+    val focusedActionId = activeRow?.actions?.getOrNull(safeSubCol)?.id
 
     // START -> Scrape Missing Artwork (or Cancel if already scraping)
     LaunchedEffect(quickActionBarRequestTick) {
@@ -229,39 +312,61 @@ fun DownloadsScreen(
         }
     }
 
-    val latestActions by rememberUpdatedState(navActions)
-    val latestIdx by rememberUpdatedState(safeIdx)
+    val latestRows by rememberUpdatedState(navRows)
+    val latestRowIdx by rememberUpdatedState(safeRowIdx)
+    val latestSubCol by rememberUpdatedState(safeSubCol)
     val latestHaptics by rememberUpdatedState(hapticsEnabled)
     val latestSounds by rememberUpdatedState(uiSoundsEnabled)
 
     LaunchedEffect(gridNavEvents) {
         gridNavEvents.collect { event ->
-            val actions = latestActions
-            if (actions.isEmpty()) return@collect
-            val cur = latestIdx.coerceIn(0, actions.lastIndex)
+            val rows = latestRows
+            if (rows.isEmpty()) return@collect
+            val rIdx = latestRowIdx.coerceIn(0, rows.lastIndex)
+            val row = rows[rIdx]
+            val cIdx = latestSubCol.coerceIn(0, row.actions.lastIndex)
             when (event) {
-                GridNavEvent.CONFIRM -> actions[cur].onActivate()
-                GridNavEvent.MOVE_UP, GridNavEvent.PAGE_UP -> {
-                    if (cur > 0) {
+                GridNavEvent.CONFIRM -> row.actions[cIdx].onActivate()
+                GridNavEvent.MOVE_LEFT -> {
+                    if (cIdx > 0) {
+                        focusedSubCol = cIdx - 1
                         HapticHelper.performFocusTick(context, latestHaptics)
                         UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                        focusedActionIdx = cur - 1
+                    }
+                }
+                GridNavEvent.MOVE_RIGHT -> {
+                    if (cIdx < row.actions.lastIndex) {
+                        focusedSubCol = cIdx + 1
+                        HapticHelper.performFocusTick(context, latestHaptics)
+                        UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
+                    }
+                }
+                GridNavEvent.MOVE_UP, GridNavEvent.PAGE_UP -> {
+                    if (rIdx > 0) {
+                        val nextRow = rows[rIdx - 1]
+                        focusedRowIdx = rIdx - 1
+                        focusedSubCol = cIdx.coerceIn(0, nextRow.actions.lastIndex)
+                        HapticHelper.performFocusTick(context, latestHaptics)
+                        UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
+                        scope.launch { runCatching { listState.animateScrollToItem(nextRow.lazyIndex) } }
                     } else {
                         HapticHelper.performBoundaryThud(context, latestHaptics)
                         UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
                     }
                 }
                 GridNavEvent.MOVE_DOWN, GridNavEvent.PAGE_DOWN -> {
-                    if (cur < actions.lastIndex) {
+                    if (rIdx < rows.lastIndex) {
+                        val nextRow = rows[rIdx + 1]
+                        focusedRowIdx = rIdx + 1
+                        focusedSubCol = cIdx.coerceIn(0, nextRow.actions.lastIndex)
                         HapticHelper.performFocusTick(context, latestHaptics)
                         UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, latestSounds)
-                        focusedActionIdx = cur + 1
+                        scope.launch { runCatching { listState.animateScrollToItem(nextRow.lazyIndex) } }
                     } else {
                         HapticHelper.performBoundaryThud(context, latestHaptics)
                         UiSoundEngine.play(UiSoundEffect.BOUNDARY, latestSounds)
                     }
                 }
-                else -> Unit
             }
         }
     }
@@ -280,44 +385,58 @@ fun DownloadsScreen(
             .testTag("downloads_screen")
     ) {
         item(key = "downloads_header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            val headerShape = RoundedCornerShape(14.dp)
+            Surface(
+                shape = headerShape,
+                color = Color.Transparent,
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.09f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(headerShape)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                KoreConsoleTokens.GlassTop.copy(alpha = 0.80f),
+                                KoreConsoleTokens.GlassBottom.copy(alpha = 0.88f)
+                            )
+                        )
+                    )
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Downloads & Background Jobs",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White
-                    )
-                    Text(
-                        text = buildString {
-                            append("$activeCount active transfer(s)")
-                            if (freeStorageBytes > 0L) {
-                                append(" • ${formatBytes(freeStorageBytes)} free disk space")
-                            }
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Downloads & Background Jobs",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = buildString {
+                                append("$activeCount active transfer(s)")
+                                if (freeStorageBytes > 0L) {
+                                    append(" • ${formatBytes(freeStorageBytes)} free")
+                                }
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextSecondary
+                        )
+                    }
 
-                if (hasFinishedDownloads) {
-                    val isClearFocused = focusedActionId == "clear_finished"
-                    OutlinedButton(
-                        onClick = onClearFinishedDownloads,
-                        border = BorderStroke(
-                            width = if (isClearFocused) 2.dp else 1.dp,
-                            color = if (isClearFocused) KoreCyan else MaterialTheme.colorScheme.outline
-                        ),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("downloads_clear_completed_button")
-                    ) {
-                        Icon(Icons.Default.ClearAll, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Clear History")
+                    if (hasFinishedDownloads) {
+                        KoreConsolePill(
+                            label = "Clear History",
+                            icon = Icons.Default.ClearAll,
+                            selected = focusedActionId == "clear_finished",
+                            accentColor = osAccent,
+                            onClick = onClearFinishedDownloads,
+                            height = 34.dp,
+                            modifier = Modifier.testTag("downloads_clear_completed_button")
+                        )
                     }
                 }
             }
@@ -335,15 +454,25 @@ fun DownloadsScreen(
         if (orderedDownloads.isEmpty()) {
             item(key = "romm_empty_card") {
                 val isOpenCloudFocused = focusedActionId == "open_cloud"
+                val cardShape = RoundedCornerShape(14.dp)
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = cardShape,
+                    color = Color.Transparent,
                     border = BorderStroke(
-                        width = if (isOpenCloudFocused) 2.dp else 1.dp,
-                        color = if (isOpenCloudFocused) CloudEmerald else MaterialTheme.colorScheme.outline
+                        width = if (isOpenCloudFocused) 1.8.dp else 1.dp,
+                        color = if (isOpenCloudFocused) osAccent else Color.White.copy(alpha = 0.10f)
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    KoreConsoleTokens.GlassTop.copy(alpha = 0.80f),
+                                    KoreConsoleTokens.GlassBottom.copy(alpha = 0.90f)
+                                )
+                            )
+                        )
                         .testTag("downloads_empty_romm_card")
                 ) {
                     Row(
@@ -356,38 +485,40 @@ fun DownloadsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "No recent ROM transfers",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Color.White
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = TextPrimary
                             )
                             Text(
                                 text = "Queued, active, completed, and failed RomM transfers appear here and persist across restarts.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = TextSecondary
                             )
                         }
                         if (showCloudPage && !isRommConfigured) {
                             Spacer(modifier = Modifier.width(12.dp))
-                            FilledTonalButton(
+                            SettingsActionButton(
+                                label = "Connect Cloud",
+                                icon = Icons.Default.Cloud,
+                                style = SettingsActionButtonStyle.PRIMARY,
+                                isSubFocused = isOpenCloudFocused,
+                                accentColor = CloudEmerald,
                                 onClick = onOpenCloudPage,
                                 modifier = Modifier
-                                    .heightIn(min = 48.dp)
+                                    .height(40.dp)
                                     .testTag("downloads_open_cloud_button")
-                            ) {
-                                Icon(Icons.Default.Cloud, contentDescription = null, modifier = Modifier.size(17.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Connect Cloud")
-                            }
+                            )
                         }
                     }
                 }
             }
         } else {
             itemsIndexed(orderedDownloads, key = { _, task -> "dl_${task.romId}" }) { _, task ->
-                val isCardFocused = focusedActionId == "task_${task.romId}"
+                val isCardFocused = focusedRowId == "task_${task.romId}"
                 val matchedGame = matchedGameByRomId[task.romId]
                 RommTransferTaskCard(
                     task = task,
                     isFocused = isCardFocused,
+                    focusedActionId = focusedActionId,
                     matchedGame = matchedGame,
                     onCancel = { onCancelDownload(task.romId) },
                     onRetry = { onRetryDownload(task) },
@@ -398,8 +529,9 @@ fun DownloadsScreen(
 
         // Section 2: Libretro Artwork Scraper
         item(key = "scraper_job_card") {
-            val isScraperFocused = focusedActionId == "scraper_primary"
+            val isScraperFocused = focusedRowId == "scraper"
             val scraperFeedback = inlineFeedback["scraper"]
+            val cardShape = RoundedCornerShape(14.dp)
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionBadgeRow(
@@ -408,14 +540,23 @@ fun DownloadsScreen(
                     accent = SoftcoreSky
                 )
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = cardShape,
+                    color = Color.Transparent,
                     border = BorderStroke(
-                        width = if (isScraperFocused) 2.dp else 1.dp,
-                        color = if (isScraperFocused) SoftcoreSky else MaterialTheme.colorScheme.outline
+                        width = if (isScraperFocused) 1.6.dp else 1.dp,
+                        color = if (isScraperFocused) osAccent.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.10f)
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    KoreConsoleTokens.GlassTop.copy(alpha = 0.80f),
+                                    KoreConsoleTokens.GlassBottom.copy(alpha = 0.90f)
+                                )
+                            )
+                        )
                         .testTag("downloads_scraper_card")
                 ) {
                     Column(
@@ -439,8 +580,8 @@ fun DownloadsScreen(
                                     } else {
                                         "Boxart & Title Screen Scraper"
                                     },
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = Color.White,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = TextPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -451,7 +592,7 @@ fun DownloadsScreen(
                                         "Automatically fetches cover art when Cloud ROM downloads finish, or batch-scrapes missing covers."
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = TextSecondary
                                 )
                             }
                         }
@@ -462,9 +603,10 @@ fun DownloadsScreen(
                             } else {
                                 0f
                             }
-                            LinearProgressIndicator(
-                                progress = { frac },
-                                color = SoftcoreSky,
+                            KoreConsoleProgressBar(
+                                progress = frac,
+                                accentColor = SoftcoreSky,
+                                height = 6.dp,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -473,7 +615,7 @@ fun DownloadsScreen(
                             Text(
                                 text = scraperFeedback.message,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (scraperFeedback.isError) MaterialTheme.colorScheme.error else CloudEmerald,
+                                color = if (scraperFeedback.isError) AlertCrimson else CloudEmerald,
                                 modifier = Modifier.testTag("downloads_scraper_inline_feedback")
                             )
                         }
@@ -483,37 +625,40 @@ fun DownloadsScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             if (scrapeProgress.isScraping) {
-                                OutlinedButton(
+                                SettingsActionButton(
+                                    label = "Cancel Scrape",
+                                    icon = Icons.Default.Cancel,
+                                    style = SettingsActionButtonStyle.DANGER,
+                                    isSubFocused = focusedActionId == "scraper_cancel",
+                                    accentColor = osAccent,
                                     onClick = onCancelScrape,
                                     modifier = Modifier
-                                        .heightIn(min = 48.dp)
+                                        .height(40.dp)
                                         .testTag("downloads_cancel_scrape_button")
-                                ) {
-                                    Icon(Icons.Default.Cancel, contentDescription = null, modifier = Modifier.size(17.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Cancel Scrape")
-                                }
+                                )
                             } else {
-                                Button(
+                                SettingsActionButton(
+                                    label = "Scrape Missing Art",
+                                    icon = Icons.Default.ImageSearch,
+                                    style = SettingsActionButtonStyle.PRIMARY,
+                                    isSubFocused = focusedActionId == "scraper_missing",
+                                    accentColor = osAccent,
                                     onClick = onScrapeMissing,
                                     modifier = Modifier
-                                        .heightIn(min = 48.dp)
+                                        .height(40.dp)
                                         .testTag("downloads_scrape_missing_button")
-                                ) {
-                                    Icon(Icons.Default.ImageSearch, contentDescription = null, modifier = Modifier.size(17.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Scrape Missing Art")
-                                }
-                                OutlinedButton(
+                                )
+                                SettingsActionButton(
+                                    label = "Force Refresh All",
+                                    icon = Icons.Default.Refresh,
+                                    style = SettingsActionButtonStyle.SECONDARY,
+                                    isSubFocused = focusedActionId == "scraper_rescrape",
+                                    accentColor = osAccent,
                                     onClick = onRescrapeAll,
                                     modifier = Modifier
-                                        .heightIn(min = 48.dp)
+                                        .height(40.dp)
                                         .testTag("downloads_rescrape_all_button")
-                                ) {
-                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Force Refresh All")
-                                }
+                                )
                             }
                         }
                     }
@@ -523,8 +668,9 @@ fun DownloadsScreen(
 
         // Section 3: KoreDS App Updates
         item(key = "updates_job_card") {
-            val isUpdatesFocused = focusedActionId == "updates_primary"
+            val isUpdatesFocused = focusedRowId == "updates"
             val updatesFeedback = inlineFeedback["updates"]
+            val cardShape = RoundedCornerShape(14.dp)
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionBadgeRow(
@@ -533,14 +679,23 @@ fun DownloadsScreen(
                     accent = HardcoreGold
                 )
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = cardShape,
+                    color = Color.Transparent,
                     border = BorderStroke(
-                        width = if (isUpdatesFocused) 2.dp else 1.dp,
-                        color = if (isUpdatesFocused) HardcoreGold else MaterialTheme.colorScheme.outline
+                        width = if (isUpdatesFocused) 1.6.dp else 1.dp,
+                        color = if (isUpdatesFocused) osAccent.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.10f)
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    KoreConsoleTokens.GlassTop.copy(alpha = 0.80f),
+                                    KoreConsoleTokens.GlassBottom.copy(alpha = 0.90f)
+                                )
+                            )
+                        )
                         .testTag("downloads_updates_card")
                 ) {
                     Column(
@@ -566,8 +721,8 @@ fun DownloadsScreen(
                                         is UpdateCheckState.Error -> "Update check failed"
                                         UpdateCheckState.Idle -> "Installed build v${BuildConfig.VERSION_NAME}"
                                     },
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = Color.White
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = TextPrimary
                                 )
                                 Text(
                                     text = when (apkDownloadState) {
@@ -582,18 +737,19 @@ fun DownloadsScreen(
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (apkDownloadState is ApkUpdateDownloadState.Error || updateCheckState is UpdateCheckState.Error) {
-                                        MaterialTheme.colorScheme.error
+                                        AlertCrimson
                                     } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                        TextSecondary
                                     }
                                 )
                             }
                         }
 
                         if (apkDownloadState is ApkUpdateDownloadState.Downloading) {
-                            LinearProgressIndicator(
-                                progress = { apkDownloadState.progressFraction },
-                                color = CloudEmerald,
+                            KoreConsoleProgressBar(
+                                progress = apkDownloadState.progressFraction,
+                                accentColor = CloudEmerald,
+                                height = 6.dp,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -602,7 +758,7 @@ fun DownloadsScreen(
                             Text(
                                 text = updatesFeedback.message,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (updatesFeedback.isError) MaterialTheme.colorScheme.error else CloudEmerald
+                                color = if (updatesFeedback.isError) AlertCrimson else CloudEmerald
                             )
                         }
 
@@ -612,55 +768,58 @@ fun DownloadsScreen(
                         ) {
                             when {
                                 apkDownloadState is ApkUpdateDownloadState.Downloading -> {
-                                    OutlinedButton(
+                                    SettingsActionButton(
+                                        label = "Cancel Download",
+                                        icon = Icons.Default.Cancel,
+                                        style = SettingsActionButtonStyle.DANGER,
+                                        isSubFocused = focusedActionId == "updates_cancel",
+                                        accentColor = osAccent,
                                         onClick = onCancelApkUpdate,
                                         modifier = Modifier
-                                            .heightIn(min = 48.dp)
+                                            .height(40.dp)
                                             .testTag("downloads_cancel_apk_button")
-                                    ) {
-                                        Icon(Icons.Default.Cancel, contentDescription = null, modifier = Modifier.size(17.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Cancel Download")
-                                    }
+                                    )
                                 }
                                 availableRelease != null -> {
-                                    Button(
+                                    SettingsActionButton(
+                                        label = if (apkDownloadState is ApkUpdateDownloadState.ReadyToInstall) {
+                                            "Install ${availableRelease.tagName}"
+                                        } else {
+                                            "Download ${availableRelease.tagName}"
+                                        },
+                                        icon = Icons.Default.NewReleases,
+                                        style = SettingsActionButtonStyle.PRIMARY,
+                                        isSubFocused = focusedActionId == "updates_view",
+                                        accentColor = osAccent,
                                         onClick = onOpenUpdateDialog,
                                         modifier = Modifier
-                                            .heightIn(min = 48.dp)
+                                            .height(40.dp)
                                             .testTag("downloads_view_update_button")
-                                    ) {
-                                        Icon(Icons.Default.NewReleases, contentDescription = null, modifier = Modifier.size(17.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            if (apkDownloadState is ApkUpdateDownloadState.ReadyToInstall) {
-                                                "Install ${availableRelease.tagName}"
-                                            } else {
-                                                "Download ${availableRelease.tagName}"
-                                            }
-                                        )
-                                    }
-                                    OutlinedButton(
+                                    )
+                                    SettingsActionButton(
+                                        label = "Re-check",
+                                        style = SettingsActionButtonStyle.SECONDARY,
+                                        isSubFocused = focusedActionId == "updates_recheck",
+                                        accentColor = osAccent,
                                         onClick = onCheckUpdates,
                                         modifier = Modifier
-                                            .heightIn(min = 48.dp)
+                                            .height(40.dp)
                                             .testTag("downloads_check_updates_button")
-                                    ) {
-                                        Text("Re-check")
-                                    }
+                                    )
                                 }
                                 else -> {
-                                    FilledTonalButton(
-                                        onClick = onCheckUpdates,
+                                    SettingsActionButton(
+                                        label = "Check for Updates",
+                                        icon = Icons.Default.Refresh,
+                                        style = SettingsActionButtonStyle.SECONDARY,
                                         enabled = updateCheckState !is UpdateCheckState.Checking,
+                                        isSubFocused = focusedActionId == "updates_check",
+                                        accentColor = osAccent,
+                                        onClick = onCheckUpdates,
                                         modifier = Modifier
-                                            .heightIn(min = 48.dp)
+                                            .height(40.dp)
                                             .testTag("downloads_check_updates_button")
-                                    ) {
-                                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Check for Updates")
-                                    }
+                                    )
                                 }
                             }
                         }
@@ -693,7 +852,7 @@ private fun SectionBadgeRow(
         ) {
             Text(
                 text = countBadge,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = accent,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp)
             )
@@ -706,26 +865,38 @@ private fun SectionBadgeRow(
 private fun RommTransferTaskCard(
     task: RommDownloadTask,
     isFocused: Boolean,
+    focusedActionId: String?,
     matchedGame: GameEntity?,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
     onLaunch: () -> Unit
 ) {
+    val osAccent = LocalKoreOsTheme.current.accent
     val statusAccent = when (task.status) {
-        DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> KoreCyan
+        DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> osAccent
         DownloadStatus.COMPLETED -> CloudEmerald
-        DownloadStatus.FAILED -> MaterialTheme.colorScheme.error
+        DownloadStatus.FAILED -> AlertCrimson
     }
+    val cardShape = RoundedCornerShape(14.dp)
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = cardShape,
+        color = Color.Transparent,
         border = BorderStroke(
-            width = if (isFocused) 2.5.dp else 1.dp,
-            color = if (isFocused) statusAccent else MaterialTheme.colorScheme.outline
+            width = if (isFocused) 1.6.dp else 1.dp,
+            color = if (isFocused) osAccent.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.10f)
         ),
         modifier = Modifier
             .fillMaxWidth()
+            .clip(cardShape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        KoreConsoleTokens.GlassTop.copy(alpha = 0.80f),
+                        KoreConsoleTokens.GlassBottom.copy(alpha = 0.90f)
+                    )
+                )
+            )
             .testTag("download_task_card_${task.romId}")
     ) {
         Column(
@@ -756,7 +927,7 @@ private fun RommTransferTaskCard(
                         Text(
                             text = task.title,
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
+                            color = TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -770,7 +941,7 @@ private fun RommTransferTaskCard(
                                 DownloadStatus.FAILED -> "Transfer failed"
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -783,49 +954,54 @@ private fun RommTransferTaskCard(
                 ) {
                     when (task.status) {
                         DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> {
-                            OutlinedButton(
+                            SettingsActionButton(
+                                label = "Cancel",
+                                icon = Icons.Default.Cancel,
+                                style = SettingsActionButtonStyle.DANGER,
+                                isSubFocused = focusedActionId == "cancel_${task.romId}",
+                                accentColor = osAccent,
                                 onClick = onCancel,
                                 modifier = Modifier
-                                    .heightIn(min = 48.dp)
+                                    .height(38.dp)
                                     .testTag("downloads_cancel_${task.romId}")
-                            ) {
-                                Icon(Icons.Default.Cancel, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text("Cancel")
-                            }
+                            )
                         }
                         DownloadStatus.FAILED -> {
-                            FilledTonalButton(
+                            SettingsActionButton(
+                                label = "Retry",
+                                icon = Icons.Default.Refresh,
+                                style = SettingsActionButtonStyle.PRIMARY,
+                                isSubFocused = focusedActionId == "retry_${task.romId}",
+                                accentColor = osAccent,
                                 onClick = onRetry,
                                 modifier = Modifier
-                                    .heightIn(min = 48.dp)
+                                    .height(38.dp)
                                     .testTag("downloads_retry_${task.romId}")
-                            ) {
-                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text("Retry")
-                            }
-                            OutlinedButton(
+                            )
+                            SettingsActionButton(
+                                label = "Dismiss",
+                                style = SettingsActionButtonStyle.SECONDARY,
+                                isSubFocused = focusedActionId == "dismiss_${task.romId}",
+                                accentColor = osAccent,
                                 onClick = onCancel,
                                 modifier = Modifier
-                                    .heightIn(min = 48.dp)
+                                    .height(38.dp)
                                     .testTag("downloads_dismiss_${task.romId}")
-                            ) {
-                                Text("Dismiss")
-                            }
+                            )
                         }
                         DownloadStatus.COMPLETED -> {
                             if (matchedGame != null) {
-                                Button(
+                                SettingsActionButton(
+                                    label = "Launch",
+                                    icon = Icons.Default.PlayArrow,
+                                    style = SettingsActionButtonStyle.PRIMARY,
+                                    isSubFocused = focusedActionId == "launch_${task.romId}",
+                                    accentColor = CloudEmerald,
                                     onClick = onLaunch,
                                     modifier = Modifier
-                                        .heightIn(min = 48.dp)
+                                        .height(38.dp)
                                         .testTag("downloads_launch_${task.romId}")
-                                ) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text("Launch")
-                                }
+                                )
                             }
                         }
                     }
@@ -833,9 +1009,10 @@ private fun RommTransferTaskCard(
             }
 
             if (task.status == DownloadStatus.DOWNLOADING) {
-                LinearProgressIndicator(
-                    progress = { task.progressFraction },
-                    color = KoreCyan,
+                KoreConsoleProgressBar(
+                    progress = task.progressFraction,
+                    accentColor = osAccent,
+                    height = 6.dp,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -844,7 +1021,7 @@ private fun RommTransferTaskCard(
                 Text(
                     text = task.errorMessage,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+                    color = AlertCrimson,
                     modifier = Modifier.testTag("downloads_error_${task.romId}")
                 )
             }

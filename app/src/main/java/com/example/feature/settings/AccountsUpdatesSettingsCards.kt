@@ -28,15 +28,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -50,18 +46,12 @@ import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SystemUpdateAlt
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -96,11 +86,10 @@ import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.HardcoreGold
-import com.example.ui.theme.HardcoreGoldContainer
-import com.example.ui.theme.KoreCyan
 import com.example.ui.theme.ObsidianDeck
 import com.example.ui.theme.SlateCard
 import com.example.ui.theme.SlateElevated
+import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.HapticHelper
@@ -191,7 +180,7 @@ internal fun GitHubUpdatesSettingsCard(
         }
     }
 
-    fun triggerInstallAction() {
+    fun triggerInstallAction(bypassSignatureWarning: Boolean = false) {
         val release = availableRelease ?: return
         val ready = readyState ?: return
         if (!GitHubUpdateClient.canInstallPackages(context)) {
@@ -208,7 +197,7 @@ internal fun GitHubUpdatesSettingsCard(
             }
             return
         }
-        launchSystemApkInstaller(release, ready.apkFilePath)
+        launchSystemApkInstaller(release, ready.apkFilePath, bypassSignatureWarning = bypassSignatureWarning)
     }
 
     // Light haptic confirmation when download finishes and button morphs to Install
@@ -222,7 +211,7 @@ internal fun GitHubUpdatesSettingsCard(
         val release = availableRelease
         when {
             release == null -> Unit
-            readyState != null -> triggerInstallAction()
+            readyState != null -> triggerInstallAction(bypassSignatureWarning = hasSignatureMismatch)
             downloadingState != null -> Unit
             else -> {
                 installError = null
@@ -234,115 +223,68 @@ internal fun GitHubUpdatesSettingsCard(
 
     SettingsCard(
         title = stringResource(R.string.settings_section_updates),
+        subtitle = "Linked to GitHub Releases ($DEFAULT_GITHUB_REPO)",
         icon = {
             Icon(
                 Icons.Default.SystemUpdateAlt,
                 contentDescription = null,
-                tint = CloudEmerald
+                tint = SettingsAccent
             )
-        }
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = buildString {
-                        append("Installed Build: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-                        if (installedKeyId.isNotBlank()) {
-                            append(" • Key $installedKeyId")
-                        }
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = "Linked to GitHub Releases ($DEFAULT_GITHUB_REPO)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary
-                )
-            }
+        },
+        trailing = {
             when (updateCheckState) {
                 is UpdateCheckState.Checking -> {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = SettingsAccent
+                    )
                 }
                 is UpdateCheckState.UpToDate -> {
-                    Text(
-                        text = "UP TO DATE",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = CloudEmerald
-                    )
+                    SettingsStatusBadge(text = "UP TO DATE", accent = CloudEmerald)
                 }
                 is UpdateCheckState.UpdateAvailable -> {
-                    Text(
-                        text = "UPDATE: ${updateCheckState.release.tagName}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = HardcoreGold
-                    )
+                    SettingsStatusBadge(text = "UPDATE: ${updateCheckState.release.tagName}", accent = HardcoreGold)
                 }
                 else -> Unit
             }
         }
-
-        SettingsRowContainer(rowId = "github_prereleases") { _, _, _ ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.settings_github_prerelease_title),
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_github_prerelease_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+    ) {
+        Text(
+            text = buildString {
+                append("Installed Build: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                if (installedKeyId.isNotBlank()) {
+                    append(" • Key $installedKeyId")
                 }
-                Spacer(modifier = Modifier.width(12.dp))
-                Switch(
-                    checked = settings.includePreReleases,
-                    onCheckedChange = onSetIncludePreReleases,
-                    modifier = Modifier.testTag("settings_github_prerelease_switch")
-                )
-            }
-        }
+            },
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = SettingsAccent,
+            modifier = Modifier.padding(horizontal = 8.dp)
+        )
 
-        SettingsRowContainer(rowId = "github_autocheck") { _, _, _ ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.settings_github_autocheck_title),
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_github_autocheck_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Switch(
-                    checked = settings.autoCheckUpdates,
-                    onCheckedChange = onSetAutoCheckUpdates,
-                    modifier = Modifier.testTag("settings_github_autocheck_switch")
-                )
-            }
-        }
+        SettingsFlatSwitchRow(
+            rowId = "github_prereleases",
+            title = stringResource(R.string.settings_github_prerelease_title),
+            subtitle = stringResource(R.string.settings_github_prerelease_desc),
+            checked = settings.includePreReleases,
+            onCheckedChange = onSetIncludePreReleases,
+            switchTestTag = "settings_github_prerelease_switch"
+        )
+
+        SettingsFlatSwitchRow(
+            rowId = "github_autocheck",
+            title = stringResource(R.string.settings_github_autocheck_title),
+            subtitle = stringResource(R.string.settings_github_autocheck_desc),
+            checked = settings.autoCheckUpdates,
+            onCheckedChange = onSetAutoCheckUpdates,
+            switchTestTag = "settings_github_autocheck_switch"
+        )
 
         // Compact release banner shown once an update is discovered
         AnimatedVisibility(visible = availableRelease != null) {
             availableRelease?.let { release ->
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = SlateCard,
                     border = BorderStroke(
                         1.dp,
@@ -375,18 +317,10 @@ internal fun GitHubUpdatesSettingsCard(
                                 modifier = Modifier.weight(1f)
                             )
                             if (release.isPreRelease) {
-                                Surface(
-                                    color = HardcoreGoldContainer,
-                                    shape = RoundedCornerShape(5.dp),
-                                    border = BorderStroke(1.dp, HardcoreGold)
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.update_prerelease_badge),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = HardcoreGold,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
+                                SettingsStatusBadge(
+                                    text = stringResource(R.string.update_prerelease_badge),
+                                    accent = HardcoreGold
+                                )
                             }
                         }
                         val sizePart = if (release.apkAssetSizeBytes > 0L) {
@@ -397,7 +331,7 @@ internal fun GitHubUpdatesSettingsCard(
                         Text(
                             text = "v${BuildConfig.VERSION_NAME} → ${release.tagName}$sizePart",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (readyState != null) CloudEmerald else KoreCyan
+                            color = if (readyState != null) CloudEmerald else SettingsAccent
                         )
                     }
                 }
@@ -406,35 +340,42 @@ internal fun GitHubUpdatesSettingsCard(
 
         val combinedError = installError ?: downloadError ?: (updateCheckState as? UpdateCheckState.Error)?.message
         if (!combinedError.isNullOrBlank()) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+                modifier = Modifier.padding(horizontal = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Text(
                     text = combinedError,
                     style = MaterialTheme.typography.bodySmall,
                     color = AlertCrimson
                 )
                 if (hasSignatureMismatch && availableRelease != null && readyState != null) {
-                    TextButton(
+                    SettingsActionButton(
+                        label = "Try Installing Anyway",
+                        style = SettingsActionButtonStyle.SECONDARY,
+                        accentColor = HardcoreGold,
                         onClick = {
                             launchSystemApkInstaller(
                                 release = availableRelease,
                                 apkPath = readyState.apkFilePath,
                                 bypassSignatureWarning = true
                             )
-                        },
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
-                        Text("Try Installing Anyway", color = HardcoreGold)
-                    }
+                        }
+                    )
                 }
             }
         }
 
         SideEffect {
-            if (!isChecking && downloadingState == null) {
-                navigator?.registerAction("github_check_actions", 0, onScanForUpdates)
-            }
-            if (hasUpdateAvailable) {
-                navigator?.registerAction("github_check_actions", 1, primaryUpdateAction)
+            if (downloadingState != null) {
+                navigator?.registerAction("github_check_actions", 0, onCancelDownload)
+            } else {
+                if (!isChecking) {
+                    navigator?.registerAction("github_check_actions", 0, onScanForUpdates)
+                }
+                if (hasUpdateAvailable) {
+                    navigator?.registerAction("github_check_actions", 1, primaryUpdateAction)
+                }
             }
         }
         SettingsRowContainer(rowId = "github_check_actions") { isFocused, subIdx, _ ->
@@ -442,36 +383,22 @@ internal fun GitHubUpdatesSettingsCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
-                    onClick = onScanForUpdates,
-                    enabled = !isChecking && downloadingState == null,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .settingsSubActionHighlight(isFocused && subIdx == 0 && hasUpdateAvailable)
-                        .testTag("settings_github_check_button")
-                ) {
-                    if (isChecking) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = KoreCyan
-                        )
+                SettingsActionButton(
+                    label = if (isChecking) {
+                        stringResource(R.string.settings_updates_scanning_button)
                     } else {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (isChecking) {
-                            stringResource(R.string.settings_updates_scanning_button)
-                        } else {
-                            stringResource(R.string.settings_updates_scan_button)
-                        }
-                    )
-                }
+                        stringResource(R.string.settings_updates_scan_button)
+                    },
+                    icon = if (isChecking) null else Icons.Default.Refresh,
+                    style = SettingsActionButtonStyle.SECONDARY,
+                    enabled = !isChecking && downloadingState == null,
+                    isSubFocused = isFocused && downloadingState == null && subIdx == 0,
+                    onClick = {
+                        navigator?.focusRowById("github_check_actions")
+                        onScanForUpdates()
+                    },
+                    modifier = Modifier.testTag("settings_github_check_button")
+                )
 
                 AnimatedVisibility(
                     visible = availableRelease != null,
@@ -487,20 +414,28 @@ internal fun GitHubUpdatesSettingsCard(
                                 release = release,
                                 downloadingState = downloadingState,
                                 readyState = readyState,
-                                onClick = primaryUpdateAction,
+                                onClick = {
+                                    navigator?.focusRowById("github_check_actions")
+                                    primaryUpdateAction()
+                                },
                                 modifier = Modifier
-                                    .settingsSubActionHighlight(isFocused && subIdx == 1)
+                                    .settingsSubActionHighlight(isFocused && downloadingState == null && subIdx == 1)
                             )
 
                             if (downloadingState != null) {
                                 IconButton(
-                                    onClick = onCancelDownload,
-                                    modifier = Modifier.testTag("settings_github_cancel_download_button")
+                                    onClick = {
+                                        navigator?.focusRowById("github_check_actions")
+                                        onCancelDownload()
+                                    },
+                                    modifier = Modifier
+                                        .settingsSubActionHighlight(isFocused && subIdx == 0)
+                                        .testTag("settings_github_cancel_download_button")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
                                         contentDescription = stringResource(R.string.settings_updates_cancel_download_cd),
-                                        tint = TextSecondary,
+                                        tint = AlertCrimson,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -550,15 +485,15 @@ internal fun MorphingUpdateActionButton(
         label = "update_button_fill_progress"
     )
 
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(10.dp)
     val baseContainerColor = when (phase) {
-        MorphUpdatePhase.DOWNLOAD -> KoreCyan
+        MorphUpdatePhase.DOWNLOAD -> SettingsAccent
         MorphUpdatePhase.DOWNLOADING -> SlateElevated
         MorphUpdatePhase.INSTALL -> CloudEmerald
     }
     val borderColor = when (phase) {
-        MorphUpdatePhase.DOWNLOAD -> KoreCyan
-        MorphUpdatePhase.DOWNLOADING -> KoreCyan.copy(alpha = 0.85f)
+        MorphUpdatePhase.DOWNLOAD -> SettingsAccent
+        MorphUpdatePhase.DOWNLOADING -> SettingsAccent.copy(alpha = 0.85f)
         MorphUpdatePhase.INSTALL -> CloudEmerald
     }
 
@@ -567,8 +502,8 @@ internal fun MorphingUpdateActionButton(
         color = baseContainerColor,
         border = BorderStroke(1.5.dp, borderColor),
         modifier = modifier
-            .height(48.dp)
-            .widthIn(min = 168.dp)
+            .height(42.dp)
+            .widthIn(min = 160.dp)
             .clip(shape)
             .clickable(
                 enabled = phase != MorphUpdatePhase.DOWNLOADING,
@@ -598,10 +533,7 @@ internal fun MorphingUpdateActionButton(
                     )
                     indeterminateSweep
                 }
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                ) {
+                Box(modifier = Modifier.matchParentSize()) {
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
@@ -609,7 +541,7 @@ internal fun MorphingUpdateActionButton(
                             .background(
                                 Brush.horizontalGradient(
                                     colors = listOf(
-                                        KoreCyan.copy(alpha = 0.90f),
+                                        SettingsAccent.copy(alpha = 0.90f),
                                         CloudEmerald.copy(alpha = 0.92f)
                                     )
                                 )
@@ -627,7 +559,7 @@ internal fun MorphingUpdateActionButton(
                 when (currentPhase) {
                     MorphUpdatePhase.DOWNLOAD -> {
                         Row(
-                            modifier = Modifier.padding(horizontal = 18.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -635,7 +567,7 @@ internal fun MorphingUpdateActionButton(
                                 imageVector = Icons.Default.Download,
                                 contentDescription = null,
                                 tint = ObsidianDeck,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = stringResource(R.string.settings_updates_download_button),
@@ -656,7 +588,7 @@ internal fun MorphingUpdateActionButton(
                             "Downloading…"
                         }
                         Row(
-                            modifier = Modifier.padding(horizontal = 16.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -672,7 +604,7 @@ internal fun MorphingUpdateActionButton(
 
                     MorphUpdatePhase.INSTALL -> {
                         Row(
-                            modifier = Modifier.padding(horizontal = 20.dp),
+                            modifier = Modifier.padding(horizontal = 18.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -680,7 +612,7 @@ internal fun MorphingUpdateActionButton(
                                 imageVector = Icons.Default.InstallMobile,
                                 contentDescription = null,
                                 tint = ObsidianDeck,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = stringResource(R.string.settings_updates_install_button),
@@ -707,26 +639,26 @@ internal fun AboutKoreDsSettingsCard(
 
     SettingsCard(
         title = "About KoreDS & Service Sessions",
+        subtitle = "KoreDS v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) • Controller-First Dual-Screen Handheld Launcher",
         icon = {
             Icon(
                 Icons.Default.Info,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
+                tint = SettingsAccent
             )
         }
     ) {
         Text(
-            text = "KoreDS v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) • Controller-First Dual-Screen Handheld Launcher",
-            style = MaterialTheme.typography.titleSmall
-        )
-        Text(
             text = "RomM Cloud and RetroAchievements sign-ins live directly on their own pages with controller-cursor and 2nd-screen touch support. Optional pages can be hidden anytime in General.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = TextSecondary,
+            modifier = Modifier.padding(horizontal = 4.dp)
         )
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ServiceStatusPill(
@@ -734,7 +666,7 @@ internal fun AboutKoreDsSettingsCard(
                     Icon(
                         imageVector = Icons.Default.Cloud,
                         contentDescription = null,
-                        tint = if (settings.isRommConfigured) CloudEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (settings.isRommConfigured) CloudEmerald else TextMuted,
                         modifier = Modifier.size(15.dp)
                     )
                 },
@@ -753,7 +685,7 @@ internal fun AboutKoreDsSettingsCard(
                     Icon(
                         imageVector = Icons.Default.EmojiEvents,
                         contentDescription = null,
-                        tint = if (settings.isRaConfigured) HardcoreGold else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (settings.isRaConfigured) HardcoreGold else TextMuted,
                         modifier = Modifier.size(15.dp)
                     )
                 },
@@ -772,28 +704,27 @@ internal fun AboutKoreDsSettingsCard(
         Text(
             text = "Active Display Posture: " + if (isDualScreenModeActive) "Dual-Screen Companion Deck Active" else "Single-Screen Deck",
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = TextMuted,
+            modifier = Modifier.padding(horizontal = 4.dp)
         )
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        SettingsDivider()
 
         SideEffect {
             navigator?.registerAction("clear_credentials", 0, onClearAllCredentials)
         }
-        SettingsRowContainer(rowId = "clear_credentials") { _, _, _ ->
-            OutlinedButton(
-                onClick = onClearAllCredentials,
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error
-                ),
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("clear_credentials_button")
-            ) {
-                Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.settings_clear_credentials))
-            }
+        SettingsRowContainer(rowId = "clear_credentials") { isFocused, _, _ ->
+            SettingsActionButton(
+                label = stringResource(R.string.settings_clear_credentials),
+                icon = Icons.Default.DeleteOutline,
+                style = SettingsActionButtonStyle.DANGER,
+                isSubFocused = isFocused,
+                onClick = {
+                    navigator?.focusRowById("clear_credentials")
+                    onClearAllCredentials()
+                },
+                modifier = Modifier.testTag("clear_credentials_button")
+            )
         }
 
         SettingsInlineFeedbackBanner(
@@ -813,10 +744,10 @@ private fun ServiceStatusPill(
 ) {
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = SlateCard,
         border = BorderStroke(
             1.dp,
-            if (active) CloudEmerald.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline
+            if (active) CloudEmerald.copy(alpha = 0.45f) else HairlineBorder
         ),
         modifier = modifier
     ) {
@@ -832,13 +763,13 @@ private fun ServiceStatusPill(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = TextSecondary
                 )
             }
             Text(
                 text = status,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (active) CloudEmerald else MaterialTheme.colorScheme.onSurface
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = if (active) CloudEmerald else TextPrimary
             )
         }
     }

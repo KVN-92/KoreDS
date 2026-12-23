@@ -8,12 +8,19 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -35,6 +43,9 @@ import com.example.model.ConsoleCatalog
 import com.example.model.SecondScreenLaunchPolicy
 import com.example.system.VoiceSearchState
 import com.example.ui.adaptive.KoreAdaptiveLayout
+import com.example.ui.components.KoreConsoleProgressBar
+import com.example.ui.components.KoreConsoleTokens
+import com.example.ui.theme.LocalKoreOsTheme
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 
@@ -219,6 +230,7 @@ fun LocalLibraryScreen(
         BackHandler { onCloseConsole() }
     }
 
+    val osTheme = LocalKoreOsTheme.current
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -227,110 +239,138 @@ fun LocalLibraryScreen(
         if (!isDualCompanionVisible && (uiState.isScanning || uiState.scrapeProgress.isScraping)) {
             Spacer(modifier = Modifier.height(6.dp))
             if (uiState.scrapeProgress.isScraping && uiState.scrapeProgress.total > 0) {
-                LinearProgressIndicator(
-                    progress = {
-                        uiState.scrapeProgress.completed.toFloat() / uiState.scrapeProgress.total.toFloat()
-                    },
-                    modifier = Modifier.fillMaxWidth()
+                KoreConsoleProgressBar(
+                    progress = uiState.scrapeProgress.completed.toFloat() / uiState.scrapeProgress.total.toFloat(),
+                    modifier = Modifier.fillMaxWidth(),
+                    accentColor = osTheme.accent,
+                    height = 5.dp
                 )
             } else {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(CircleShape),
+                    color = osTheme.accent,
+                    trackColor = KoreConsoleTokens.TrackBg
+                )
             }
         }
 
-        if (!isShowingGameGrid) {
-            ConsoleFolderGrid(
-                consoleFolders = uiState.consoleFolders,
-                totalIndexedGames = uiState.consoleFolders.sumOf { it.gameCount },
-                globalSearchGames = uiState.globalSearchGames,
-                pendingChangePrompt = uiState.pendingChangePrompt,
-                scrapeProgress = uiState.scrapeProgress,
-                highlightedConsoleSlug = uiState.highlightedConsoleSlug,
-                highlightedGame = uiState.highlightedGame,
-                searchQuery = uiState.searchQuery,
-                hasAllFilesAccess = hasAllFilesAccess,
-                hapticsEnabled = hapticsEnabled,
-                uiSoundsEnabled = uiSoundsEnabled,
-                isDualCompanionVisible = isDualCompanionVisible,
-                adaptiveLayout = adaptiveLayout,
-                voiceSearchState = voiceSearchState,
-                gridNavEvents = backgroundGridNav,
-                focusSearchRequestTick = focusSearchRequestTick,
-                quickActionBarRequestTick = quickActionBarRequestTick,
-                topShelfItemCount = topShelfItemCount,
-                focusedTopShelfIndex = focusedTopShelfIndex,
-                onFocusedTopShelfIndexChanged = onFocusedTopShelfIndexChanged,
-                onActivateTopShelfItem = onActivateTopShelfItem,
-                onConsolePageInfoChanged = onConsolePageInfoChanged,
-                onCornerOverlapChanged = onCornerOverlapChanged,
-                onSearchQueryChanged = onSearchQueryChanged,
-                onVoiceSearchClick = onVoiceSearchClick,
-                onScanFolders = onScanFolders,
-                onScrapeAll = { onScrapeConsoleOrAll(null) },
-                onCancelScrape = onCancelScrape,
-                onRequestStorageAccess = launchStorageSettings,
-                onGenerateSlugFolders = onGenerateSlugFolders,
-                onOpenAndroidPicker = onOpenAndroidPicker,
-                onNavigateToSettings = onNavigateToSettings,
-                onConsoleFocused = onConsoleFocused,
-                onOpenConsole = onOpenConsole,
-                onOpenCollectionsManager = onOpenCollectionsManager,
-                onSurpriseMe = { onTriggerSurpriseMe(null) },
-                onGameFocused = onGameFocused,
-                onLaunchGame = onLaunchGame,
-                onDismissPendingPrompt = onDismissPendingPrompt,
-                onInstallDetectedApk = onInstallDetectedApk
-            )
-        } else {
-            GamePosterGrid(
-                selectedConsoleSlug = uiState.selectedConsoleSlug,
-                activeShelf = uiState.activeShelf,
-                collections = uiState.collections,
-                activeConsoleGames = uiState.activeConsoleGames,
-                highlightedGame = uiState.highlightedGame,
-                sortOrder = uiState.sortOrder,
-                scrapeProgress = uiState.scrapeProgress,
-                hapticsEnabled = hapticsEnabled,
-                uiSoundsEnabled = uiSoundsEnabled,
-                isDualCompanionVisible = isDualCompanionVisible,
-                adaptiveLayout = adaptiveLayout,
-                voiceSearchState = voiceSearchState,
-                gridNavEvents = backgroundGridNav,
-                letterJumpEvents = backgroundLetterJump,
-                focusSearchRequestTick = focusSearchRequestTick,
-                quickActionBarRequestTick = quickActionBarRequestTick,
-                getScrollMemory = getScrollMemory,
-                saveScrollMemory = saveScrollMemory,
-                onCloseConsole = onCloseConsole,
-                onOpenAndroidPicker = onOpenAndroidPicker,
-                onPickCustomCover = {
-                    val slug = uiState.selectedConsoleSlug ?: return@GamePosterGrid
-                    pendingCoverSlug = slug
-                    customCoverPickerLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        val gridContent: @Composable (Boolean, Modifier) -> Unit = { showingGames, contentModifier ->
+            Column(modifier = contentModifier) {
+                if (!showingGames) {
+                    ConsoleFolderGrid(
+                        consoleFolders = uiState.consoleFolders,
+                        totalIndexedGames = uiState.consoleFolders.sumOf { it.gameCount },
+                        globalSearchGames = uiState.globalSearchGames,
+                        pendingChangePrompt = uiState.pendingChangePrompt,
+                        scrapeProgress = uiState.scrapeProgress,
+                        highlightedConsoleSlug = uiState.highlightedConsoleSlug,
+                        highlightedGame = uiState.highlightedGame,
+                        searchQuery = uiState.searchQuery,
+                        hasAllFilesAccess = hasAllFilesAccess,
+                        hapticsEnabled = hapticsEnabled,
+                        uiSoundsEnabled = uiSoundsEnabled,
+                        isDualCompanionVisible = isDualCompanionVisible,
+                        adaptiveLayout = adaptiveLayout,
+                        voiceSearchState = voiceSearchState,
+                        gridNavEvents = backgroundGridNav,
+                        focusSearchRequestTick = focusSearchRequestTick,
+                        quickActionBarRequestTick = quickActionBarRequestTick,
+                        topShelfItemCount = topShelfItemCount,
+                        focusedTopShelfIndex = focusedTopShelfIndex,
+                        onFocusedTopShelfIndexChanged = onFocusedTopShelfIndexChanged,
+                        onActivateTopShelfItem = onActivateTopShelfItem,
+                        onConsolePageInfoChanged = onConsolePageInfoChanged,
+                        onCornerOverlapChanged = onCornerOverlapChanged,
+                        onSearchQueryChanged = onSearchQueryChanged,
+                        onVoiceSearchClick = onVoiceSearchClick,
+                        onScanFolders = onScanFolders,
+                        onScrapeAll = { onScrapeConsoleOrAll(null) },
+                        onCancelScrape = onCancelScrape,
+                        onRequestStorageAccess = launchStorageSettings,
+                        onGenerateSlugFolders = onGenerateSlugFolders,
+                        onOpenAndroidPicker = onOpenAndroidPicker,
+                        onNavigateToSettings = onNavigateToSettings,
+                        onConsoleFocused = onConsoleFocused,
+                        onOpenConsole = onOpenConsole,
+                        onOpenCollectionsManager = onOpenCollectionsManager,
+                        onSurpriseMe = { onTriggerSurpriseMe(null) },
+                        onGameFocused = onGameFocused,
+                        onLaunchGame = onLaunchGame,
+                        onDismissPendingPrompt = onDismissPendingPrompt,
+                        onInstallDetectedApk = onInstallDetectedApk
                     )
+                } else {
+                    GamePosterGrid(
+                        selectedConsoleSlug = uiState.selectedConsoleSlug,
+                        activeShelf = uiState.activeShelf,
+                        collections = uiState.collections,
+                        activeConsoleGames = uiState.activeConsoleGames,
+                        highlightedGame = uiState.highlightedGame,
+                        sortOrder = uiState.sortOrder,
+                        scrapeProgress = uiState.scrapeProgress,
+                        hapticsEnabled = hapticsEnabled,
+                        uiSoundsEnabled = uiSoundsEnabled,
+                        isDualCompanionVisible = isDualCompanionVisible,
+                        adaptiveLayout = adaptiveLayout,
+                        voiceSearchState = voiceSearchState,
+                        gridNavEvents = backgroundGridNav,
+                        letterJumpEvents = backgroundLetterJump,
+                        focusSearchRequestTick = focusSearchRequestTick,
+                        quickActionBarRequestTick = quickActionBarRequestTick,
+                        getScrollMemory = getScrollMemory,
+                        saveScrollMemory = saveScrollMemory,
+                        onCloseConsole = onCloseConsole,
+                        onOpenAndroidPicker = onOpenAndroidPicker,
+                        onPickCustomCover = {
+                            val slug = uiState.selectedConsoleSlug ?: return@GamePosterGrid
+                            pendingCoverSlug = slug
+                            customCoverPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        onOpenConsoleEmulatorDialog = {
+                            uiState.selectedConsoleSlug?.let(onOpenConsoleEmulatorDialog)
+                        },
+                        onVoiceSearchClick = onVoiceSearchClick,
+                        onScrapeConsole = { onScrapeConsoleOrAll(uiState.selectedConsoleSlug) },
+                        onCancelScrape = onCancelScrape,
+                        onSurpriseMe = { onTriggerSurpriseMe(null) },
+                        onSortOrderChanged = onSortOrderChanged,
+                        onScanFolders = onScanFolders,
+                        onGameFocused = onGameFocused,
+                        onLaunchGame = onLaunchGame,
+                        onToggleFavorite = onToggleFavorite,
+                        onOpenQuickActions = onOpenQuickActions,
+                        onScrapeSingleGame = onScrapeSingleGame,
+                        onPickSingleGameEmulator = { singleGameEmulatorPicker = it },
+                        onBatchSetFavorite = onBatchSetFavorite,
+                        onBatchSetHidden = onBatchSetHidden,
+                        onBatchAddToCollection = onBatchAddToCollection,
+                        onOpenCollectionsManager = onOpenCollectionsManager,
+                        onCornerOverlapChanged = onCornerOverlapChanged
+                    )
+                }
+            }
+        }
+
+        if (osTheme.reduceMotion) {
+            gridContent(isShowingGameGrid, Modifier.weight(1f).fillMaxWidth())
+        } else {
+            AnimatedContent(
+                targetState = isShowingGameGrid,
+                transitionSpec = {
+                    val enterScale = if (targetState) 0.96f else 1.03f
+                    (fadeIn(tween(180)) + scaleIn(tween(180), initialScale = enterScale)) togetherWith
+                        fadeOut(tween(130))
                 },
-                onOpenConsoleEmulatorDialog = {
-                    uiState.selectedConsoleSlug?.let(onOpenConsoleEmulatorDialog)
-                },
-                onVoiceSearchClick = onVoiceSearchClick,
-                onScrapeConsole = { onScrapeConsoleOrAll(uiState.selectedConsoleSlug) },
-                onCancelScrape = onCancelScrape,
-                onSurpriseMe = { onTriggerSurpriseMe(null) },
-                onSortOrderChanged = onSortOrderChanged,
-                onScanFolders = onScanFolders,
-                onGameFocused = onGameFocused,
-                onLaunchGame = onLaunchGame,
-                onToggleFavorite = onToggleFavorite,
-                onOpenQuickActions = onOpenQuickActions,
-                onScrapeSingleGame = onScrapeSingleGame,
-                onPickSingleGameEmulator = { singleGameEmulatorPicker = it },
-                onBatchSetFavorite = onBatchSetFavorite,
-                onBatchSetHidden = onBatchSetHidden,
-                onBatchAddToCollection = onBatchAddToCollection,
-                onOpenCollectionsManager = onOpenCollectionsManager,
-                onCornerOverlapChanged = onCornerOverlapChanged
-            )
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                label = "library_folder_game_transition"
+            ) { showingGames ->
+                gridContent(showingGames, Modifier.fillMaxSize())
+            }
         }
     }
 
@@ -362,7 +402,8 @@ fun LocalLibraryScreen(
             } else {
                 null
             },
-            onDismiss = onDismissQuickActions
+            onDismiss = onDismissQuickActions,
+            gridNavEvents = gridNavEvents
         )
     }
 
@@ -412,7 +453,8 @@ fun LocalLibraryScreen(
             game = surpriseGame,
             onPlayNow = { onLaunchGame(surpriseGame) },
             onRollAgain = { onTriggerSurpriseMe(surpriseGame.id) },
-            onDismiss = onDismissSurpriseMe
+            onDismiss = onDismissSurpriseMe,
+            gridNavEvents = gridNavEvents
         )
     }
 

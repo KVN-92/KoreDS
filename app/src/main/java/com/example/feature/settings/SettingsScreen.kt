@@ -87,7 +87,6 @@ import com.example.system.SystemPermissionsManager
 import com.example.ui.adaptive.KoreAdaptiveLayout
 import com.example.ui.components.KoreAlertDialog
 import com.example.ui.components.PermissionsHubCard
-import com.example.ui.theme.ScrapeLavender
 import com.example.ui.theme.TextPrimary
 import com.example.util.HapticHelper
 import com.example.util.UiSoundEffect
@@ -96,8 +95,6 @@ import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
-
-private val SettingsAccent = ScrapeLavender
 
 private enum class FolderPickTarget {
     WORKSPACE_ROOT,
@@ -123,6 +120,9 @@ fun SettingsScreen(
     adaptiveLayout: KoreAdaptiveLayout,
     onSelectCategory: (SettingsCategory) -> Unit = {},
     onFocusZoneChanged: (SettingsFocusZone) -> Unit = {},
+    onSetOsThemeAccent: (com.example.data.local.OsThemeAccent) -> Unit = {},
+    onSetAtmosphericBackdropEnabled: (Boolean) -> Unit = {},
+    onSetReduceMotion: (Boolean) -> Unit = {},
     onSetImmersiveMode: (Boolean) -> Unit = {},
     onSetDisplayMode: (DisplayMode) -> Unit,
     onSetSwapPrimaryAndSecondaryScreens: (Boolean) -> Unit,
@@ -362,6 +362,19 @@ fun SettingsScreen(
                         )
                     )
                 }
+                val osAccents = com.example.data.local.OsThemeAccent.entries
+                add(
+                    SettingsRowSpec(
+                        "os_theme_accent",
+                        SettingsRowBehavior.Cycle(
+                            optionCount = osAccents.size,
+                            currentIndex = { osAccents.indexOf(settings.osThemeAccent).coerceAtLeast(0) },
+                            onSelectIndex = { onSetOsThemeAccent(osAccents[it]) }
+                        )
+                    )
+                )
+                add(SettingsRowSpec("atmospheric_backdrop", SettingsRowBehavior.Toggle({ settings.atmosphericBackdropEnabled }, onSetAtmosphericBackdropEnabled)))
+                add(SettingsRowSpec("reduce_motion", SettingsRowBehavior.Toggle({ settings.reduceMotion }, onSetReduceMotion)))
                 val refreshRates = listOf(AppRefreshRate.HZ_30, AppRefreshRate.HZ_60, AppRefreshRate.HZ_120)
                 add(
                     SettingsRowSpec(
@@ -470,7 +483,7 @@ fun SettingsScreen(
 
                 // Home Hub rows
                 add(SettingsRowSpec("home_hub_presets", SettingsRowBehavior.ActionGroup(subActionCount = com.example.feature.home.HomeHubPreset.entries.size)))
-                add(SettingsRowSpec("home_hub_transparent_cards", SettingsRowBehavior.ActionGroup()))
+                add(SettingsRowSpec("home_hub_transparent_cards", SettingsRowBehavior.RegisteredToggle))
                 add(SettingsRowSpec("home_hub_actions", SettingsRowBehavior.ActionGroup(subActionCount = 2)))
             }
 
@@ -524,24 +537,7 @@ fun SettingsScreen(
             }
 
             SettingsCategory.GAME_COMPANION -> {
-                add(
-                    SettingsRowSpec(
-                        "companion_widget_category",
-                        SettingsRowBehavior.ActionGroup(subActionCount = com.example.feature.gamecompanion.CompanionSettingsCategory.entries.size)
-                    )
-                )
-                add(
-                    SettingsRowSpec(
-                        "companion_overlay_setup",
-                        SettingsRowBehavior.ActionGroup(subActionCount = if (uiState.permissionState.canDrawOverlays) 1 else 2)
-                    )
-                )
-                add(
-                    SettingsRowSpec(
-                        "companion_playstyle_presets",
-                        SettingsRowBehavior.ActionGroup(subActionCount = com.example.feature.gamecompanion.CompanionPlaystylePreset.entries.size)
-                    )
-                )
+                // Dynamically registered by GameCompanionSettingsCard across all 8 sub-tabs
             }
 
             SettingsCategory.EMULATORS -> {
@@ -599,11 +595,18 @@ fun SettingsScreen(
             SettingsCategory.UPDATES_ABOUT -> {
                 add(SettingsRowSpec("github_prereleases", SettingsRowBehavior.Toggle({ settings.includePreReleases }, onSetIncludePreReleases)))
                 add(SettingsRowSpec("github_autocheck", SettingsRowBehavior.Toggle({ settings.autoCheckUpdates }, onSetAutoCheckUpdates)))
+                val availableRelease = (uiState.updateCheckState as? UpdateCheckState.UpdateAvailable)?.release
+                val isDownloadingActiveRelease = (uiState.apkDownloadState as? com.example.data.remote.ApkUpdateDownloadState.Downloading)
+                    ?.let { availableRelease != null && it.tagName == availableRelease.tagName } == true
                 add(
                     SettingsRowSpec(
                         "github_check_actions",
                         SettingsRowBehavior.ActionGroup(
-                            subActionCount = if (uiState.updateCheckState is UpdateCheckState.UpdateAvailable) 2 else 1
+                            subActionCount = when {
+                                isDownloadingActiveRelease -> 1
+                                availableRelease != null -> 2
+                                else -> 1
+                            }
                         )
                     )
                 )
@@ -619,7 +622,9 @@ fun SettingsScreen(
                 currentOnFocusZoneChanged(SettingsFocusZone.CATEGORY_CONTENT)
             }
         }
-        navigator.updateRows(categoryRows)
+        if (activeCategory != SettingsCategory.GAME_COMPANION) {
+            navigator.updateRows(categoryRows)
+        }
     }
 
     LaunchedEffect(activeCategory) {
@@ -637,7 +642,23 @@ fun SettingsScreen(
 
     LaunchedEffect(settingsNavEvents, settings.focusHapticsEnabled, settings.uiSoundsEnabled) {
         settingsNavEvents.collect { event ->
-            if (currentFocusZone == SettingsFocusZone.CATEGORY_RAIL) {
+            if (navigator.modalEventInterceptor != null) {
+                when (navigator.dispatch(event)) {
+                    SettingsNavOutcome.MOVED_FOCUS,
+                    SettingsNavOutcome.ADJUSTED_VALUE -> {
+                        HapticHelper.performFocusTick(context, settings.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, settings.uiSoundsEnabled)
+                    }
+                    SettingsNavOutcome.ACTIVATED -> {
+                        HapticHelper.performConfirmClick(context, settings.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.CONFIRM, settings.uiSoundsEnabled)
+                    }
+                    SettingsNavOutcome.BOUNDARY -> {
+                        HapticHelper.performBoundaryThud(context, settings.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.BOUNDARY, settings.uiSoundsEnabled)
+                    }
+                }
+            } else if (currentFocusZone == SettingsFocusZone.CATEGORY_RAIL) {
                 val categories = SettingsCategory.entries
                 val curIdx = categories.indexOf(currentActiveCategory).coerceAtLeast(0)
                 when (event) {
@@ -729,6 +750,9 @@ fun SettingsScreen(
             settings = settings,
             isDualScreenModeActive = isDualScreenModeActive,
             supportedRefreshRatesLabel = supportedRefreshRatesLabel,
+            onSetOsThemeAccent = onSetOsThemeAccent,
+            onSetAtmosphericBackdropEnabled = onSetAtmosphericBackdropEnabled,
+            onSetReduceMotion = onSetReduceMotion,
             onSetImmersiveMode = onSetImmersiveMode,
             onSetDisplayMode = onSetDisplayMode,
             onSetSwapPrimaryAndSecondaryScreens = onSetSwapPrimaryAndSecondaryScreens,
@@ -997,12 +1021,43 @@ fun SettingsScreen(
         }
     }
 
-    // Cancel-first confirmation dialog before restoring koreds_backup.json
+    // Cancel-first confirmation dialog before restoring koreds_backup.json (controller Left/Right + Confirm)
     val pendingBackup = uiState.pendingFullBackupRestore
     if (pendingBackup != null) {
+        var dialogFocusedBtn by remember(pendingBackup) { mutableIntStateOf(0) } // 0 = Cancel, 1 = Restore Now
+        val currentOnCancel by rememberUpdatedState(onCancelFullBackupRestore)
+        val currentOnConfirm by rememberUpdatedState(onConfirmFullBackupRestore)
+
+        DisposableEffect(navigator, pendingBackup) {
+            val prev = navigator.modalEventInterceptor
+            navigator.modalEventInterceptor = { event ->
+                when (event) {
+                    GridNavEvent.MOVE_LEFT -> if (dialogFocusedBtn != 0) {
+                        dialogFocusedBtn = 0
+                        SettingsNavOutcome.MOVED_FOCUS
+                    } else SettingsNavOutcome.BOUNDARY
+
+                    GridNavEvent.MOVE_RIGHT -> if (dialogFocusedBtn != 1) {
+                        dialogFocusedBtn = 1
+                        SettingsNavOutcome.MOVED_FOCUS
+                    } else SettingsNavOutcome.BOUNDARY
+
+                    GridNavEvent.CONFIRM -> {
+                        if (dialogFocusedBtn == 1) currentOnConfirm() else currentOnCancel()
+                        SettingsNavOutcome.ACTIVATED
+                    }
+
+                    else -> SettingsNavOutcome.BOUNDARY
+                }
+            }
+            onDispose {
+                navigator.modalEventInterceptor = prev
+            }
+        }
+
         KoreAlertDialog(
             onDismissRequest = onCancelFullBackupRestore,
-            title = { Text("Restore Full Backup?") },
+            title = { Text("Restore Full Backup?", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
                     "Found koreds_backup.json containing:\n" +
@@ -1014,22 +1069,21 @@ fun SettingsScreen(
                 )
             },
             dismissButton = {
-                TextButton(
-                    onClick = onCancelFullBackupRestore,
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Text("Cancel")
-                }
+                SettingsActionButton(
+                    label = "Cancel",
+                    style = SettingsActionButtonStyle.SECONDARY,
+                    isSubFocused = dialogFocusedBtn == 0,
+                    onClick = onCancelFullBackupRestore
+                )
             },
             confirmButton = {
-                Button(
+                SettingsActionButton(
+                    label = "Restore Now",
+                    style = SettingsActionButtonStyle.PRIMARY,
+                    isSubFocused = dialogFocusedBtn == 1,
                     onClick = onConfirmFullBackupRestore,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("confirm_restore_backup_button")
-                ) {
-                    Text("Restore Now")
-                }
+                    modifier = Modifier.testTag("confirm_restore_backup_button")
+                )
             }
         )
     }
@@ -1215,44 +1269,6 @@ private fun categoryIcon(category: SettingsCategory): ImageVector = when (catego
     SettingsCategory.EMULATORS -> Icons.Default.Memory
     SettingsCategory.STORAGE_BACKUP -> Icons.Default.FolderOpen
     SettingsCategory.UPDATES_ABOUT -> Icons.Default.SystemUpdateAlt
-}
-
-/**
- * Borderless flat Settings section container (zero outer box or gray card fill),
- * featuring a crisp section header and thin horizontal divider line.
- */
-@Composable
-internal fun SettingsCard(
-    title: String,
-    icon: @Composable () -> Unit,
-    content: @Composable () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-        ) {
-            icon()
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = Color.White
-            )
-        }
-        HorizontalDivider(color = Color.White.copy(alpha = 0.09f))
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            content()
-        }
-    }
 }
 
 internal fun resolveDirectoryPathFromTreeUri(treeUri: Uri): String? {

@@ -51,7 +51,7 @@ enum class CompanionBackgroundStyle(val id: String, val label: String) {
 
     companion object {
         fun fromId(raw: String?): CompanionBackgroundStyle =
-            entries.firstOrNull { it.id.equals(raw?.trim(), ignoreCase = true) } ?: OBSIDIAN
+            entries.firstOrNull { it.id.equals(raw?.trim(), ignoreCase = true) } ?: BLURRED_ART
     }
 }
 
@@ -211,7 +211,7 @@ enum class ReturnPillSize(val id: String, val label: String) {
 @Immutable
 data class DeckHomeTweaks(
     val accentChoice: CompanionAccentChoice = CompanionAccentChoice.AUTO_CONSOLE,
-    val backgroundStyle: CompanionBackgroundStyle = CompanionBackgroundStyle.OBSIDIAN,
+    val backgroundStyle: CompanionBackgroundStyle = CompanionBackgroundStyle.BLURRED_ART,
     val density: CompanionDensity = CompanionDensity.COMFORTABLE,
     val boxartStyle: CompanionBoxartStyle = CompanionBoxartStyle.COMPACT,
     val showSessionClockTile: Boolean = true,

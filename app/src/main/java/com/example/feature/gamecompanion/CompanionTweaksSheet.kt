@@ -18,34 +18,32 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.ui.theme.HairlineBorder
+import androidx.compose.ui.unit.sp
+import com.example.feature.settings.SettingsToggleSwitch
+import com.example.ui.dualscreen.CompanionGlassTokens
+import com.example.ui.dualscreen.CompanionIconPillButton
 import com.example.ui.theme.HardcoreGold
-import com.example.ui.theme.ObsidianDeck
-import com.example.ui.theme.SlateCard
-import com.example.ui.theme.SlateElevated
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
 /**
- * In-Companion slide-up Tweaks Sheet accessible from the subtle corner gear button on
+ * Floating Obsidian Console Glass Tweaks Sheet accessible from the corner Tune button on
  * EVERY Companion page (Home, Speedrun, Trophies, Notes, Quick Apps, Guides, Vitals).
- * Includes the optional "Override for This Game Only" toggle so users can tweak globally
- * by default or isolate custom settings for a specific game.
  */
 @Composable
 fun CompanionTweaksSheet(
@@ -60,25 +58,46 @@ fun CompanionTweaksSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val sheetShape = RoundedCornerShape(20.dp)
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.68f))
+            .background(CompanionGlassTokens.DeepScrim.copy(alpha = 0.58f))
             .clickable(
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() },
                 onClick = onDismiss
             )
-            .padding(10.dp)
+            .padding(8.dp)
             .testTag("companion_tweaks_sheet"),
         contentAlignment = Alignment.BottomCenter
     ) {
         Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = ObsidianDeck,
-            border = BorderStroke(1.2.dp, accentColor.copy(alpha = 0.6f)),
+            shape = sheetShape,
+            color = Color.Transparent,
+            border = BorderStroke(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.16f),
+                        accentColor.copy(alpha = 0.38f),
+                        Color.White.copy(alpha = 0.06f)
+                    )
+                )
+            ),
+            shadowElevation = 18.dp,
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(sheetShape)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            CompanionGlassTokens.SheetTop,
+                            CompanionGlassTokens.SheetBottom
+                        )
+                    ),
+                    sheetShape
+                )
                 .clickable(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() },
@@ -88,8 +107,8 @@ fun CompanionTweaksSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -101,16 +120,25 @@ fun CompanionTweaksSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Tune,
-                            contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = accentColor.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.40f)),
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Tune,
+                                    contentDescription = null,
+                                    tint = accentColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
                         Column {
                             Text(
                                 text = "${category.label} Tweaks",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = TextPrimary
                             )
                             Text(
@@ -119,37 +147,43 @@ fun CompanionTweaksSheet(
                                 } else {
                                     "Editing global companion defaults"
                                 },
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                 color = if (isPerGameOverrideEnabled) HardcoreGold else TextSecondary
                             )
                         }
                     }
-                    IconButton(
+                    CompanionIconPillButton(
+                        icon = Icons.Default.Close,
+                        contentDescription = "Close tweaks",
+                        tint = TextPrimary,
+                        size = 32.dp,
+                        iconSize = 16.dp,
                         onClick = onDismiss,
                         modifier = Modifier.testTag("companion_tweaks_sheet_close")
-                    ) {
-                        Icon(Icons.Default.Close, contentDescription = "Close tweaks", tint = TextPrimary)
-                    }
+                    )
                 }
 
                 // Per-Game Override switch
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isPerGameOverrideEnabled) HardcoreGold.copy(alpha = 0.14f) else SlateElevated,
-                    border = BorderStroke(1.dp, if (isPerGameOverrideEnabled) HardcoreGold else HairlineBorder),
+                    shape = RoundedCornerShape(11.dp),
+                    color = if (isPerGameOverrideEnabled) HardcoreGold.copy(alpha = 0.14f) else CompanionGlassTokens.PanelTop.copy(alpha = 0.80f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isPerGameOverrideEnabled) HardcoreGold.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.10f)
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
                                 text = "Override for This Game Only",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = if (isPerGameOverrideEnabled) HardcoreGold else TextPrimary
                             )
                             Text(
@@ -158,28 +192,27 @@ fun CompanionTweaksSheet(
                                 } else {
                                     "Changes apply globally across all games"
                                 },
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                 color = TextSecondary
                             )
                         }
-                        Switch(
+                        SettingsToggleSwitch(
                             checked = isPerGameOverrideEnabled,
                             onCheckedChange = onSetPerGameOverride,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = ObsidianDeck,
-                                checkedTrackColor = HardcoreGold
-                            ),
+                            accentColor = HardcoreGold,
                             modifier = Modifier.testTag("companion_per_game_override_switch")
                         )
                     }
                 }
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
 
                 // Scrollable widget tweaks controls
                 Column(
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CompanionWidgetTweaksPanel(
                         category = category,

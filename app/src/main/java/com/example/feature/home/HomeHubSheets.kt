@@ -229,23 +229,44 @@ internal fun HomeModalShell(
     headerAction: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    Dialog(
+    val shape = RoundedCornerShape(20.dp)
+    com.example.ui.components.KoreDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = SlateCard,
-            border = BorderStroke(1.25.dp, accent.copy(alpha = 0.5f)),
+            shape = shape,
+            color = Color.Transparent,
+            shadowElevation = 18.dp,
+            border = BorderStroke(
+                width = 1.dp,
+                brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.16f),
+                        accent.copy(alpha = 0.36f),
+                        Color.White.copy(alpha = 0.06f)
+                    )
+                )
+            ),
             modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .heightIn(max = 640.dp)
+                .fillMaxWidth(0.94f)
+                .heightIn(max = 620.dp)
+                .clip(shape)
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        colors = listOf(
+                            com.example.ui.components.KoreConsoleTokens.ModalTop,
+                            com.example.ui.components.KoreConsoleTokens.ModalBottom
+                        )
+                    ),
+                    shape
+                )
                 .testTag(testTag)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(18.dp),
+                    .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
@@ -261,21 +282,20 @@ internal fun HomeModalShell(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         if (headerAction != null) headerAction()
-                        IconButton(
+                        com.example.ui.components.KoreConsoleIconPill(
+                            icon = Icons.Default.Close,
+                            contentDescription = "Close",
                             onClick = onDismiss,
                             modifier = Modifier.testTag("${testTag}_close")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Close",
-                                tint = TextSecondary
-                            )
-                        }
+                        )
                     }
                 }
-                HorizontalDivider(color = HairlineBorder)
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                 content()
             }
         }

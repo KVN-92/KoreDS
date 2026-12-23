@@ -2,6 +2,8 @@ package com.example.feature.gamecompanion
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,28 +13,31 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EditNote
@@ -43,13 +48,8 @@ import androidx.compose.material.icons.filled.Reply
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -61,7 +61,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -82,13 +83,19 @@ import com.example.data.remote.RaAchievementItem
 import com.example.data.scanner.InstalledAppInfo
 import com.example.model.ConsoleCatalog
 import com.example.system.HardwareTelemetryReader
+import com.example.ui.dualscreen.BlurredArtworkBackdrop
+import com.example.ui.dualscreen.CompanionCapsuleProgressBar
+import com.example.ui.dualscreen.CompanionGlassCard
+import com.example.ui.dualscreen.CompanionGlassTokens
+import com.example.ui.dualscreen.CompanionIconPillButton
+import com.example.ui.dualscreen.CompanionMetricTile
+import com.example.ui.dualscreen.CompanionSlimPill
 import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.CloudEmerald
-import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.KoreCyan
 import com.example.ui.theme.ObsidianDeck
-import com.example.ui.theme.SlateCard
+import com.example.ui.theme.ScrapeLavender
 import com.example.ui.theme.SlateElevated
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
@@ -113,11 +120,11 @@ fun companionWidgetIcon(widget: GameCompanionWidget): ImageVector = when (widget
 }
 
 /**
- * 100% Full-Screen Edge-to-Edge Customizable In-Game Companion Deck.
- * Supports deep per-widget tweaks (global or Per-Game Override), customizable Home dashboard,
- * dual-mode Pro/Simple Speedrun splitter, multi-page Notes, spoiler-shield Trophies,
- * customizable Quick Apps & Guides, live-sparkline Vitals, and 3 OLED Dim styles.
+ * 100% Full-Screen Edge-to-Edge Atmospheric In-Game Companion Deck.
+ * Features blurred artwork ambiance, frosted Obsidian glass panels, zero-scroll split Home
+ * dashboard, floating bottom page-dot indicator, and ambient OLED sleep overlay.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GameCompanionDeck(
     game: GameEntity,
@@ -270,17 +277,16 @@ fun GameCompanionDeck(
         }
     }
 
-    val bgColor = when (tweaks.deck.backgroundStyle) {
-        CompanionBackgroundStyle.AMOLED_BLACK -> AmoledBlack
-        CompanionBackgroundStyle.OBSIDIAN -> ObsidianDeck
-        CompanionBackgroundStyle.BLURRED_ART -> ObsidianDeck
-    }
     val edgeZonePx = with(density) { 36.dp.toPx() }
+    val backdropModel = game.boxartUrl ?: game.titleScreenUrl
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(bgColor)
+            .background(
+                if (tweaks.deck.backgroundStyle == CompanionBackgroundStyle.AMOLED_BLACK) AmoledBlack
+                else CompanionGlassTokens.CanvasBottom
+            )
             .onSizeChanged { containerWidthPx = it.width }
             .pointerInput(
                 totalPageCount,
@@ -358,24 +364,20 @@ fun GameCompanionDeck(
             }
             .testTag("game_companion_deck")
     ) {
-        // Optional subtle background boxart wash when Soft Boxart background style is selected
-        if (tweaks.deck.backgroundStyle == CompanionBackgroundStyle.BLURRED_ART && !game.boxartUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = game.boxartUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(0.14f)
+        // Full-bleed atmospheric backdrop
+        when (tweaks.deck.backgroundStyle) {
+            CompanionBackgroundStyle.BLURRED_ART -> BlurredArtworkBackdrop(
+                artModel = backdropModel,
+                accentColor = accentColor
             )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(ObsidianDeck.copy(alpha = 0.72f))
+            CompanionBackgroundStyle.OBSIDIAN -> BlurredArtworkBackdrop(
+                artModel = null,
+                accentColor = accentColor
             )
+            CompanionBackgroundStyle.AMOLED_BLACK -> Unit
         }
 
-        // Full-Screen Active Widget Viewport
+        // Full-Screen Active Widget Viewport (reserves slim 24.dp bottom band for floating page dots)
         AnimatedContent(
             targetState = currentPage,
             transitionSpec = {
@@ -387,6 +389,7 @@ fun GameCompanionDeck(
             label = "companion_fullscreen_page",
             modifier = Modifier
                 .fillMaxSize()
+                .padding(bottom = 24.dp)
                 .testTag("companion_fullscreen_viewport")
         ) { page ->
             if (page == 0) {
@@ -528,6 +531,58 @@ fun GameCompanionDeck(
             }
         }
 
+        // Subtle Floating Bottom Page-Dot Mini-Pill (tap to cycle, long-press to customize)
+        if (!showReorderSheet && activeTweaksSheetCategory == null && !isManualOledDimmed) {
+            Surface(
+                shape = CircleShape,
+                color = CompanionGlassTokens.SheetBottom.copy(alpha = 0.72f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 5.dp)
+                    .height(18.dp)
+                    .clip(CircleShape)
+                    .combinedClickable(
+                        onClick = {
+                            if (totalPageCount > 1) {
+                                switchPageByDelta(+1)
+                            } else {
+                                showReorderSheet = true
+                            }
+                        },
+                        onLongClick = { showReorderSheet = true }
+                    )
+                    .testTag("companion_bottom_page_indicator")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    repeat(totalPageCount) { idx ->
+                        val isActive = idx == currentPage
+                        val dotWidth by animateDpAsState(
+                            targetValue = if (isActive) 14.dp else 4.dp,
+                            animationSpec = tween(180),
+                            label = "page_dot_w"
+                        )
+                        val dotColor by animateColorAsState(
+                            targetValue = if (isActive) accentColor else Color.White.copy(alpha = 0.28f),
+                            animationSpec = tween(180),
+                            label = "page_dot_c"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(dotWidth)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                        )
+                    }
+                }
+            }
+        }
+
         // Temporary Frosted Drop-Down Page Notification Pill
         AnimatedVisibility(
             visible = isBannerVisible && !showReorderSheet && activeTweaksSheetCategory == null && !isManualOledDimmed,
@@ -535,31 +590,62 @@ fun GameCompanionDeck(
             exit = slideOutVertically(animationSpec = tween(220)) { -it } + fadeOut(tween(180)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 10.dp)
+                .padding(top = 8.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = ObsidianDeck.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.55f)),
-                shadowElevation = 8.dp,
+                shape = CircleShape,
+                color = Color.Transparent,
+                border = BorderStroke(
+                    width = 1.dp,
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.16f),
+                            accentColor.copy(alpha = 0.65f),
+                            Color.White.copy(alpha = 0.16f)
+                        )
+                    )
+                ),
+                shadowElevation = 10.dp,
                 modifier = Modifier
-                    .heightIn(min = 48.dp)
+                    .height(36.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                CompanionGlassTokens.SheetTop.copy(alpha = 0.92f),
+                                CompanionGlassTokens.SheetBottom.copy(alpha = 0.94f)
+                            )
+                        ),
+                        CircleShape
+                    )
                     .clickable { showReorderSheet = true }
                     .testTag("companion_page_dropdown_pill")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    Icon(activePageIcon, contentDescription = activePageTitle, tint = accentColor, modifier = Modifier.size(18.dp))
+                    Icon(activePageIcon, contentDescription = activePageTitle, tint = accentColor, modifier = Modifier.size(16.dp))
                     Text(
                         text = activePageTitle,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (totalPageCount > 1) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            repeat(totalPageCount) { idx ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(if (idx == currentPage) 5.dp else 4.dp)
+                                        .clip(CircleShape)
+                                        .background(if (idx == currentPage) accentColor else Color.White.copy(alpha = 0.25f))
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -571,20 +657,22 @@ fun GameCompanionDeck(
             exit = fadeOut(tween(180)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 14.dp, start = 16.dp, end = 16.dp)
+                .padding(bottom = 28.dp, start = 16.dp, end = 16.dp)
         ) {
             Surface(
-                onClick = onDismissCompanionNotice,
-                shape = RoundedCornerShape(999.dp),
+                shape = CircleShape,
                 color = SlateElevated.copy(alpha = 0.96f),
                 border = BorderStroke(1.dp, accentColor),
-                shadowElevation = 6.dp
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable { onDismissCompanionNotice() }
             ) {
                 Text(
                     text = companionNotice.orEmpty(),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     color = TextPrimary,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)
                 )
             }
         }
@@ -621,7 +709,7 @@ fun GameCompanionDeck(
             )
         }
 
-        // OLED Dim Sleep Overlay (3 customizable styles)
+        // Ambient OLED Dim Sleep Overlay (3 customizable styles)
         if (isManualOledDimmed) {
             CompanionOledSleepOverlay(
                 style = tweaks.deck.oledDimStyle,
@@ -648,12 +736,15 @@ private fun CompanionOledSleepOverlay(
     var shiftStep by remember { mutableIntStateOf(0) }
     var clockText by remember { mutableStateOf(SimpleDateFormat("h:mm a", Locale.US).format(Date())) }
     var batteryPct by remember { mutableIntStateOf(100) }
+    var isCharging by remember { mutableStateOf(false) }
 
     LaunchedEffect(style) {
         while (true) {
             clockText = SimpleDateFormat("h:mm a", Locale.US).format(Date())
             if (style == CompanionOledDimStyle.MINIMAL_TIMER_BATTERY) {
-                batteryPct = HardwareTelemetryReader.readSnapshot(context, effectiveRomsPath).batteryPercent
+                val snap = HardwareTelemetryReader.readSnapshot(context, effectiveRomsPath)
+                batteryPct = snap.batteryPercent
+                isCharging = snap.isCharging
             }
             shiftStep = (shiftStep + 1) % 6
             delay(15_000L)
@@ -683,8 +774,9 @@ private fun CompanionOledSleepOverlay(
                         text = clockText,
                         style = MaterialTheme.typography.displaySmall.copy(
                             fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Light,
-                            fontSize = 36.sp
+                            fontWeight = FontWeight.Thin,
+                            fontSize = 42.sp,
+                            fontFeatureSettings = "tnum"
                         ),
                         color = Color.White.copy(alpha = 0.28f)
                     )
@@ -699,26 +791,48 @@ private fun CompanionOledSleepOverlay(
                         text = timerText,
                         style = MaterialTheme.typography.headlineLarge.copy(
                             fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Light,
+                            fontFeatureSettings = "tnum"
                         ),
                         color = Color.White.copy(alpha = 0.30f)
                     )
-                    Text(
-                        text = "Battery $batteryPct%",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.22f)
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.04f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isCharging) Icons.Default.BatteryChargingFull else Icons.Default.BatteryStd,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.24f),
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "$batteryPct% • $clockText",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = Color.White.copy(alpha = 0.24f)
+                            )
+                        }
+                    }
                 }
             }
             Text(
                 text = "2nd Screen Sleeping • Tap anywhere to wake",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.20f)
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = Color.White.copy(alpha = 0.18f)
             )
         }
     }
 }
 
+/**
+ * Zero-Scroll Split Dashboard for the In-Game Companion Home tab.
+ */
 @Composable
 private fun CompanionHomeTab(
     game: GameEntity,
@@ -737,8 +851,8 @@ private fun CompanionHomeTab(
         ConsoleCatalog.getBySlug(game.consoleSlug)?.displayName ?: game.consoleSlug.uppercase()
     }
     val trophiesSummary = remember(game.raTotalAchievements, game.raUnlockedSoftcore, game.raUnlockedHardcore) {
-        if (game.raTotalAchievements > 0) "${maxOf(game.raUnlockedHardcore, game.raUnlockedSoftcore)} / ${game.raTotalAchievements}"
-        else "Not linked"
+        if (game.raTotalAchievements > 0) "${maxOf(game.raUnlockedHardcore, game.raUnlockedSoftcore)}/${game.raTotalAchievements}"
+        else "Unlinked"
     }
     val notesCountSummary = remember(profile.notesText, profile.notePages, profile.checklist) {
         val totalPages = (if (profile.notesText.isNotBlank()) 1 else 0) + profile.notePages.size
@@ -746,249 +860,320 @@ private fun CompanionHomeTab(
         val checklistDone = profile.checklist.count { it.isChecked }
         when {
             totalPages > 0 && checklistTotal > 0 -> "$totalPages pg • $checklistDone/$checklistTotal"
-            checklistTotal > 0 -> "$checklistDone/$checklistTotal tasks"
-            totalPages > 0 -> "$totalPages page(s)"
+            checklistTotal > 0 -> "$checklistDone/$checklistTotal"
+            totalPages > 0 -> "$totalPages pg"
             else -> "Empty"
         }
     }
     val spacing = when (deckTweaks.density) {
         CompanionDensity.COMPACT -> 6.dp
+        CompanionDensity.COMFORTABLE -> 8.dp
+        CompanionDensity.SPACIOUS -> 10.dp
+    }
+    val horizontalPad = when (deckTweaks.density) {
+        CompanionDensity.COMPACT -> 8.dp
         CompanionDensity.COMFORTABLE -> 10.dp
         CompanionDensity.SPACIOUS -> 14.dp
     }
-    val horizontalPad = when (deckTweaks.density) {
-        CompanionDensity.COMPACT -> 10.dp
-        CompanionDensity.COMFORTABLE -> 14.dp
-        CompanionDensity.SPACIOUS -> 18.dp
-    }
+    val statusBadgeText = if (isPreviewMode) "LIVE PREVIEW" else "NOW PLAYING"
+    val statusBadgeColor = if (isPreviewMode) HardcoreGold else CloudEmerald
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = horizontalPad, vertical = 12.dp)
+            .padding(start = horizontalPad, end = horizontalPad, top = 10.dp, bottom = 4.dp)
             .testTag("companion_home_tab"),
         verticalArrangement = Arrangement.spacedBy(spacing)
     ) {
-        // Hero header + corner Home Tweaks button
+        // Upper Split Dashboard Row
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top
         ) {
+            // Left Poster Pane
             if (deckTweaks.boxartStyle != CompanionBoxartStyle.HIDDEN) {
-                val artWidth = if (deckTweaks.boxartStyle == CompanionBoxartStyle.HERO) 96.dp else 72.dp
+                val artWidth = if (deckTweaks.boxartStyle == CompanionBoxartStyle.HERO) 122.dp else 102.dp
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = SlateElevated,
-                    border = BorderStroke(1.dp, HairlineBorder),
+                    shape = RoundedCornerShape(13.dp),
+                    color = CompanionGlassTokens.PanelTop.copy(alpha = 0.72f),
+                    border = BorderStroke(
+                        width = 1.dp,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.22f),
+                                accentColor.copy(alpha = 0.45f),
+                                Color.White.copy(alpha = 0.08f)
+                            )
+                        )
+                    ),
                     modifier = Modifier
                         .width(artWidth)
-                        .aspectRatio(0.75f)
+                        .fillMaxHeight()
                 ) {
-                    if (!game.boxartUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = game.boxartUrl,
-                            contentDescription = "${game.displayTitle} boxart",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                            Icon(Icons.Default.Home, contentDescription = game.displayTitle, tint = accentColor, modifier = Modifier.size(28.dp))
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        if (!game.boxartUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = game.boxartUrl,
+                                contentDescription = "${game.displayTitle} boxart",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(accentColor.copy(alpha = 0.22f), CompanionGlassTokens.CanvasBottom)
+                                        )
+                                    )
+                            ) {
+                                Icon(Icons.Default.Home, contentDescription = game.displayTitle, tint = accentColor, modifier = Modifier.size(32.dp))
+                            }
+                        }
+
+                        // Subtle translucent status pill overlaid at top-start
+                        Surface(
+                            shape = CircleShape,
+                            color = CompanionGlassTokens.DeepScrim.copy(alpha = 0.78f),
+                            border = BorderStroke(1.dp, statusBadgeColor.copy(alpha = 0.60f)),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(6.dp)
+                        ) {
+                            Text(
+                                text = statusBadgeText,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.4.sp
+                                ),
+                                color = statusBadgeColor,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
                         }
                     }
                 }
             }
 
+            // Right Dashboard Pane
             Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(spacing)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (isPreviewMode) HardcoreGold.copy(alpha = 0.16f) else CloudEmerald.copy(alpha = 0.16f)
+                // Header: Console + Title + Corner Tweaks Icon
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = if (isPreviewMode) "LIVE PREVIEW" else "NOW PLAYING",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = if (isPreviewMode) HardcoreGold else CloudEmerald,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
-                }
-                Text(
-                    text = game.displayTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = TextPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = if (profile.enabledWidgets.isEmpty()) consoleName else "$consoleName • 2-finger swipe to switch pages",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            IconButton(
-                onClick = onOpenHomeTweaks,
-                modifier = Modifier.testTag("home_tweaks_button")
-            ) {
-                Icon(Icons.Default.Tune, contentDescription = "Home & Deck tweaks", tint = TextSecondary, modifier = Modifier.size(20.dp))
-            }
-        }
-
-        // Optional Session Goal Progress Bar
-        if (deckTweaks.sessionGoalMinutes > 0) {
-            val goalMs = deckTweaks.sessionGoalMinutes * 60_000L
-            val progress = (sessionElapsedMs.toFloat() / goalMs.toFloat()).coerceIn(0f, 1f)
-            val reached = sessionElapsedMs >= goalMs
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = SlateCard,
-                border = BorderStroke(1.dp, if (reached) CloudEmerald else accentColor.copy(alpha = 0.45f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = consoleName.uppercase(Locale.US),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.7.sp
+                                ),
+                                color = accentColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (deckTweaks.boxartStyle == CompanionBoxartStyle.HIDDEN) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = statusBadgeColor.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, statusBadgeColor.copy(alpha = 0.45f))
+                                ) {
+                                    Text(
+                                        text = statusBadgeText,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        ),
+                                        color = statusBadgeColor,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                        }
                         Text(
-                            text = if (reached) "Session Goal Reached! (${deckTweaks.sessionGoalMinutes}m)" else "Session Goal (${deckTweaks.sessionGoalMinutes}m)",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (reached) CloudEmerald else accentColor
-                        )
-                        Text(
-                            text = "${(progress * 100).toInt()}%",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = TextSecondary
+                            text = game.displayTitle,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                lineHeight = 20.sp
+                            ),
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        color = if (reached) CloudEmerald else accentColor,
-                        trackColor = SlateElevated,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
+
+                    CompanionIconPillButton(
+                        icon = Icons.Default.Tune,
+                        contentDescription = "Home & Deck tweaks",
+                        tint = TextSecondary,
+                        accentColor = accentColor,
+                        size = 32.dp,
+                        iconSize = 17.dp,
+                        onClick = onOpenHomeTweaks,
+                        modifier = Modifier.testTag("home_tweaks_button")
                     )
                 }
-            }
-        }
 
-        // Configurable Stat Tiles Grid (5 individual visibility toggles)
-        val visibleTiles = buildList {
-            if (deckTweaks.showSessionClockTile) add(Triple("Session", CompanionProfileRules.formatSessionClock(sessionElapsedMs), accentColor))
-            if (deckTweaks.showPlaytimeTile) add(Triple("Playtime", CompanionProfileRules.formatLifetimePlaytime(game.totalPlayTimeMs + sessionElapsedMs), TextPrimary))
-            if (deckTweaks.showTrophiesTile) add(Triple("Trophies", trophiesSummary, HardcoreGold))
-            if (deckTweaks.showPersonalBestTile) add(
-                Triple(
-                    "Speedrun PB",
-                    profile.speedrunPbMs?.let { CompanionProfileRules.formatSpeedrunTime(it, showCentiseconds) } ?: "No PB yet",
-                    CloudEmerald
-                )
-            )
-            if (deckTweaks.showNotesCountTile) add(Triple("Notes & Tasks", notesCountSummary, Color(0xFFC084FC)))
-        }
-        visibleTiles.chunked(3).forEach { rowTiles ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                rowTiles.forEach { (label, value, color) ->
-                    HomeStatTile(label = label, value = value, accent = color, modifier = Modifier.weight(1f))
+                // Session Clock Hero Card (+ optional inline Session Goal bar)
+                if (deckTweaks.showSessionClockTile || deckTweaks.sessionGoalMinutes > 0) {
+                    val goalMs = deckTweaks.sessionGoalMinutes * 60_000L
+                    val goalProgress = if (goalMs > 0L) (sessionElapsedMs.toFloat() / goalMs.toFloat()).coerceIn(0f, 1f) else 0f
+                    val goalReached = goalMs > 0L && sessionElapsedMs >= goalMs
+
+                    CompanionGlassCard(
+                        accentColor = if (goalReached) CloudEmerald else accentColor,
+                        borderAccentAlpha = 0.42f,
+                        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "SESSION CLOCK",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.7.sp
+                                ),
+                                color = TextSecondary
+                            )
+                            if (deckTweaks.sessionGoalMinutes > 0) {
+                                Text(
+                                    text = if (goalReached) "Goal Hit!" else "${(goalProgress * 100).toInt()}% of ${deckTweaks.sessionGoalMinutes}m",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = if (goalReached) CloudEmerald else accentColor
+                                )
+                            }
+                        }
+                        if (deckTweaks.showSessionClockTile) {
+                            Text(
+                                text = CompanionProfileRules.formatSessionClock(sessionElapsedMs),
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = if (goalReached) CloudEmerald else accentColor,
+                                maxLines = 1
+                            )
+                        }
+                        if (deckTweaks.sessionGoalMinutes > 0) {
+                            CompanionCapsuleProgressBar(
+                                progress = goalProgress,
+                                accentColor = if (goalReached) CloudEmerald else accentColor,
+                                height = 5.dp
+                            )
+                        }
+                    }
+                }
+
+                // Balanced 2x2 Stat Grid
+                val statTiles = buildList {
+                    if (deckTweaks.showPlaytimeTile) add(
+                        Triple("Playtime", CompanionProfileRules.formatLifetimePlaytime(game.totalPlayTimeMs + sessionElapsedMs), TextPrimary)
+                    )
+                    if (deckTweaks.showTrophiesTile) add(
+                        Triple("Trophies", trophiesSummary, HardcoreGold)
+                    )
+                    if (deckTweaks.showPersonalBestTile) add(
+                        Triple(
+                            "Speedrun PB",
+                            profile.speedrunPbMs?.let { CompanionProfileRules.formatSpeedrunTime(it, showCentiseconds) } ?: "No PB",
+                            CloudEmerald
+                        )
+                    )
+                    if (deckTweaks.showNotesCountTile) add(
+                        Triple("Notes & Tasks", notesCountSummary, ScrapeLavender)
+                    )
+                }
+                statTiles.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        pair.forEach { (label, value, color) ->
+                            CompanionMetricTile(
+                                label = label,
+                                value = value,
+                                accent = color,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (pair.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
                 }
             }
         }
 
-        // Add / Customize Custom Tab button
-        Button(
-            onClick = onOpenAddCustomTab,
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = accentColor.copy(alpha = 0.18f), contentColor = accentColor),
-            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.55f)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 50.dp)
-                .testTag("companion_home_add_tab_button")
+        // Bottom Slim 36.dp 3-Button Action Dock
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            Icon(
-                imageVector = if (profile.canAddMoreTabs) Icons.Default.Add else Icons.Default.Tune,
-                contentDescription = "Add or customize tabs",
-                modifier = Modifier.size(18.dp)
+            CompanionSlimPill(
+                label = "Tabs (${profile.enabledWidgets.size}/$MAX_CUSTOM_COMPANION_TABS)",
+                icon = if (profile.canAddMoreTabs) Icons.Default.Add else Icons.Default.Tune,
+                selected = true,
+                accentColor = accentColor,
+                height = 36.dp,
+                onClick = onOpenAddCustomTab,
+                modifier = Modifier
+                    .weight(1.1f)
+                    .testTag("companion_home_add_tab_button")
             )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = when {
-                    profile.enabledWidgets.isEmpty() -> "Add Custom Tab (0 / $MAX_CUSTOM_COMPANION_TABS)"
-                    profile.canAddMoreTabs -> "Add Custom Tab (${profile.enabledWidgets.size} / $MAX_CUSTOM_COMPANION_TABS)"
-                    else -> "Customize Tabs ($MAX_CUSTOM_COMPANION_TABS / $MAX_CUSTOM_COMPANION_TABS)"
-                },
-                fontWeight = FontWeight.Bold
-            )
-        }
-
-        // Sleep 2nd Screen & Return to KoreDS
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
+            CompanionSlimPill(
+                label = "Sleep",
+                icon = Icons.Default.Bedtime,
+                accentColor = TextPrimary,
+                contentColor = TextPrimary,
+                height = 36.dp,
                 onClick = onSleepSecondScreen,
-                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
+                    .weight(0.9f)
                     .testTag("companion_home_sleep_button")
-            ) {
-                Icon(Icons.Default.Bedtime, contentDescription = "Sleep 2nd Screen", tint = TextSecondary, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Sleep 2nd Screen", color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            OutlinedButton(
+            )
+            CompanionSlimPill(
+                label = if (isPreviewMode) "Exit Preview" else "Return",
+                icon = if (isPreviewMode) Icons.Default.Close else Icons.Default.Reply,
+                accentColor = accentColor,
+                contentColor = accentColor,
+                height = 36.dp,
                 onClick = onReturnToKoreDs,
-                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 48.dp)
                     .testTag("companion_home_return_button")
-            ) {
-                Icon(
-                    imageVector = if (isPreviewMode) Icons.Default.Close else Icons.Default.Reply,
-                    contentDescription = if (isPreviewMode) "Exit Preview" else "Return to KoreDS",
-                    tint = accentColor,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (isPreviewMode) "Exit Preview" else "Return to KoreDS",
-                    color = accentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeStatTile(
-    label: String,
-    value: String,
-    accent: Color,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = SlateCard,
-        border = BorderStroke(1.dp, HairlineBorder),
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = TextMuted, maxLines = 1)
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = accent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
             )
         }
     }

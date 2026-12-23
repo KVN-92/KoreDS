@@ -2,11 +2,14 @@ package com.example.feature.gamecompanion
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
@@ -27,15 +31,12 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,6 +47,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
@@ -56,27 +59,28 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.components.KoreAlertDialog
+import com.example.ui.dualscreen.CompanionGlassCard
+import com.example.ui.dualscreen.CompanionGlassTokens
+import com.example.ui.dualscreen.CompanionIconPillButton
+import com.example.ui.dualscreen.CompanionSegmentedBar
+import com.example.ui.dualscreen.CompanionSlimPill
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.CloudEmerald
-import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.HardcoreGoldContainer
 import com.example.ui.theme.KoreCyan
 import com.example.ui.theme.ObsidianDeck
-import com.example.ui.theme.SlateCard
-import com.example.ui.theme.SlateElevated
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.HapticHelper
 
 /**
- * Dual-Mode Speedrun Timer & Splits widget for the In-Game Companion:
- * - Pro LiveSplit Mode: live ticking header delta pill, per-segment deltas, Gold Best Segments,
- *   Sum of Best / Possible Time Save footer, Skip Segment, Undo Split, Pause/Resume, Reset confirm,
- *   auto-save faster PB & overwrite-confirm slower PB, plus full Split Editor & .lss/.json/.csv I/O.
- * - Simple Casual Mode: ultra-clean giant timer, scrollable lap times with fastest lap highlight,
- *   compact Pause & Reset, Save Laps as Splits promotion, and huge lower-half touchscreen Split pad.
+ * Modern Pro Telemetry Dual-Mode Speedrun Timer & Splits widget:
+ * - Slim 32.dp mode bar (`Pro | Simple`, hotkeys, Splits editor, Tweaks)
+ * - Frosted Obsidian stopwatch header with tabular numerals & glowing delta pill
+ * - Compact single-line split rows with 3.dp color-coded left accent bars
+ * - Slim 36.dp utility strip & tactile gradient primary Split button
  */
 @Composable
 fun CompanionSpeedrunWidget(
@@ -144,127 +148,76 @@ fun CompanionSpeedrunWidget(
                 val native = ev.nativeKeyEvent
                 onDispatchKeyEvent(native.keyCode, native.action, native.repeatCount)
             }
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
             .testTag("companion_widget_speedrun"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Top mode & quick-action bar
+        // Slim 32.dp Top Mode & Action Bar
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(32.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    onClick = {
+            CompanionSegmentedBar(
+                items = listOf(false, true),
+                selectedItem = tweaks.simpleMode,
+                labelFor = { if (it) "Simple" else "Pro" },
+                onSelect = { simple ->
+                    if (simple != tweaks.simpleMode) {
                         isEditingSplits = false
-                        onToggleSimpleMode(!tweaks.simpleMode)
+                        onToggleSimpleMode(simple)
+                    }
+                },
+                accentColor = accentColor,
+                height = 32.dp,
+                modifier = Modifier
+                    .width(126.dp)
+                    .testTag("speedrun_mode_toggle_chip")
+            )
+
+            CompanionSlimPill(
+                label = when {
+                    !shortcutsConfig.hotkeysEnabled -> "Off"
+                    isExternalKeyboardConnected -> "KB"
+                    else -> "Keys"
+                },
+                icon = Icons.Default.Keyboard,
+                selected = shortcutsConfig.hotkeysEnabled,
+                accentColor = if (shortcutsConfig.hotkeysEnabled && isExternalKeyboardConnected) CloudEmerald else accentColor,
+                height = 30.dp,
+                onClick = { onToggleHotkeysEnabled(!shortcutsConfig.hotkeysEnabled) },
+                modifier = Modifier.testTag("speedrun_hotkeys_toggle_chip")
+            )
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            if (!tweaks.simpleMode) {
+                CompanionSlimPill(
+                    label = if (isEditingSplits) "Done" else "Splits",
+                    icon = Icons.Default.Edit,
+                    selected = isEditingSplits,
+                    accentColor = accentColor,
+                    height = 30.dp,
+                    onClick = {
+                        isEditingSplits = !isEditingSplits
+                        if (!isEditingSplits) onRequestImeFocus(false)
                     },
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (tweaks.simpleMode) accentColor.copy(alpha = 0.22f) else SlateElevated,
-                    border = BorderStroke(1.dp, if (tweaks.simpleMode) accentColor else HairlineBorder),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("speedrun_mode_toggle_chip")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Timer,
-                            contentDescription = "Switch Simple or Pro splitter mode",
-                            tint = if (tweaks.simpleMode) accentColor else TextSecondary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = if (tweaks.simpleMode) "Simple Mode" else "Pro LiveSplit",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (tweaks.simpleMode) accentColor else TextPrimary
-                        )
-                    }
-                }
-
-                Surface(
-                    onClick = { onToggleHotkeysEnabled(!shortcutsConfig.hotkeysEnabled) },
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (shortcutsConfig.hotkeysEnabled) SlateElevated else SlateCard,
-                    border = BorderStroke(
-                        1.dp,
-                        if (shortcutsConfig.hotkeysEnabled && isExternalKeyboardConnected) CloudEmerald
-                        else if (shortcutsConfig.hotkeysEnabled) accentColor.copy(alpha = 0.5f)
-                        else HairlineBorder
-                    ),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("speedrun_hotkeys_toggle_chip")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Keyboard,
-                            contentDescription = "Toggle Speedrun hotkeys",
-                            tint = if (shortcutsConfig.hotkeysEnabled) {
-                                if (isExternalKeyboardConnected) CloudEmerald else accentColor
-                            } else TextMuted,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = when {
-                                !shortcutsConfig.hotkeysEnabled -> "Keys Off"
-                                isExternalKeyboardConnected -> "KB Live"
-                                else -> "Keys On"
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (shortcutsConfig.hotkeysEnabled) TextPrimary else TextMuted
-                        )
-                    }
-                }
+                    modifier = Modifier.testTag("speedrun_edit_splits_button")
+                )
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!tweaks.simpleMode) {
-                    TextButton(
-                        onClick = {
-                            isEditingSplits = !isEditingSplits
-                            if (!isEditingSplits) onRequestImeFocus(false)
-                        },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("speedrun_edit_splits_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = "Edit splits",
-                            tint = if (isEditingSplits) accentColor else TextSecondary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (isEditingSplits) "Done" else "Splits",
-                            color = if (isEditingSplits) accentColor else TextSecondary
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = onOpenTweaks,
-                    modifier = Modifier.testTag("speedrun_tweaks_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Tune,
-                        contentDescription = "Speedrun widget tweaks",
-                        tint = TextSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
+            CompanionIconPillButton(
+                icon = Icons.Default.Tune,
+                contentDescription = "Speedrun widget tweaks",
+                tint = TextSecondary,
+                accentColor = accentColor,
+                size = 30.dp,
+                iconSize = 16.dp,
+                onClick = onOpenTweaks,
+                modifier = Modifier.testTag("speedrun_tweaks_button")
+            )
         }
 
         if (tweaks.simpleMode) {
@@ -273,7 +226,6 @@ fun CompanionSpeedrunWidget(
                 elapsedMs = elapsedMs,
                 laps = if (isActiveForThisGame) liveState.simpleLaps else emptyList(),
                 showCentiseconds = tweaks.showCentiseconds,
-                splitHapticsEnabled = tweaks.splitHaptics,
                 accentColor = accentColor,
                 splitBadge = splitBadge,
                 onStartOrResume = {
@@ -377,7 +329,6 @@ private fun SimpleCasualSplitterBody(
     elapsedMs: Long,
     laps: List<SimpleTimerLap>,
     showCentiseconds: Boolean,
-    splitHapticsEnabled: Boolean,
     accentColor: Color,
     splitBadge: String?,
     onStartOrResume: () -> Unit,
@@ -389,97 +340,88 @@ private fun SimpleCasualSplitterBody(
 ) {
     val fastestLapNumber = remember(laps) { SpeedrunEngine.fastestSimpleLapNumber(laps) }
     val isRunning = status == SpeedrunRunStatus.RUNNING
+    val padBrush = if (isRunning) {
+        Brush.horizontalGradient(listOf(accentColor.copy(alpha = 0.85f), accentColor))
+    } else {
+        Brush.horizontalGradient(listOf(CloudEmerald.copy(alpha = 0.85f), CloudEmerald))
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .testTag("speedrun_simple_mode_root"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        // Upper half: Giant timer + compact Pause/Reset + compact scrollable laps
+        // Upper half: Frosted timer + slim controls + compact laps
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = SlateCard,
-                border = BorderStroke(1.2.dp, if (isRunning) accentColor.copy(alpha = 0.7f) else HairlineBorder),
+            CompanionGlassCard(
+                accentColor = if (isRunning) accentColor else Color.White.copy(alpha = 0.25f),
+                borderAccentAlpha = if (isRunning) 0.55f else 0.14f,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
+                Text(
+                    text = CompanionProfileRules.formatSpeedrunTime(elapsedMs.coerceAtLeast(0L), showCentiseconds),
+                    style = MaterialTheme.typography.displaySmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 38.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = when (status) {
+                        SpeedrunRunStatus.RUNNING -> accentColor
+                        SpeedrunRunStatus.PAUSED -> Color(0xFFFFB020)
+                        else -> TextPrimary
+                    },
+                    maxLines = 1,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .align(Alignment.CenterHorizontally)
+                        .testTag("speedrun_stopwatch_text")
+                )
+
+                Row(
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = CompanionProfileRules.formatSpeedrunTime(elapsedMs.coerceAtLeast(0L), showCentiseconds),
-                        style = MaterialTheme.typography.displaySmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 40.sp
-                        ),
-                        color = when (status) {
-                            SpeedrunRunStatus.RUNNING -> accentColor
-                            SpeedrunRunStatus.PAUSED -> Color(0xFFFFB020)
-                            else -> TextPrimary
-                        },
-                        maxLines = 1,
-                        modifier = Modifier.testTag("speedrun_stopwatch_text")
+                    CompanionSlimPill(
+                        label = if (isRunning) "Pause" else "Resume",
+                        icon = if (isRunning) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        enabled = status == SpeedrunRunStatus.RUNNING || status == SpeedrunRunStatus.PAUSED,
+                        accentColor = accentColor,
+                        height = 32.dp,
+                        onClick = { if (isRunning) onPause() else onStartOrResume() },
+                        modifier = Modifier.testTag("speedrun_pause_button")
                     )
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedButton(
-                            onClick = { if (isRunning) onPause() else onStartOrResume() },
-                            enabled = status == SpeedrunRunStatus.RUNNING || status == SpeedrunRunStatus.PAUSED,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("speedrun_pause_button")
-                        ) {
-                            Icon(
-                                imageVector = if (isRunning) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (isRunning) "Pause" else "Resume",
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(if (isRunning) "Pause" else "Resume")
-                        }
-
-                        OutlinedButton(
-                            onClick = onReset,
-                            enabled = status != SpeedrunRunStatus.IDLE,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("speedrun_reset_button")
-                        ) {
-                            Icon(Icons.Default.RestartAlt, contentDescription = "Reset", modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Reset")
-                        }
-
-                        if (status == SpeedrunRunStatus.PAUSED && laps.isNotEmpty()) {
-                            Button(
-                                onClick = onSaveLapsAsSplits,
-                                colors = ButtonDefaults.buttonColors(containerColor = HardcoreGold, contentColor = ObsidianDeck),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("speedrun_save_laps_as_splits_button")
-                            ) {
-                                Text("Save Laps as Splits", fontWeight = FontWeight.Bold, maxLines = 1)
-                            }
-                        }
+                    CompanionSlimPill(
+                        label = "Reset",
+                        icon = Icons.Default.RestartAlt,
+                        enabled = status != SpeedrunRunStatus.IDLE,
+                        accentColor = AlertCrimson,
+                        height = 32.dp,
+                        onClick = onReset,
+                        modifier = Modifier.testTag("speedrun_reset_button")
+                    )
+                    if (status == SpeedrunRunStatus.PAUSED && laps.isNotEmpty()) {
+                        CompanionSlimPill(
+                            label = "Save Laps as Splits",
+                            containerColor = HardcoreGold,
+                            contentColor = ObsidianDeck,
+                            accentColor = HardcoreGold,
+                            height = 32.dp,
+                            onClick = onSaveLapsAsSplits,
+                            modifier = Modifier.testTag("speedrun_save_laps_as_splits_button")
+                        )
                     }
                 }
             }
 
-            // Compact scrollable laps list
             if (laps.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -488,7 +430,7 @@ private fun SimpleCasualSplitterBody(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Tap the big pad below to start & record unlimited laps",
+                        text = "Tap the pad below to start & record laps",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextMuted
                     )
@@ -499,14 +441,15 @@ private fun SimpleCasualSplitterBody(
                         .weight(1f)
                         .fillMaxWidth()
                         .testTag("speedrun_simple_laps_list"),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     items(items = laps.asReversed(), key = { it.lapNumber }) { lap ->
                         val isFastest = laps.size >= 2 && lap.lapNumber == fastestLapNumber
+                        val barColor = if (isFastest) HardcoreGold else accentColor.copy(alpha = 0.65f)
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isFastest) HardcoreGoldContainer.copy(alpha = 0.55f) else SlateCard,
-                            border = BorderStroke(1.dp, if (isFastest) HardcoreGold else HairlineBorder),
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (isFastest) HardcoreGoldContainer.copy(alpha = 0.50f) else CompanionGlassTokens.PanelTop.copy(alpha = 0.78f),
+                            border = BorderStroke(1.dp, if (isFastest) HardcoreGold.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.08f)),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("speedrun_simple_lap_${lap.lapNumber}")
@@ -514,41 +457,61 @@ private fun SimpleCasualSplitterBody(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                    .height(32.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.dp)
+                                        .fillMaxHeight()
+                                        .background(barColor)
+                                )
                                 Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text(
-                                        text = "Lap ${lap.lapNumber}",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = TextPrimary
-                                    )
-                                    if (isFastest) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
                                         Text(
-                                            text = "★ Fastest",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = HardcoreGold
+                                            text = "Lap ${lap.lapNumber}",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = TextPrimary
+                                        )
+                                        if (isFastest) {
+                                            Text(
+                                                text = "★ BEST",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.ExtraBold
+                                                ),
+                                                color = HardcoreGold
+                                            )
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Text(
+                                            text = "+${CompanionProfileRules.formatSpeedrunTime(lap.lapDurationMs, showCentiseconds)}",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontFamily = FontFamily.Monospace,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = if (isFastest) HardcoreGold else accentColor
+                                        )
+                                        Text(
+                                            text = CompanionProfileRules.formatSpeedrunTime(lap.cumulativeMs, showCentiseconds),
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontFamily = FontFamily.Monospace,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = TextSecondary
                                         )
                                     }
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Text(
-                                        text = "+${CompanionProfileRules.formatSpeedrunTime(lap.lapDurationMs, showCentiseconds)}",
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontFamily = FontFamily.Monospace,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        color = if (isFastest) HardcoreGold else accentColor
-                                    )
-                                    Text(
-                                        text = CompanionProfileRules.formatSpeedrunTime(lap.cumulativeMs, showCentiseconds),
-                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                        color = TextSecondary
-                                    )
                                 }
                             }
                         }
@@ -557,33 +520,36 @@ private fun SimpleCasualSplitterBody(
             }
         }
 
-        // Whole lower half: Huge no-look touchscreen Split / Lap button!
+        // Tactile Gradient Lower-Half Split Pad (big thumb-friendly target!)
+        val padShape = RoundedCornerShape(18.dp)
         Surface(
-            onClick = { if (isRunning) onRecordLap() else onStartOrResume() },
-            shape = RoundedCornerShape(20.dp),
-            color = if (isRunning) accentColor else CloudEmerald,
-            border = BorderStroke(2.dp, Color.White.copy(alpha = 0.22f)),
+            shape = padShape,
+            color = Color.Transparent,
+            border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.28f)),
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .heightIn(min = 120.dp)
+                .heightIn(min = 110.dp)
+                .clip(padShape)
+                .background(padBrush, padShape)
+                .clickable { if (isRunning) onRecordLap() else onStartOrResume() }
                 .testTag("speedrun_simple_big_split_pad")
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(16.dp),
+                    .padding(14.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
                         imageVector = if (isRunning) Icons.Default.Flag else Icons.Default.PlayArrow,
                         contentDescription = if (isRunning) "Split lap" else "Start timer",
                         tint = ObsidianDeck,
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(32.dp)
                     )
                     Text(
                         text = when {
@@ -596,8 +562,8 @@ private fun SimpleCasualSplitterBody(
                     )
                     if (splitBadge != null) {
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = ObsidianDeck.copy(alpha = 0.18f)
+                            shape = CircleShape,
+                            color = ObsidianDeck.copy(alpha = 0.20f)
                         ) {
                             Text(
                                 text = "Shortcut: $splitBadge",
@@ -607,7 +573,7 @@ private fun SimpleCasualSplitterBody(
                                 ),
                                 color = ObsidianDeck,
                                 modifier = Modifier
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    .padding(horizontal = 9.dp, vertical = 2.dp)
                                     .testTag("speedrun_split_shortcut_badge")
                             )
                         }
@@ -650,9 +616,7 @@ private fun ProLiveSplitBody(
     val liveDelta = remember(splits, liveState, isActiveForThisGame, compareBestSegs) {
         if (isActiveForThisGame) {
             SpeedrunEngine.computeLiveDelta(splits, liveState, compareAgainstBestSegments = compareBestSegs)
-        } else {
-            null
-        }
+        } else null
     }
     val runData = remember(profile, gameTitle, splits) {
         profile.toSpeedrunRunData(gameTitle).copy(segments = splits)
@@ -660,145 +624,152 @@ private fun ProLiveSplitBody(
     val possibleTimeSaveMs = remember(splits, currentSplitIndex, status) {
         if (status == SpeedrunRunStatus.RUNNING || status == SpeedrunRunStatus.PAUSED) {
             SpeedrunEngine.computePossibleTimeSaveMs(splits, currentSplitIndex)
-        } else {
-            null
-        }
+        } else null
     }
 
     Column(
         modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Header: Big stopwatch + Live Ticking Delta Pill + Game/Category/PB/Attempts
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = SlateCard,
-            border = BorderStroke(
-                1.dp,
-                when (status) {
-                    SpeedrunRunStatus.RUNNING -> accentColor.copy(alpha = 0.65f)
-                    SpeedrunRunStatus.FINISHED -> HardcoreGold.copy(alpha = 0.7f)
-                    else -> HairlineBorder
-                }
-            ),
+        // Frosted Dark-Glass Stopwatch Header
+        CompanionGlassCard(
+            accentColor = when (status) {
+                SpeedrunRunStatus.RUNNING -> accentColor
+                SpeedrunRunStatus.FINISHED -> HardcoreGold
+                else -> Color.White.copy(alpha = 0.25f)
+            },
+            borderAccentAlpha = when (status) {
+                SpeedrunRunStatus.RUNNING -> 0.50f
+                SpeedrunRunStatus.FINISHED -> 0.58f
+                else -> 0.14f
+            },
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                if (tweaks.showAttemptsAndCategory) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "$gameTitle • ${profile.speedrunCategoryName.ifBlank { "Any%" }}",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = "Att #${profile.speedrunAttempts}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                            color = TextMuted
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = SpeedrunEngine.formatSignedStopwatch(elapsedMs, tweaks.showCentiseconds),
-                        style = MaterialTheme.typography.headlineLarge.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = tweaks.timerFontSize.spSize.sp
-                        ),
-                        color = when {
-                            elapsedMs < 0L -> Color(0xFFFFB020)
-                            status == SpeedrunRunStatus.RUNNING -> accentColor
-                            status == SpeedrunRunStatus.PAUSED -> Color(0xFFFFB020)
-                            status == SpeedrunRunStatus.FINISHED -> HardcoreGold
-                            else -> TextPrimary
-                        },
-                        maxLines = 1,
-                        modifier = Modifier.testTag("speedrun_stopwatch_text")
-                    )
-
-                    if (liveDelta != null) {
-                        val pillColor = when {
-                            liveDelta.isGoldPace -> HardcoreGold
-                            liveDelta.isAhead -> aheadColor
-                            else -> behindColor
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = pillColor.copy(alpha = 0.18f),
-                            border = BorderStroke(1.dp, pillColor),
-                            modifier = Modifier.testTag("speedrun_live_delta_pill")
-                        ) {
-                            Text(
-                                text = CompanionProfileRules.formatSplitDelta(liveDelta.deltaMs, tweaks.showCentiseconds),
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.ExtraBold
-                                ),
-                                color = pillColor,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                }
-
+            if (tweaks.showAttemptsAndCategory) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "PB: ${profile.speedrunPbMs?.let { CompanionProfileRules.formatSpeedrunTime(it, tweaks.showCentiseconds) } ?: "--:--"}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = HardcoreGold
+                        text = "$gameTitle • ${profile.speedrunCategoryName.ifBlank { "Any%" }}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                    if (tweaks.showSumOfBestFooter) {
-                        val sob = runData.sumOfBestMs?.let {
-                            CompanionProfileRules.formatSpeedrunTime(it, tweaks.showCentiseconds)
-                        }
-                        val pts = possibleTimeSaveMs?.let {
-                            CompanionProfileRules.formatSpeedrunTime(it, tweaks.showCentiseconds)
-                        }
-                        val footer = buildList {
-                            if (sob != null) add("SoB $sob")
-                            if (pts != null) add("Save $pts")
-                        }.joinToString(" • ")
-                        if (footer.isNotBlank()) {
-                            Text(
-                                text = footer,
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                color = TextSecondary,
-                                modifier = Modifier.testTag("speedrun_sob_footer")
-                            )
-                        }
+                    Text(
+                        text = "Att #${profile.speedrunAttempts}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = TextMuted
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = SpeedrunEngine.formatSignedStopwatch(elapsedMs, tweaks.showCentiseconds),
+                    style = MaterialTheme.typography.headlineLarge.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = tweaks.timerFontSize.spSize.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = when {
+                        elapsedMs < 0L -> Color(0xFFFFB020)
+                        status == SpeedrunRunStatus.RUNNING -> accentColor
+                        status == SpeedrunRunStatus.PAUSED -> Color(0xFFFFB020)
+                        status == SpeedrunRunStatus.FINISHED -> HardcoreGold
+                        else -> TextPrimary
+                    },
+                    maxLines = 1,
+                    modifier = Modifier.testTag("speedrun_stopwatch_text")
+                )
+
+                if (liveDelta != null) {
+                    val pillColor = when {
+                        liveDelta.isGoldPace -> HardcoreGold
+                        liveDelta.isAhead -> aheadColor
+                        else -> behindColor
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = pillColor.copy(alpha = 0.20f),
+                        border = BorderStroke(1.2.dp, pillColor),
+                        modifier = Modifier.testTag("speedrun_live_delta_pill")
+                    ) {
+                        Text(
+                            text = CompanionProfileRules.formatSplitDelta(liveDelta.deltaMs, tweaks.showCentiseconds),
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = pillColor,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "PB ${profile.speedrunPbMs?.let { CompanionProfileRules.formatSpeedrunTime(it, tweaks.showCentiseconds) } ?: "--:--"}",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = HardcoreGold
+                )
+                if (tweaks.showSumOfBestFooter) {
+                    val sob = runData.sumOfBestMs?.let { CompanionProfileRules.formatSpeedrunTime(it, tweaks.showCentiseconds) }
+                    val pts = possibleTimeSaveMs?.let { CompanionProfileRules.formatSpeedrunTime(it, tweaks.showCentiseconds) }
+                    val footer = buildList {
+                        if (sob != null) add("SoB $sob")
+                        if (pts != null) add("Save $pts")
+                    }.joinToString(" • ")
+                    if (footer.isNotBlank()) {
+                        Text(
+                            text = footer,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = TextSecondary,
+                            modifier = Modifier.testTag("speedrun_sob_footer")
+                        )
                     }
                 }
             }
         }
 
-        // Auto-saved New PB celebration banner (faster than PB or first completion)
+        // Auto-saved New PB celebration banner
         val autoSaved = if (isActiveForThisGame) liveState.lastAutoSavedPb else null
         if (autoSaved != null) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = HardcoreGoldContainer,
+                shape = RoundedCornerShape(10.dp),
+                color = HardcoreGoldContainer.copy(alpha = 0.85f),
                 border = BorderStroke(1.dp, HardcoreGold),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -807,41 +778,37 @@ private fun ProLiveSplitBody(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Default.EmojiEvents, contentDescription = "New PB Saved", tint = HardcoreGold, modifier = Modifier.size(20.dp))
-                        Column {
-                            Text(
-                                text = if (autoSaved.previousPbMs == null) "First PB Saved!" else "New Personal Best Saved!",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = HardcoreGold
-                            )
-                            val detail = autoSaved.improvedByMs?.let {
-                                "Beat PB by ${CompanionProfileRules.formatSpeedrunTime(it, tweaks.showCentiseconds)}"
-                            } ?: CompanionProfileRules.formatSpeedrunTime(autoSaved.finalTimeMs, tweaks.showCentiseconds)
-                            Text(detail, style = MaterialTheme.typography.bodySmall, color = TextPrimary)
-                        }
+                        Icon(Icons.Default.EmojiEvents, contentDescription = "New PB Saved", tint = HardcoreGold, modifier = Modifier.size(17.dp))
+                        val detail = autoSaved.improvedByMs?.let {
+                            "New PB! −${CompanionProfileRules.formatSpeedrunTime(it, tweaks.showCentiseconds)}"
+                        } ?: "First PB: ${CompanionProfileRules.formatSpeedrunTime(autoSaved.finalTimeMs, tweaks.showCentiseconds)}"
+                        Text(detail, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = HardcoreGold, maxLines = 1)
                     }
-                    TextButton(onClick = onDismissAutoSavedPb, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("Nice!", color = HardcoreGold, fontWeight = FontWeight.Bold)
-                    }
+                    CompanionSlimPill(
+                        label = "Nice!",
+                        accentColor = HardcoreGold,
+                        height = 26.dp,
+                        onClick = onDismissAutoSavedPb
+                    )
                 }
             }
         }
 
-        // Ask before overwriting PB when run finished SLOWER than existing PB
+        // Ask before overwriting PB when slower
         val pendingPb = if (isActiveForThisGame) liveState.pendingPbSave else null
         if (pendingPb != null) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = SlateElevated,
+                shape = RoundedCornerShape(10.dp),
+                color = CompanionGlassTokens.PanelTop.copy(alpha = 0.92f),
                 border = BorderStroke(1.dp, HardcoreGold),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -850,52 +817,47 @@ private fun ProLiveSplitBody(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Run Slower Than PB",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = HardcoreGold
-                        )
-                        Text(
-                            text = "Gold segments saved. Overwrite PB with ${CompanionProfileRules.formatSpeedrunTime(pendingPb.finalTimeMs, tweaks.showCentiseconds)}?",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(
+                    Text(
+                        text = "Slower than PB (${CompanionProfileRules.formatSpeedrunTime(pendingPb.finalTimeMs, tweaks.showCentiseconds)})",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = HardcoreGold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        CompanionSlimPill(
+                            label = "Keep PB",
+                            accentColor = TextSecondary,
+                            height = 26.dp,
                             onClick = onDeclineSavePb,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("speedrun_keep_old_pb_button")
-                        ) {
-                            Text("Keep PB", color = TextSecondary)
-                        }
-                        Button(
+                            modifier = Modifier.testTag("speedrun_keep_old_pb_button")
+                        )
+                        CompanionSlimPill(
+                            label = "Overwrite",
+                            containerColor = HardcoreGold,
+                            contentColor = ObsidianDeck,
+                            accentColor = HardcoreGold,
+                            height = 26.dp,
                             onClick = onConfirmSavePb,
-                            colors = ButtonDefaults.buttonColors(containerColor = HardcoreGold, contentColor = ObsidianDeck),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("speedrun_save_pb_button")
-                        ) {
-                            Text("Overwrite", fontWeight = FontWeight.Bold)
-                        }
+                            modifier = Modifier.testTag("speedrun_save_pb_button")
+                        )
                     }
                 }
             }
         }
 
-        // Split rows table
+        // Compact single-line split rows with 3.dp color-coded left accent bars
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .testTag("speedrun_splits_list"),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             itemsIndexed(items = splits, key = { _, split -> split.id }) { index, split ->
                 val recorded = recordedById[split.id]
@@ -903,22 +865,31 @@ private fun ProLiveSplitBody(
                     index == currentSplitIndex
                 val isGold = recorded?.isGoldSegment == true
                 val isSkipped = recorded?.isSkipped == true
+                val rowDelta = if (isCurrentSplit) liveDelta?.deltaMs else recorded?.deltaVsPbMs
 
-                val rowBorderColor = when {
+                val leftBarColor = when {
                     isGold -> HardcoreGold
                     isCurrentSplit -> accentColor
-                    else -> HairlineBorder
+                    isSkipped -> TextMuted.copy(alpha = 0.45f)
+                    rowDelta != null && rowDelta <= 0L -> aheadColor
+                    rowDelta != null -> behindColor
+                    else -> Color.White.copy(alpha = 0.14f)
                 }
                 val rowBg = when {
-                    isGold -> HardcoreGoldContainer.copy(alpha = 0.55f)
-                    isCurrentSplit -> SlateElevated
-                    else -> SlateCard
+                    isGold -> HardcoreGoldContainer.copy(alpha = 0.52f)
+                    isCurrentSplit -> CompanionGlassTokens.PanelTop.copy(alpha = 0.94f)
+                    else -> CompanionGlassTokens.PanelBottom.copy(alpha = 0.78f)
+                }
+                val borderColor = when {
+                    isGold -> HardcoreGold.copy(alpha = 0.75f)
+                    isCurrentSplit -> accentColor.copy(alpha = 0.75f)
+                    else -> Color.White.copy(alpha = 0.07f)
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(9.dp),
                     color = rowBg,
-                    border = BorderStroke(if (isCurrentSplit || isGold) 1.2.dp else 1.dp, rowBorderColor),
+                    border = BorderStroke(1.dp, borderColor),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("speedrun_split_row_$index")
@@ -926,52 +897,46 @@ private fun ProLiveSplitBody(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .height(34.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .fillMaxHeight()
+                                .background(leftBarColor)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = split.name,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isCurrentSplit) FontWeight.Bold else FontWeight.Medium
+                                ),
+                                color = if (isCurrentSplit) Color.White else TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isGold) {
                                 Text(
-                                    text = split.name,
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = if (isCurrentSplit) FontWeight.Bold else FontWeight.Medium
-                                    ),
-                                    color = if (isCurrentSplit) Color.White else TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = "★ GOLD",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.ExtraBold),
+                                    color = HardcoreGold
                                 )
-                                if (isGold) {
-                                    Text(
-                                        text = "★ GOLD",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = HardcoreGold
-                                    )
-                                } else if (isSkipped) {
-                                    Text(
-                                        text = "SKIPPED",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = TextMuted
-                                    )
-                                }
-                            }
-                            if (split.bestSegmentMs != null) {
+                            } else if (isSkipped) {
                                 Text(
-                                    text = "Best ${CompanionProfileRules.formatSpeedrunTime(split.bestSegmentMs, tweaks.showCentiseconds)}",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    text = "SKIP",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
                                     color = TextMuted
                                 )
                             }
-                        }
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            val rowDelta = if (isCurrentSplit) liveDelta?.deltaMs else recorded?.deltaVsPbMs
                             if (rowDelta != null) {
                                 val deltaColor = when {
                                     isGold || (isCurrentSplit && liveDelta?.isGoldPace == true) -> HardcoreGold
@@ -980,14 +945,16 @@ private fun ProLiveSplitBody(
                                 }
                                 Text(
                                     text = CompanionProfileRules.formatSplitDelta(rowDelta, tweaks.showCentiseconds),
-                                    style = MaterialTheme.typography.labelMedium.copy(
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
                                         fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum"
                                     ),
-                                    color = deltaColor
+                                    color = deltaColor,
+                                    maxLines = 1
                                 )
                             }
-
                             val displayTime = when {
                                 isSkipped -> null
                                 recorded?.cumulativeMs != null -> recorded.cumulativeMs
@@ -999,11 +966,14 @@ private fun ProLiveSplitBody(
                                     displayTime != null -> CompanionProfileRules.formatSpeedrunTime(displayTime, tweaks.showCentiseconds)
                                     else -> "--:--"
                                 },
-                                style = MaterialTheme.typography.bodyMedium.copy(
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.5.sp,
                                     fontFamily = FontFamily.Monospace,
-                                    fontWeight = if (recorded != null) FontWeight.Bold else FontWeight.Normal
+                                    fontWeight = if (recorded != null) FontWeight.Bold else FontWeight.Normal,
+                                    fontFeatureSettings = "tnum"
                                 ),
-                                color = if (recorded != null && !isSkipped) TextPrimary else TextMuted
+                                color = if (recorded != null && !isSkipped) TextPrimary else TextMuted,
+                                maxLines = 1
                             )
                         }
                     }
@@ -1011,131 +981,136 @@ private fun ProLiveSplitBody(
             }
         }
 
-        // 4-button utility bar: Undo, Skip, Pause/Resume, Reset
+        // Slim 36.dp 4-Button Utility Strip
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            OutlinedButton(
-                onClick = onUndoSplit,
+            CompanionSlimPill(
+                label = "Undo",
+                icon = Icons.Default.Undo,
                 enabled = isActiveForThisGame && liveState.recordedSplits.isNotEmpty(),
+                accentColor = accentColor,
+                height = 36.dp,
+                onClick = onUndoSplit,
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 48.dp)
                     .testTag("speedrun_undo_button")
-            ) {
-                Icon(Icons.Default.Undo, contentDescription = "Undo split", modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(3.dp))
-                Text("Undo", maxLines = 1, style = MaterialTheme.typography.labelMedium)
-            }
-
-            OutlinedButton(
-                onClick = onSkipSegment,
+            )
+            CompanionSlimPill(
+                label = "Skip",
+                icon = Icons.Default.SkipNext,
                 enabled = isActiveForThisGame &&
                     (status == SpeedrunRunStatus.RUNNING || status == SpeedrunRunStatus.PAUSED) &&
                     currentSplitIndex < splits.lastIndex,
+                accentColor = accentColor,
+                height = 36.dp,
+                onClick = onSkipSegment,
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 48.dp)
                     .testTag("speedrun_skip_button")
-            ) {
-                Icon(Icons.Default.SkipNext, contentDescription = "Skip segment", modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(3.dp))
-                Text("Skip", maxLines = 1, style = MaterialTheme.typography.labelMedium)
-            }
-
-            OutlinedButton(
-                onClick = { if (status == SpeedrunRunStatus.RUNNING) onPauseRun() else onStartRun() },
+            )
+            CompanionSlimPill(
+                label = if (status == SpeedrunRunStatus.RUNNING) "Pause" else "Resume",
+                icon = if (status == SpeedrunRunStatus.RUNNING) Icons.Default.Pause else Icons.Default.PlayArrow,
                 enabled = status == SpeedrunRunStatus.RUNNING || status == SpeedrunRunStatus.PAUSED,
+                accentColor = HardcoreGold,
+                height = 36.dp,
+                onClick = { if (status == SpeedrunRunStatus.RUNNING) onPauseRun() else onStartRun() },
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 48.dp)
                     .testTag("speedrun_pause_button")
-            ) {
-                Icon(
-                    imageVector = if (status == SpeedrunRunStatus.RUNNING) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (status == SpeedrunRunStatus.RUNNING) "Pause" else "Resume",
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(3.dp))
-                Text(if (status == SpeedrunRunStatus.RUNNING) "Pause" else "Resume", maxLines = 1, style = MaterialTheme.typography.labelMedium)
-            }
-
-            OutlinedButton(
-                onClick = onRequestReset,
+            )
+            CompanionSlimPill(
+                label = "Reset",
+                icon = Icons.Default.RestartAlt,
                 enabled = status != SpeedrunRunStatus.IDLE,
+                accentColor = AlertCrimson,
+                height = 36.dp,
+                onClick = onRequestReset,
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 48.dp)
                     .testTag("speedrun_reset_button")
-            ) {
-                Icon(Icons.Default.RestartAlt, contentDescription = "Reset run", modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(3.dp))
-                Text("Reset", maxLines = 1, style = MaterialTheme.typography.labelMedium)
-            }
+            )
         }
 
-        // Giant bottom Split / Start Run button with optional shortcut badge
+        // Tactile Gradient 54.dp Primary Split Button
         val isRunning = status == SpeedrunRunStatus.RUNNING
         val nextSplitLabel = splits.getOrNull(currentSplitIndex)?.name
-        Button(
-            onClick = {
-                if (isRunning) {
-                    val rec = onSplit()
-                    if (rec != null && tweaks.splitHaptics) {
-                        HapticHelper.performConfirmClick(context, enabled = true)
-                    }
-                } else {
-                    if (tweaks.splitHaptics) HapticHelper.performConfirmClick(context, enabled = true)
-                    onStartRun()
-                }
-            },
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (isRunning) accentColor else CloudEmerald,
-                contentColor = ObsidianDeck
-            ),
+        val splitShape = RoundedCornerShape(14.dp)
+        val splitBrush = if (isRunning) {
+            Brush.horizontalGradient(listOf(accentColor.copy(alpha = 0.86f), accentColor))
+        } else {
+            Brush.horizontalGradient(listOf(CloudEmerald.copy(alpha = 0.86f), CloudEmerald))
+        }
+        Surface(
+            shape = splitShape,
+            color = Color.Transparent,
+            border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.28f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(62.dp)
+                .height(54.dp)
+                .clip(splitShape)
+                .background(splitBrush, splitShape)
+                .clickable {
+                    if (isRunning) {
+                        val rec = onSplit()
+                        if (rec != null && tweaks.splitHaptics) {
+                            HapticHelper.performConfirmClick(context, enabled = true)
+                        }
+                    } else {
+                        if (tweaks.splitHaptics) HapticHelper.performConfirmClick(context, enabled = true)
+                        onStartRun()
+                    }
+                }
                 .testTag("speedrun_primary_split_button")
         ) {
-            Icon(
-                imageVector = if (isRunning) Icons.Default.Flag else Icons.Default.PlayArrow,
-                contentDescription = if (isRunning) "Split" else "Start Run",
-                modifier = Modifier.size(22.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = when {
-                    isRunning && nextSplitLabel != null -> "SPLIT • $nextSplitLabel"
-                    isRunning -> "SPLIT"
-                    status == SpeedrunRunStatus.PAUSED -> "RESUME RUN"
-                    status == SpeedrunRunStatus.FINISHED -> "START NEW RUN"
-                    else -> "START RUN"
-                },
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            if (splitBadge != null) {
-                Spacer(modifier = Modifier.width(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = ObsidianDeck.copy(alpha = 0.22f)
-                ) {
-                    Text(
-                        text = splitBadge,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.ExtraBold
-                        ),
-                        color = ObsidianDeck,
-                        modifier = Modifier
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                            .testTag("speedrun_split_shortcut_badge")
-                    )
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = if (isRunning) Icons.Default.Flag else Icons.Default.PlayArrow,
+                    contentDescription = if (isRunning) "Split" else "Start Run",
+                    tint = ObsidianDeck,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(7.dp))
+                Text(
+                    text = when {
+                        isRunning && nextSplitLabel != null -> "SPLIT • $nextSplitLabel"
+                        isRunning -> "SPLIT"
+                        status == SpeedrunRunStatus.PAUSED -> "RESUME RUN"
+                        status == SpeedrunRunStatus.FINISHED -> "START NEW RUN"
+                        else -> "START RUN"
+                    },
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    color = ObsidianDeck,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (splitBadge != null) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = ObsidianDeck.copy(alpha = 0.20f)
+                    ) {
+                        Text(
+                            text = splitBadge,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.ExtraBold
+                            ),
+                            color = ObsidianDeck,
+                            modifier = Modifier
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .testTag("speedrun_split_shortcut_badge")
+                        )
+                    }
                 }
             }
         }

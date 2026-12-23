@@ -127,15 +127,7 @@ fun ConsoleFolderCard(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val active = isFocused || isHighlighted
-    val scale by animateFloatAsState(
-        targetValue = when {
-            isPressed -> 0.97f
-            active -> 1.03f
-            else -> 1f
-        },
-        animationSpec = TightSnapSpring,
-        label = "console_card_scale"
-    )
+    val cardShape = MaterialTheme.shapes.medium
     val accent = consoleAccentColor(item.system.accentColorHex)
     val esdeFolder = ConsoleCatalog.esdeFolderNameFor(item.system.slug)
     val coverRequest = remember(item.customCoverUri) {
@@ -151,9 +143,16 @@ fun ConsoleFolderCard(
     Card(
         modifier = modifier
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val pressedScale = if (isPressed) 0.97f else 1f
+                scaleX = pressedScale
+                scaleY = pressedScale
             }
+            .koreConsoleFocusHalo(
+                focused = active,
+                shape = cardShape,
+                focusedScale = 1.032f,
+                restingBorderColor = Color.White.copy(alpha = 0.12f)
+            )
             .testTag("console_card_${item.system.slug}")
             .onFocusChanged { state ->
                 isFocused = state.isFocused
@@ -170,14 +169,11 @@ fun ConsoleFolderCard(
                 onFocused()
                 onClick()
             },
-        shape = MaterialTheme.shapes.medium,
+        shape = cardShape,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
+            containerColor = KoreConsoleTokens.GlassTop.copy(alpha = 0.80f)
         ),
-        border = BorderStroke(
-            width = if (active) 2.5.dp else 1.dp,
-            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-        )
+        border = null
     ) {
         Box(
             modifier = Modifier
@@ -325,15 +321,7 @@ fun GamePosterCard(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val active = isFocused || isHighlighted
-    val scale by animateFloatAsState(
-        targetValue = when {
-            isPressed -> 0.97f
-            active -> 1.035f
-            else -> 1f
-        },
-        animationSpec = TightSnapSpring,
-        label = "game_poster_scale"
-    )
+    val cardShape = MaterialTheme.shapes.medium
     val accent = consoleAccentColor(consoleSystem?.accentColorHex ?: 0xFF00E5FF)
     val coverModel = game.boxartUrl ?: game.titleScreenUrl
     val renderPureArtOnly = pureArtMode && !coverModel.isNullOrBlank()
@@ -350,9 +338,16 @@ fun GamePosterCard(
     Card(
         modifier = modifier
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val pressedScale = if (isPressed) 0.97f else 1f
+                scaleX = pressedScale
+                scaleY = pressedScale
             }
+            .koreConsoleFocusHalo(
+                focused = active,
+                shape = cardShape,
+                focusedScale = 1.035f,
+                restingBorderColor = Color.White.copy(alpha = 0.12f)
+            )
             .testTag("game_card_${game.id.hashCode()}")
             .onFocusChanged { state ->
                 isFocused = state.isFocused
@@ -366,12 +361,9 @@ fun GamePosterCard(
             .clickable(interactionSource = interactionSource, indication = null) {
                 onClick()
             },
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        border = BorderStroke(
-            width = if (active) 2.5.dp else 1.dp,
-            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-        )
+        shape = cardShape,
+        colors = CardDefaults.cardColors(containerColor = KoreConsoleTokens.GlassTop.copy(alpha = 0.80f)),
+        border = null
     ) {
         Column {
             Box(
@@ -564,11 +556,11 @@ val CornerPromptTargetAlphaKey = SemanticsPropertyKey<Float>("CornerPromptTarget
 private val LeftCornerKeyLabels = setOf("L2/R2", "SELECT", "START", "L1/R1", "LB/RB")
 
 /**
- * Touch-pass-through floating bottom-left and bottom-right corner button prompts.
+ * Slim (28.dp) translucent frosted bottom console prompt bar.
  *
- * - Hidden immediately on any user input and fades in after 0.6s (600ms) of idle time.
- * - Attenuates to 25% (0.25f) ghost opacity whenever the active cursor occupies the matching
- *   bottom corner so card titles and toggle switches remain readable underneath.
+ * - Always visible in Controller mode; automatically hidden in Touch mode.
+ * - Attenuates matching bottom corner segment to 25% (0.25f) ghost opacity when the active cursor
+ *   overlaps that corner so underlying content stays readable.
  */
 @Composable
 fun FloatingCornerPromptsOverlay(
@@ -576,33 +568,48 @@ fun FloatingCornerPromptsOverlay(
     overlapBottomLeft: Boolean,
     overlapBottomRight: Boolean,
     modifier: Modifier = Modifier,
+    buttonLayout: FaceButtonLayout = FaceButtonLayout.NINTENDO,
     extraHints: List<com.example.feature.emulator.DynamicLegendHint> = emptyList(),
     confirmActionLabel: String? = null,
     backActionLabel: String? = null
 ) {
     val defaultConfirm = stringResource(R.string.legend_confirm)
+    val confirmKey = if (buttonLayout == FaceButtonLayout.XBOX) "A" else "A"
+    val backKey = if (buttonLayout == FaceButtonLayout.XBOX) "B" else "B"
+    val osAccent = com.example.ui.theme.LocalKoreOsTheme.current.accent
+
     val leftHints = remember(extraHints) {
         extraHints.filter { it.keyLabel.uppercase(Locale.US) in LeftCornerKeyLabels }
     }
-    val rightHints = remember(extraHints, confirmActionLabel, backActionLabel, defaultConfirm) {
+    val rightHints = remember(extraHints, confirmActionLabel, backActionLabel, defaultConfirm, confirmKey, backKey) {
         buildList {
             add(
                 com.example.feature.emulator.DynamicLegendHint(
-                    keyLabel = "A",
+                    keyLabel = confirmKey,
                     actionLabel = confirmActionLabel ?: defaultConfirm
                 )
             )
             if (!backActionLabel.isNullOrBlank()) {
                 add(
                     com.example.feature.emulator.DynamicLegendHint(
-                        keyLabel = "B",
+                        keyLabel = backKey,
                         actionLabel = backActionLabel
                     )
                 )
             }
             extraHints
                 .filterNot { it.keyLabel.uppercase(Locale.US) in LeftCornerKeyLabels }
-                .forEach { add(it) }
+                .forEach { hint ->
+                    val mappedKey = when (buttonLayout) {
+                        FaceButtonLayout.XBOX -> when (hint.keyLabel.uppercase(Locale.US)) {
+                            "X" -> "Y"
+                            "Y" -> "X"
+                            else -> hint.keyLabel
+                        }
+                        FaceButtonLayout.NINTENDO -> hint.keyLabel
+                    }
+                    add(hint.copy(keyLabel = mappedKey))
+                }
         }
     }
 
@@ -617,6 +624,11 @@ fun FloatingCornerPromptsOverlay(
         else -> 1f
     }
 
+    val barAlpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMillis = 160),
+        label = "console_prompt_bar_alpha"
+    )
     val leftAlpha by animateFloatAsState(
         targetValue = leftTargetAlpha,
         animationSpec = tween(durationMillis = 160),
@@ -628,87 +640,123 @@ fun FloatingCornerPromptsOverlay(
         label = "corner_prompt_right_alpha"
     )
 
+    if (!visible && barAlpha <= 0.01f) return
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .focusProperties { canFocus = false }
     ) {
-        if (leftHints.isNotEmpty() && (visible || leftAlpha > 0.01f)) {
-            FloatingCornerPill(
-                hints = leftHints,
-                alpha = leftAlpha,
-                targetAlpha = leftTargetAlpha,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 12.dp, bottom = 10.dp)
-                    .testTag("corner_prompt_bottom_left")
-            )
-        }
-
-        if (rightHints.isNotEmpty() && (visible || rightAlpha > 0.01f)) {
-            FloatingCornerPill(
-                hints = rightHints,
-                alpha = rightAlpha,
-                targetAlpha = rightTargetAlpha,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 12.dp, bottom = 10.dp)
-                    .testTag("corner_prompt_bottom_right")
-            )
-        }
-    }
-}
-
-@Composable
-private fun FloatingCornerPill(
-    hints: List<com.example.feature.emulator.DynamicLegendHint>,
-    alpha: Float,
-    targetAlpha: Float,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier
-            .graphicsLayer { this.alpha = alpha }
-            .semantics { this[CornerPromptTargetAlphaKey] = targetAlpha },
-        color = AmoledBlack.copy(alpha = 0.86f),
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(28.dp)
+                .graphicsLayer { alpha = barAlpha }
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xFF0A0E17).copy(alpha = 0.80f),
+                            Color(0xFF070A10).copy(alpha = 0.92f)
+                        )
+                    )
+                )
         ) {
-            hints.forEach { hint ->
-                PromptPill(keyLabel = hint.keyLabel, actionLabel = hint.actionLabel)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.04f),
+                                osAccent.copy(alpha = 0.24f),
+                                Color.White.copy(alpha = 0.04f)
+                            )
+                        )
+                    )
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                if (leftHints.isNotEmpty()) {
+                    PromptCluster(
+                        hints = leftHints,
+                        alpha = leftAlpha,
+                        targetAlpha = leftTargetAlpha,
+                        accent = osAccent,
+                        modifier = Modifier.testTag("corner_prompt_bottom_left")
+                    )
+                } else {
+                    Spacer(modifier = Modifier.width(1.dp))
+                }
+
+                if (rightHints.isNotEmpty()) {
+                    PromptCluster(
+                        hints = rightHints,
+                        alpha = rightAlpha,
+                        targetAlpha = rightTargetAlpha,
+                        accent = osAccent,
+                        modifier = Modifier.testTag("corner_prompt_bottom_right")
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun PromptPill(keyLabel: String, actionLabel: String) {
+private fun PromptCluster(
+    hints: List<com.example.feature.emulator.DynamicLegendHint>,
+    alpha: Float,
+    targetAlpha: Float,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .graphicsLayer { this.alpha = alpha }
+            .semantics { this[CornerPromptTargetAlphaKey] = targetAlpha }
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        hints.forEach { hint ->
+            PromptPill(keyLabel = hint.keyLabel, actionLabel = hint.actionLabel, accent = accent)
+        }
+    }
+}
+
+@Composable
+private fun PromptPill(keyLabel: String, actionLabel: String, accent: Color) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = RoundedCornerShape(6.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            color = accent.copy(alpha = 0.14f),
+            shape = CircleShape,
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
         ) {
             Text(
                 text = keyLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    color = accent
+                ),
                 maxLines = 1,
                 softWrap = false,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
             )
         }
         Text(
             text = actionLabel,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             softWrap = false,
@@ -716,3 +764,4 @@ private fun PromptPill(keyLabel: String, actionLabel: String) {
         )
     }
 }
+

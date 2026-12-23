@@ -54,6 +54,7 @@ import com.example.feature.shell.NavDirection
 import com.example.feature.shell.PageShortcutAction
 import com.example.feature.shell.PrimaryDisplayHost
 import com.example.feature.shell.SecondaryDisplayHost
+import com.example.feature.shell.SettingsCategory
 import com.example.feature.shell.SettingsFocusZone
 import com.example.feature.shell.ShellViewModel
 import com.example.feature.shell.TapHoldButton
@@ -145,10 +146,11 @@ class MainActivity : ComponentActivity() {
             onRightStickPage = { deltaPages ->
                 shellViewModel.onControllerOtherButtonInput(settingsViewModel.settings.value.landscapeTopBarMode)
                 shellViewModel.onUserActivityForCornerPrompts()
-                if (!shellViewModel.isQuickSettingsBladeOpen.value && isPrimaryPageNavLocked()) {
-                    shellViewModel.emitGridNavEvent(
-                        if (deltaPages < 0) GridNavEvent.PAGE_UP else GridNavEvent.PAGE_DOWN
-                    )
+                val pageEvent = if (deltaPages < 0) GridNavEvent.PAGE_UP else GridNavEvent.PAGE_DOWN
+                when {
+                    shellViewModel.isQuickSettingsBladeOpen.value -> shellViewModel.emitBladeNavEvent(pageEvent)
+                    isSettingsNavLocked() -> shellViewModel.emitSettingsNavEvent(pageEvent)
+                    isPrimaryPageNavLocked() -> shellViewModel.emitGridNavEvent(pageEvent)
                 }
             }
         )
@@ -433,9 +435,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isSettingsNavLocked(): Boolean {
-        return isSettingsTabOpen() &&
-            !shellViewModel.isSettingsTextEditing.value &&
-            currentFocus !is EditText
+        if (currentFocus is EditText || shellViewModel.isSettingsTextEditing.value) return false
+        if (shellViewModel.currentTab.value != KoreTab.SETTINGS || shellViewModel.showEmulatorManager.value) {
+            return false
+        }
+        if (shellViewModel.dialogs.value.hasAnyModalOpen ||
+            libraryViewModel.missingEmulatorPrompt.value != null ||
+            settingsViewModel.showUpdateDialog.value ||
+            settingsViewModel.activeWhatsNewSplash.value != null
+        ) {
+            return false
+        }
+        return true
     }
 
     private fun handleTriggerL2() {
@@ -647,7 +658,12 @@ class MainActivity : ComponentActivity() {
                     LocalActivityResultRegistryOwner provides this@MainActivity,
                     LocalOnBackPressedDispatcherOwner provides this@MainActivity
                 ) {
-                    KoreDSTheme {
+                    val secondarySettings by settingsViewModel.settings.collectAsStateWithLifecycle()
+                    KoreDSTheme(
+                        osAccent = secondarySettings.osThemeAccent,
+                        atmosphericBackdrop = secondarySettings.atmosphericBackdropEnabled,
+                        reduceMotion = secondarySettings.reduceMotion
+                    ) {
                         SecondaryDisplayHost(
                             shellViewModel = shellViewModel,
                             libraryViewModel = libraryViewModel,
@@ -669,7 +685,12 @@ class MainActivity : ComponentActivity() {
                     LocalActivityResultRegistryOwner provides this@MainActivity,
                     LocalOnBackPressedDispatcherOwner provides this@MainActivity
                 ) {
-                    KoreDSTheme {
+                    val overlaySettings by settingsViewModel.settings.collectAsStateWithLifecycle()
+                    KoreDSTheme(
+                        osAccent = overlaySettings.osThemeAccent,
+                        atmosphericBackdrop = overlaySettings.atmosphericBackdropEnabled,
+                        reduceMotion = overlaySettings.reduceMotion
+                    ) {
                         CompanionDeckHost(
                             shellViewModel = shellViewModel,
                             libraryViewModel = libraryViewModel,
@@ -744,7 +765,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            KoreDSTheme {
+            KoreDSTheme(
+                osAccent = settings.osThemeAccent,
+                atmosphericBackdrop = settings.atmosphericBackdropEnabled,
+                reduceMotion = settings.reduceMotion
+            ) {
                 PrimaryDisplayHost(
                     shellViewModel = shellViewModel,
                     libraryViewModel = libraryViewModel,
@@ -1169,18 +1194,48 @@ class MainActivity : ComponentActivity() {
             buttonLayout = effectiveButtonLayout,
             onPadTestKey = settingsViewModel::onControllerTestKeyEvent,
             onCycleTab = { delta ->
-                val hitBoundary = shellViewModel.cycleTabWithBoundary(
-                    delta = delta,
-                    landscapeTopBarMode = s.landscapeTopBarMode,
-                    onLeavingSettings = { settingsViewModel.setControllerTestCapturing(false) },
-                    onEnteringSettings = { settingsViewModel.refreshHardwareTelemetry() }
-                )
-                if (hitBoundary) {
-                    HapticHelper.performBoundaryThud(this, s.focusHapticsEnabled)
-                    UiSoundEngine.play(UiSoundEffect.BOUNDARY, s.uiSoundsEnabled)
-                } else {
-                    HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
-                    UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
+                when {
+                    isEmulatorPickerTriggerActive() -> {
+                        HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
+                        shellViewModel.emitLetterJump(delta)
+                    }
+                    emuManagerOpen -> {
+                        HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
+                        shellViewModel.cycleEmulatorManagerFilter(delta)
+                    }
+                    settingsTabOpen &&
+                        shellViewModel.settingsFocusZone.value == SettingsFocusZone.CATEGORY_CONTENT &&
+                        shellViewModel.activeSettingsCategory.value == SettingsCategory.GAME_COMPANION -> {
+                        val hitBoundary = shellViewModel.cycleCompanionSettingsCategory(delta)
+                        if (hitBoundary) {
+                            HapticHelper.performBoundaryThud(this, s.focusHapticsEnabled)
+                            UiSoundEngine.play(UiSoundEffect.BOUNDARY, s.uiSoundsEnabled)
+                        } else {
+                            HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
+                            UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
+                        }
+                    }
+                    hasActiveModal() -> {
+                        HapticHelper.performBoundaryThud(this, s.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.BOUNDARY, s.uiSoundsEnabled)
+                    }
+                    else -> {
+                        val hitBoundary = shellViewModel.cycleTabWithBoundary(
+                            delta = delta,
+                            landscapeTopBarMode = s.landscapeTopBarMode,
+                            onLeavingSettings = { settingsViewModel.setControllerTestCapturing(false) },
+                            onEnteringSettings = { settingsViewModel.refreshHardwareTelemetry() }
+                        )
+                        if (hitBoundary) {
+                            HapticHelper.performBoundaryThud(this, s.focusHapticsEnabled)
+                            UiSoundEngine.play(UiSoundEffect.BOUNDARY, s.uiSoundsEnabled)
+                        } else {
+                            HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
+                            UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
+                        }
+                    }
                 }
             },
             onBackAction = ::handleUnifiedBackAction,

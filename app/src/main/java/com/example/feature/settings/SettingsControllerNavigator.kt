@@ -42,6 +42,12 @@ sealed class SettingsRowBehavior {
         val onSetValue: (Boolean) -> Unit
     ) : SettingsRowBehavior()
 
+    /**
+     * Toggle row whose state/setter is registered dynamically by a child composable via
+     * [SettingsControllerNavigatorState.registerToggle]. Supports Left=Off, Right=On, Confirm=Flip.
+     */
+    data object RegisteredToggle : SettingsRowBehavior()
+
     data class Cycle(
         val optionCount: Int,
         val currentIndex: () -> Int,
@@ -73,7 +79,7 @@ enum class SettingsNavOutcome {
 }
 
 /**
- * Deterministic controller focus & interaction state for the 5-category Settings screen.
+ * Deterministic controller focus & interaction state for the Settings screen.
  * Handles Up/Down row stepping, Left/Right option cycling / switch toggling / sub-button selection,
  * and Confirm activation (including focusing OutlinedTextFields for IME entry).
  */
@@ -88,9 +94,16 @@ class SettingsControllerNavigatorState {
     var isContentFocused by mutableStateOf(false)
     var onRowInteracted: (() -> Unit)? = null
 
+    /**
+     * Optional interceptor registered by an active modal dialog inside Settings (e.g. Game Picker
+     * or Full Backup Restore confirmation) so D-pad/Confirm drives the dialog instead of rows behind it.
+     */
+    var modalEventInterceptor: ((GridNavEvent) -> SettingsNavOutcome?)? = null
+
     private var activeRows: List<SettingsRowSpec> = emptyList()
     private var activeRowIds by mutableStateOf<List<String>>(emptyList())
     private val registeredActions = HashMap<String, () -> Unit>()
+    private val registeredToggles = HashMap<String, Pair<() -> Boolean, (Boolean) -> Unit>>()
 
     val rowCount: Int
         get() = activeRowIds.size
@@ -143,7 +156,12 @@ class SettingsControllerNavigatorState {
         registeredActions["$rowId::$subIndex"] = action
     }
 
+    fun registerToggle(rowId: String, currentValue: () -> Boolean, onSetValue: (Boolean) -> Unit) {
+        registeredToggles[rowId] = currentValue to onSetValue
+    }
+
     fun dispatch(event: GridNavEvent): SettingsNavOutcome {
+        modalEventInterceptor?.invoke(event)?.let { return it }
         val rows = activeRows
         if (rows.isEmpty()) return SettingsNavOutcome.BOUNDARY
         val safeRowIdx = focusedRowIndex.coerceIn(0, rows.lastIndex)
@@ -211,6 +229,17 @@ class SettingsControllerNavigatorState {
                 }
             }
 
+            SettingsRowBehavior.RegisteredToggle -> {
+                val pair = registeredToggles[row.id] ?: return SettingsNavOutcome.BOUNDARY
+                val desired = delta > 0
+                if (pair.first() != desired) {
+                    pair.second(desired)
+                    SettingsNavOutcome.ADJUSTED_VALUE
+                } else {
+                    SettingsNavOutcome.BOUNDARY
+                }
+            }
+
             is SettingsRowBehavior.Cycle -> {
                 if (behavior.optionCount <= 1) return SettingsNavOutcome.BOUNDARY
                 val cur = behavior.currentIndex().coerceIn(0, behavior.optionCount - 1)
@@ -248,6 +277,12 @@ class SettingsControllerNavigatorState {
         return when (val behavior = row.behavior) {
             is SettingsRowBehavior.Toggle -> {
                 behavior.onSetValue(!behavior.currentValue())
+                SettingsNavOutcome.ACTIVATED
+            }
+
+            SettingsRowBehavior.RegisteredToggle -> {
+                val pair = registeredToggles[row.id] ?: return SettingsNavOutcome.BOUNDARY
+                pair.second(!pair.first())
                 SettingsNavOutcome.ACTIVATED
             }
 
@@ -313,7 +348,7 @@ fun SettingsRowContainer(
 ) {
     val navigator = LocalSettingsNavigator.current
     val isFocused = navigator?.isContentFocused == true && navigator.focusedRowId == rowId
-    val subIndex = if (isFocused) navigator?.focusedSubIndex ?: -1 else -1
+    val subIndex = if (isFocused) navigator.focusedSubIndex else -1
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
     val textFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -335,17 +370,17 @@ fun SettingsRowContainer(
     }
 
     val shape = RoundedCornerShape(12.dp)
-    val primary = MaterialTheme.colorScheme.primary
+    val accent = SettingsAccent
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .bringIntoViewRequester(bringIntoViewRequester)
             .clip(shape)
-            .background(if (isFocused) primary.copy(alpha = 0.09f) else Color.Transparent)
+            .background(if (isFocused) accent.copy(alpha = 0.11f) else Color.Transparent)
             .let { base ->
                 if (isFocused) {
-                    base.border(BorderStroke(2.dp, primary), shape)
+                    base.border(BorderStroke(2.dp, accent), shape)
                 } else {
                     base
                 }
@@ -382,10 +417,13 @@ fun Modifier.settingsNavigableTextField(
  * Highlights an individual sub-button inside a multi-button Settings row when selected via Left/Right.
  */
 @Composable
-fun Modifier.settingsSubActionHighlight(isSubSelected: Boolean): Modifier {
+fun Modifier.settingsSubActionHighlight(
+    isSubSelected: Boolean,
+    shape: RoundedCornerShape = RoundedCornerShape(10.dp)
+): Modifier {
     if (!isSubSelected) return this
     return this.border(
-        BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
-        RoundedCornerShape(24.dp)
+        BorderStroke(2.dp, SettingsAccent),
+        shape
     )
 }

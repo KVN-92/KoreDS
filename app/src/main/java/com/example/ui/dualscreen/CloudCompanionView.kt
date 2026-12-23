@@ -1,7 +1,9 @@
 package com.example.ui.dualscreen
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,7 +11,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -27,13 +29,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -56,12 +59,14 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.core.util.KoreFormatters
@@ -72,15 +77,18 @@ import com.example.data.remote.RommDownloadTask
 import com.example.data.remote.RommPlatform
 import com.example.data.remote.RommRomItem
 import com.example.model.ConsoleCatalog
+import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.CloudEmerald
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.consoleAccentColor
 import java.util.Locale
 
 /**
- * Pure Cloud Library (RomM) Companion View:
- * - When unauthenticated: provides a Dual-Screen Quick Touch Login Helper for effortless thumb typing.
- * - When signed in: pure Platform Sync Coverage or ROM Synopsis, Metadata, File Size & Screenshots Inspector
- *   (all browse/download actions live on primary controller bindings; transfer queues live on Downloads).
+ * Atmospheric Cloud Library (RomM) Companion View:
+ * - Unauthenticated: frosted Obsidian Quick Touch sign-in sheet.
+ * - Platform focus: zero-scroll sync coverage card with capsule meter.
+ * - ROM focus: blurred cover backdrop, screenshots strip ABOVE clamped tap-to-expand synopsis.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -120,215 +128,222 @@ fun CloudCompanionView(
             onFinishTouchEditing()
         }
 
-        Column(
+        Box(
             modifier = modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(8.dp)
-                .testTag("companion_cloud_touch_login"),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .testTag("companion_cloud_touch_login")
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            BlurredArtworkBackdrop(artModel = null, accentColor = CloudEmerald)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.Cloud,
-                    contentDescription = null,
-                    tint = CloudEmerald,
-                    modifier = Modifier.size(22.dp)
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Quick Touch RomM Sign-In",
-                        style = MaterialTheme.typography.titleSmall
+                CompanionGlassCard(
+                    accentColor = CloudEmerald,
+                    borderAccentAlpha = 0.36f,
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Cloud,
+                            contentDescription = null,
+                            tint = CloudEmerald,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Quick Touch RomM Sign-In",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "Type with thumbs here or use controller on the main screen.",
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                color = TextSecondary
+                            )
+                        }
+                    }
+
+                    CompanionSegmentedBar(
+                        items = listOf(RommAuthMode.OAUTH, RommAuthMode.API_TOKEN),
+                        selectedItem = authMode,
+                        labelFor = { if (it == RommAuthMode.OAUTH) "User & Pass" else "API Token" },
+                        onSelect = { authMode = it },
+                        testTagFor = {
+                            if (it == RommAuthMode.OAUTH) "companion_cloud_mode_oauth" else "companion_cloud_mode_token"
+                        },
+                        accentColor = CloudEmerald,
+                        height = 32.dp
                     )
-                    Text(
-                        text = "Type with thumbs here or use controller cursor on the main screen.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+
+                    OutlinedTextField(
+                        value = baseUrl,
+                        onValueChange = { baseUrl = it },
+                        label = { Text("Server URL (e.g. https://romm.lan)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { dismissTouchIme() }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
+                            .testTag("companion_cloud_url_input")
+                    )
+
+                    if (authMode == RommAuthMode.OAUTH) {
+                        OutlinedTextField(
+                            value = username,
+                            onValueChange = { username = it },
+                            label = { Text("RomM Username") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { dismissTouchIme() }),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
+                                .testTag("companion_cloud_user_input")
+                        )
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            label = { Text("RomM Password") },
+                            singleLine = true,
+                            visualTransformation = if (showSecret) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { dismissTouchIme() }),
+                            trailingIcon = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = {
+                                            clipboardManager.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                                                password = it
+                                            }
+                                        },
+                                        modifier = Modifier.focusProperties { canFocus = false }
+                                    ) {
+                                        Icon(Icons.Default.ContentPaste, contentDescription = "Paste password", modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(
+                                        onClick = { showSecret = !showSecret },
+                                        modifier = Modifier.focusProperties { canFocus = false }
+                                    ) {
+                                        Icon(
+                                            if (showSecret) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                            contentDescription = if (showSecret) "Hide password" else "Show password",
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
+                                .testTag("companion_cloud_password_input")
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = apiToken,
+                            onValueChange = { apiToken = it },
+                            label = { Text("Client API Token (rmm_...)") },
+                            singleLine = true,
+                            visualTransformation = if (showSecret) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { dismissTouchIme() }),
+                            trailingIcon = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = {
+                                            clipboardManager.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                                                apiToken = it
+                                            }
+                                        },
+                                        modifier = Modifier.focusProperties { canFocus = false }
+                                    ) {
+                                        Icon(Icons.Default.ContentPaste, contentDescription = "Paste API token", modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(
+                                        onClick = { showSecret = !showSecret },
+                                        modifier = Modifier.focusProperties { canFocus = false }
+                                    ) {
+                                        Icon(
+                                            if (showSecret) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                            contentDescription = if (showSecret) "Hide API token" else "Show API token",
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
+                                .testTag("companion_cloud_token_input")
+                        )
+                    }
+
+                    if (!authErrorMessage.isNullOrBlank()) {
+                        Text(
+                            text = authErrorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AlertCrimson
+                        )
+                    }
+
+                    CompanionThumbPillButton(
+                        text = if (isAuthenticating) "Connecting…" else "Connect to RomM",
+                        icon = Icons.Default.Cloud,
+                        hapticsEnabled = hapticsEnabled,
+                        onClick = {
+                            if (!isAuthenticating) {
+                                dismissTouchIme()
+                                onLogin(baseUrl, authMode, username, password, apiToken)
+                            }
+                        },
+                        containerColor = CloudEmerald,
+                        contentColor = Color(0xFF04140D),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("companion_cloud_connect_button")
                     )
                 }
             }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = authMode == RommAuthMode.OAUTH,
-                    onClick = { authMode = RommAuthMode.OAUTH },
-                    label = { Text("Username & Password") },
-                    modifier = Modifier.testTag("companion_cloud_mode_oauth")
-                )
-                FilterChip(
-                    selected = authMode == RommAuthMode.API_TOKEN,
-                    onClick = { authMode = RommAuthMode.API_TOKEN },
-                    label = { Text("API Token (rmm_)") },
-                    modifier = Modifier.testTag("companion_cloud_mode_token")
-                )
-            }
-
-            OutlinedTextField(
-                value = baseUrl,
-                onValueChange = { baseUrl = it },
-                label = { Text("Server URL (e.g. https://romm.lan)") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { dismissTouchIme() }),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
-                    .testTag("companion_cloud_url_input")
-            )
-
-            if (authMode == RommAuthMode.OAUTH) {
-                OutlinedTextField(
-                    value = username,
-                    onValueChange = { username = it },
-                    label = { Text("RomM Username") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { dismissTouchIme() }),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
-                        .testTag("companion_cloud_user_input")
-                )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("RomM Password") },
-                    singleLine = true,
-                    visualTransformation = if (showSecret) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { dismissTouchIme() }),
-                    trailingIcon = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = {
-                                    clipboardManager.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let {
-                                        password = it
-                                    }
-                                },
-                                modifier = Modifier.focusProperties { canFocus = false }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ContentPaste,
-                                    contentDescription = "Paste password",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { showSecret = !showSecret },
-                                modifier = Modifier.focusProperties { canFocus = false }
-                            ) {
-                                Icon(
-                                    imageVector = if (showSecret) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = if (showSecret) "Hide password" else "Show password",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
-                        .testTag("companion_cloud_password_input")
-                )
-            } else {
-                OutlinedTextField(
-                    value = apiToken,
-                    onValueChange = { apiToken = it },
-                    label = { Text("Client API Token (rmm_...)") },
-                    singleLine = true,
-                    visualTransformation = if (showSecret) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { dismissTouchIme() }),
-                    trailingIcon = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = {
-                                    clipboardManager.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let {
-                                        apiToken = it
-                                    }
-                                },
-                                modifier = Modifier.focusProperties { canFocus = false }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ContentPaste,
-                                    contentDescription = "Paste API token",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { showSecret = !showSecret },
-                                modifier = Modifier.focusProperties { canFocus = false }
-                            ) {
-                                Icon(
-                                    imageVector = if (showSecret) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = if (showSecret) "Hide API token" else "Show API token",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
-                        .testTag("companion_cloud_token_input")
-                )
-            }
-
-            if (!authErrorMessage.isNullOrBlank()) {
-                Text(
-                    text = authErrorMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-
-            CompanionThumbPillButton(
-                text = if (isAuthenticating) "Connecting…" else "Connect to RomM",
-                icon = Icons.Default.Cloud,
-                hapticsEnabled = hapticsEnabled,
-                onClick = {
-                    if (!isAuthenticating) {
-                        dismissTouchIme()
-                        onLogin(baseUrl, authMode, username, password, apiToken)
-                    }
-                },
-                containerColor = CloudEmerald,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("companion_cloud_connect_button")
-            )
         }
         return
     }
 
     val romAccent = highlightedRom?.let { rom ->
         consoleAccentColor(ConsoleCatalog.getBySlug(rom.mappedLocalSlug)?.accentColorHex ?: 0xFF00E676)
+    } ?: highlightedPlatform?.let { platform ->
+        consoleAccentColor(ConsoleCatalog.getBySlug(platform.mappedLocalSlug)?.accentColorHex ?: 0xFF00E676)
     } ?: CloudEmerald
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .testTag("companion_cloud_view")
     ) {
-        if (selectedPlatform != null && highlightedRom != null) {
-            BlurredArtworkBackdrop(
-                artModel = highlightedRom.coverUrl,
-                accentColor = romAccent
-            )
-        }
+        BlurredArtworkBackdrop(
+            artModel = if (selectedPlatform != null && highlightedRom != null) highlightedRom.coverUrl else null,
+            accentColor = romAccent
+        )
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             if (selectedPlatform != null && highlightedRom != null) {
                 val rom = highlightedRom
+                var synopsisExpanded by remember(rom.id) { mutableStateOf(false) }
                 val isDownloadedLocally = localGames.any { local ->
                     local.consoleSlug == rom.mappedLocalSlug &&
                         (local.fileName.equals(rom.fileName, ignoreCase = true) ||
@@ -338,7 +353,7 @@ fun CloudCompanionView(
                 val isDownloading = activeTask?.status == DownloadStatus.DOWNLOADING ||
                     activeTask?.status == DownloadStatus.QUEUED
 
-                // Pure ROM Title & File Telemetry Header
+                // Header + single-line metadata chips
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -347,39 +362,37 @@ fun CloudCompanionView(
                     ) {
                         val sizeLabel = if (rom.fileSizeBytes > 0L) {
                             " • ${KoreFormatters.formatBytes(rom.fileSizeBytes)}"
-                        } else {
-                            ""
-                        }
+                        } else ""
                         Text(
                             text = "${rom.mappedLocalSlug.uppercase(Locale.US)}$sizeLabel",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.5.sp
+                            ),
                             color = romAccent
                         )
                         if (isDownloadedLocally) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            Surface(
+                                shape = CircleShape,
+                                color = CloudEmerald.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, CloudEmerald.copy(alpha = 0.45f))
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = null,
-                                    tint = CloudEmerald,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "Saved locally",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = CloudEmerald
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = CloudEmerald, modifier = Modifier.size(11.dp))
+                                    Text("Saved", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold), color = CloudEmerald)
+                                }
                             }
                         } else if (isDownloading && activeTask != null) {
                             Text(
                                 text = if (activeTask.status == DownloadStatus.DOWNLOADING) {
                                     "Downloading ${(activeTask.progressFraction * 100).toInt()}%"
-                                } else {
-                                    "Queued"
-                                },
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                } else "Queued",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                                 color = CloudEmerald
                             )
                         }
@@ -389,130 +402,143 @@ fun CloudCompanionView(
                         text = rom.name,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = Color.White,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val metaChips = buildList {
-                            rom.releaseYear?.takeIf { it.isNotBlank() }?.let { add(it) }
-                            rom.publisher?.takeIf { it.isNotBlank() }?.let { add(it) }
-                            addAll(rom.genres.take(3))
-                            addAll(rom.regions.take(2))
-                        }
-                        if (metaChips.isNotEmpty()) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                metaChips.forEach { label ->
-                                    Surface(
-                                        color = romAccent.copy(alpha = 0.16f),
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, romAccent.copy(alpha = 0.45f))
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onBackground,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Surface(
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.companion_cloud_synopsis),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = romAccent
-                                )
-                                when {
-                                    isLoadingRomDetail && rom.summary.isNullOrBlank() -> {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(16.dp),
-                                                strokeWidth = 2.dp
-                                            )
-                                            Text(
-                                                text = "Loading full RomM metadata…",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-
-                                    !rom.summary.isNullOrBlank() -> {
-                                        Text(
-                                            text = rom.summary,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onBackground
-                                        )
-                                    }
-
-                                    else -> {
-                                        Text(
-                                            text = stringResource(R.string.companion_cloud_no_synopsis),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        if (rom.screenshotUrls.isNotEmpty()) {
-                            Text(
-                                text = stringResource(R.string.companion_cloud_screenshots),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                contentPadding = PaddingValues(bottom = 12.dp)
-                            ) {
-                                items(rom.screenshotUrls.take(6)) { url ->
-                                    AsyncImage(
-                                        model = url,
-                                        contentDescription = "${rom.name} screenshot",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .height(92.dp)
-                                            .aspectRatio(16f / 10f)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                    val metaChips = buildList {
+                        rom.releaseYear?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        rom.publisher?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        addAll(rom.genres.take(2))
+                        addAll(rom.regions.take(1))
+                    }
+                    if (metaChips.isNotEmpty()) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            items(metaChips) { label ->
+                                Surface(
+                                    color = romAccent.copy(alpha = 0.14f),
+                                    shape = CircleShape,
+                                    border = BorderStroke(1.dp, romAccent.copy(alpha = 0.38f))
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                     )
                                 }
                             }
-                        } else {
-                            Spacer(modifier = Modifier.height(10.dp))
                         }
                     }
-                    BottomScrollFade(modifier = Modifier.align(Alignment.BottomCenter))
+                }
+
+                // Screenshots strip placed ABOVE clamped synopsis for immediate visual glance
+                if (rom.screenshotUrls.isNotEmpty()) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(rom.screenshotUrls.take(6)) { url ->
+                            Surface(
+                                shape = RoundedCornerShape(9.dp),
+                                color = CompanionGlassTokens.PanelTop.copy(alpha = 0.7f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                                modifier = Modifier
+                                    .height(82.dp)
+                                    .aspectRatio(16f / 10f)
+                            ) {
+                                AsyncImage(
+                                    model = url,
+                                    contentDescription = "${rom.name} screenshot",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Clamped Tap-to-Expand Synopsis Card
+                CompanionGlassCard(
+                    accentColor = romAccent,
+                    borderAccentAlpha = 0.28f,
+                    contentPadding = PaddingValues(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .animateContentSize()
+                        .clickable { if (!rom.summary.isNullOrBlank()) synopsisExpanded = !synopsisExpanded }
+                ) {
+                    CompanionSectionLabel(
+                        text = stringResource(R.string.companion_cloud_synopsis),
+                        accent = romAccent,
+                        trailing = if (!rom.summary.isNullOrBlank()) {
+                            {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = if (synopsisExpanded) "Tap to collapse" else "Tap to expand",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                        color = TextSecondary
+                                    )
+                                    Icon(
+                                        imageVector = if (synopsisExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        tint = TextSecondary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+                        } else null
+                    )
+
+                    when {
+                        isLoadingRomDetail && rom.summary.isNullOrBlank() -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CircularProgressIndicator(color = romAccent, modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                Text(
+                                    text = "Loading RomM metadata…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+
+                        !rom.summary.isNullOrBlank() -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f, fill = false)
+                                    .let { if (synopsisExpanded) it.verticalScroll(rememberScrollState()) else it }
+                            ) {
+                                Text(
+                                    text = rom.summary,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 16.sp
+                                    ),
+                                    color = TextPrimary.copy(alpha = 0.90f),
+                                    maxLines = if (synopsisExpanded) Int.MAX_VALUE else 4,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        else -> {
+                            Text(
+                                text = stringResource(R.string.companion_cloud_no_synopsis),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                    }
                 }
             } else if (highlightedPlatform != null) {
                 val platform = highlightedPlatform
@@ -520,86 +546,103 @@ fun CloudCompanionView(
                 val totalCloud = platform.romCount.coerceAtLeast(0)
                 val syncRatio = if (totalCloud > 0) {
                     (localCount.toFloat() / totalCloud.toFloat()).coerceIn(0f, 1f)
-                } else {
-                    0f
-                }
+                } else 0f
                 val consoleSystem = ConsoleCatalog.getBySlug(platform.mappedLocalSlug)
-                val accent = consoleAccentColor(consoleSystem?.accentColorHex ?: 0xFF00E676)
 
-                Column(
+                CompanionGlassCard(
+                    accentColor = romAccent,
+                    borderAccentAlpha = 0.40f,
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        CompanionSectionLabel(text = "Local Sync Coverage", accent = romAccent)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Bottom
                         ) {
-                            Text(
-                                text = "LOCAL SYNC COVERAGE",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = accent
-                            )
                             Text(
                                 text = consoleSystem?.displayName ?: platform.name,
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = Color.White,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "$localCount local / $totalCloud cloud ROMs",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                                Text(
-                                    text = "${(syncRatio * 100).toInt()}%",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = CloudEmerald
-                                )
-                            }
-                            LinearProgressIndicator(
-                                progress = { syncRatio },
-                                color = CloudEmerald,
-                                modifier = Modifier.fillMaxWidth()
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
                             Text(
-                                text = "Destination: /ROMs/${platform.mappedLocalSlug}/ • Emulator: ${ConsoleCatalog.defaultPresetForConsole(platform.mappedLocalSlug)?.displayName ?: "System Intent"}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "${(syncRatio * 100).toInt()}%",
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontWeight = FontWeight.Black,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = CloudEmerald
+                            )
+                        }
+                        CompanionCapsuleProgressBar(
+                            progress = syncRatio,
+                            accentColor = CloudEmerald,
+                            height = 9.dp
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CompanionMetricTile(
+                            label = "Local ROMs",
+                            value = localCount.toString(),
+                            accent = CloudEmerald,
+                            modifier = Modifier.weight(1f)
+                        )
+                        CompanionMetricTile(
+                            label = "Cloud ROMs",
+                            value = totalCloud.toString(),
+                            accent = romAccent,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(9.dp),
+                        color = CompanionGlassTokens.SegmentedTrack.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Icon(Icons.Default.Memory, contentDescription = null, tint = romAccent, modifier = Modifier.size(14.dp))
+                            Text(
+                                text = "/ROMs/${platform.mappedLocalSlug}/ • ${ConsoleCatalog.defaultPresetForConsole(platform.mappedLocalSlug)?.displayName ?: "System Intent"}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp),
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-
-                    Text(
-                        text = "Open this platform on the main display and highlight any ROM to read its full synopsis, metadata, and screenshots here.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             } else {
-                Box(
+                CompanionGlassCard(
+                    accentColor = CloudEmerald,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center
+                        .weight(1f)
                 ) {
-                    Text(
-                        text = "Select a RomM platform on the primary screen to inspect sync coverage and ROM metadata.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "Select a RomM platform on the main screen to inspect sync coverage and ROM metadata.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
                 }
             }
         }

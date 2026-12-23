@@ -297,7 +297,7 @@ data class HomeNotesPrefs(
 data class HomeHubConfig(
     val schemaVersion: Int = 1,
     val widgets: List<HomeWidgetItem> = HomeHubPreset.BALANCED_HUB.buildDefaultWidgets(),
-    val useTransparentCards: Boolean = false,
+    val useTransparentCards: Boolean = true,
     val clockPrefs: HomeClockPrefs = HomeClockPrefs(),
     val weatherPrefs: HomeWeatherPrefs = HomeWeatherPrefs(),
     val calendarPrefs: HomeCalendarPrefs = HomeCalendarPrefs(),

@@ -33,7 +33,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.HairlineBorder
-import com.example.ui.theme.KoreCyan
+import com.example.ui.theme.LocalKoreOsTheme
 import com.example.ui.theme.ObsidianDeck
 import com.example.ui.theme.TextSecondary
 
@@ -48,20 +48,21 @@ fun KoreCompactSearchToggleButton(
     onToggle: () -> Unit,
     testTag: String,
     contentDescription: String = "Search",
-    accentColor: Color = KoreCyan,
+    accentColor: Color = LocalKoreOsTheme.current.accent,
     modifier: Modifier = Modifier
 ) {
     val active = isExpanded || hasActiveQuery
-    IconButton(
+    KoreConsoleIconPill(
+        icon = if (active) Icons.Default.Close else Icons.Default.Search,
+        contentDescription = if (active) "Close search" else contentDescription,
         onClick = onToggle,
+        size = 34.dp,
+        iconSize = 17.dp,
+        tint = TextSecondary,
+        accentColor = accentColor,
+        selected = active,
         modifier = modifier.testTag(testTag)
-    ) {
-        Icon(
-            imageVector = if (active) Icons.Default.Close else Icons.Default.Search,
-            contentDescription = if (active) "Close search" else contentDescription,
-            tint = if (active) accentColor else TextSecondary
-        )
-    }
+    )
 }
 
 /**
@@ -78,7 +79,7 @@ fun KoreExpandableSearchField(
     focusRequester: FocusRequester,
     inputTestTag: String,
     modifier: Modifier = Modifier,
-    accentColor: Color = KoreCyan,
+    accentColor: Color = LocalKoreOsTheme.current.accent,
     onTextEditingChanged: (Boolean) -> Unit = {},
     showVoiceButton: Boolean = false,
     isVoiceListening: Boolean = false,

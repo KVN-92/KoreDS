@@ -1,15 +1,19 @@
 package com.example
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import com.example.core.plugins.KoreTab
+import com.example.core.plugins.KoreTabRegistry
 import com.example.data.local.GameEntity
 import com.example.data.local.GridDensity
 import com.example.feature.home.HomeCalendarPrefs
@@ -23,6 +27,7 @@ import com.example.feature.home.HomeHubSheet
 import com.example.feature.home.HomeHubUiState
 import com.example.feature.home.HomeNotesPrefs
 import com.example.feature.home.HomeScreen
+import com.example.feature.home.HomeTopBarActions
 import com.example.feature.home.HomeWeatherPrefs
 import com.example.feature.home.HomeWidgetItem
 import com.example.feature.home.HomeWidgetScreenTarget
@@ -33,6 +38,9 @@ import com.example.feature.home.WeatherForecastSnapshot
 import com.example.feature.home.WeatherHourlyEntry
 import com.example.feature.library.LocalLibraryDomain
 import com.example.feature.library.LocalLibraryUiState
+import com.example.feature.shell.KoreUnifiedSlimTopBar
+import com.example.feature.shell.ShellInputMode
+import com.example.system.DeviceQuickStatus
 import com.example.system.HardwareTelemetrySnapshot
 import com.example.system.VoiceSearchState
 import com.example.ui.adaptive.KoreAdaptiveLayout
@@ -46,6 +54,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlin.math.abs
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -109,56 +118,92 @@ class HomeHubRobolectricTest {
             )
         )
 
+        var isSearchBarVisible by mutableStateOf(false)
+        val tabs = KoreTabRegistry().visibleTabs()
+
         composeRule.setContent {
             KoreDSTheme {
-                HomeScreen(
-                    uiState = libraryState,
-                    showHiddenGames = false,
-                    showCloudPage = true,
-                    hapticsEnabled = false,
-                    uiSoundsEnabled = false,
-                    isDualCompanionVisible = false,
-                    adaptiveLayout = sampleAdaptiveLayout(),
-                    voiceSearchState = VoiceSearchState.Idle,
-                    hubState = hubState,
-                    hubActions = HomeHubActions(
-                        onToggleEditMode = { hubState = hubState.copy(isEditMode = !hubState.isEditMode) },
-                        onSetEditMode = { hubState = hubState.copy(isEditMode = it) },
-                        onToggleChecklistItem = { itemId ->
-                            val updated = hubState.config.notesPrefs.checklist.map {
-                                if (it.id == itemId) it.copy(isDone = !it.isDone) else it
-                            }
-                            hubState = hubState.copy(
-                                config = hubState.config.copy(
-                                    notesPrefs = hubState.config.notesPrefs.copy(checklist = updated)
-                                )
+                Column {
+                    KoreUnifiedSlimTopBar(
+                        tabs = tabs,
+                        currentTab = KoreTab.HOME,
+                        inputMode = ShellInputMode.TOUCH,
+                        pageBadgeText = null,
+                        showSingleScreenUtilities = true,
+                        deviceQuickStatus = DeviceQuickStatus(),
+                        onSelectTab = {},
+                        trailingActions = {
+                            HomeTopBarActions(
+                                isSearchVisible = isSearchBarVisible,
+                                hasSearchQuery = false,
+                                isEditMode = hubState.isEditMode,
+                                onToggleSearch = { isSearchBarVisible = !isSearchBarVisible },
+                                onToggleEditMode = { hubState = hubState.copy(isEditMode = !hubState.isEditMode) }
                             )
                         }
-                    ),
-                    telemetry = HardwareTelemetrySnapshot(batteryPercent = 18, batteryTempCelsius = 43.2f),
-                    onSearchQueryChanged = {},
-                    onVoiceSearchClick = {},
-                    onSetTextEditing = {},
-                    onGameFocused = {},
-                    onHighlightedAndroidPackageChanged = {},
-                    onLaunchGame = { resumedGameId = it.id },
-                    onToggleFavorite = {},
-                    onUnpinAndroidApp = {},
-                    onOpenQuickActions = {},
-                    onTriggerSurpriseMe = {},
-                    onOpenCollectionsManager = {},
-                    onNavigateToLibrary = {},
-                    onNavigateToAndroid = {},
-                    onNavigateToCloud = {},
-                    onNavigateToStorageSettings = {}
-                )
+                    )
+                    HomeScreen(
+                        uiState = libraryState,
+                        showHiddenGames = false,
+                        showCloudPage = true,
+                        hapticsEnabled = false,
+                        uiSoundsEnabled = false,
+                        isDualCompanionVisible = false,
+                        adaptiveLayout = sampleAdaptiveLayout(),
+                        voiceSearchState = VoiceSearchState.Idle,
+                        hubState = hubState,
+                        hubActions = HomeHubActions(
+                            onToggleEditMode = { hubState = hubState.copy(isEditMode = !hubState.isEditMode) },
+                            onSetEditMode = { hubState = hubState.copy(isEditMode = it) },
+                            onToggleChecklistItem = { itemId ->
+                                val updated = hubState.config.notesPrefs.checklist.map {
+                                    if (it.id == itemId) it.copy(isDone = !it.isDone) else it
+                                }
+                                hubState = hubState.copy(
+                                    config = hubState.config.copy(
+                                        notesPrefs = hubState.config.notesPrefs.copy(checklist = updated)
+                                    )
+                                )
+                            }
+                        ),
+                        telemetry = HardwareTelemetrySnapshot(batteryPercent = 18, batteryTempCelsius = 43.2f),
+                        externalSearchBarVisible = isSearchBarVisible,
+                        onSearchBarVisibleChanged = { isSearchBarVisible = it },
+                        onSearchQueryChanged = {},
+                        onVoiceSearchClick = {},
+                        onSetTextEditing = {},
+                        onGameFocused = {},
+                        onHighlightedAndroidPackageChanged = {},
+                        onLaunchGame = { resumedGameId = it.id },
+                        onToggleFavorite = {},
+                        onUnpinAndroidApp = {},
+                        onOpenQuickActions = {},
+                        onTriggerSurpriseMe = {},
+                        onOpenCollectionsManager = {},
+                        onNavigateToLibrary = {},
+                        onNavigateToAndroid = {},
+                        onNavigateToCloud = {},
+                        onNavigateToStorageSettings = {}
+                    )
+                }
             }
         }
 
+        // Legacy "Home Hub" header bar is removed and actions live in the top bar
+        composeRule.onNodeWithText("Home Hub").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_search_toggle_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_edit_toggle_button").assertIsDisplayed()
+
         // Main + folded Companion/Auto widgets are all present in single-screen scroll
         composeRule.onNodeWithTag("home_widget_card_w_recent").assertIsDisplayed()
-        composeRule.onNodeWithTag("home_widget_card_w_weather").assertIsDisplayed()
-        composeRule.onNodeWithTag("home_widget_card_w_notes").assertIsDisplayed()
+        val weatherBounds = composeRule.onNodeWithTag("home_widget_card_w_weather").assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val notesBounds = composeRule.onNodeWithTag("home_widget_card_w_notes").assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Paired non-shelf cards should match heights (weather=${weatherBounds.height}, notes=${notesBounds.height})",
+            abs(weatherBounds.height - notesBounds.height) <= 2f
+        )
 
         // One-tap Resume Last Game pill launches most recent game
         composeRule.onNodeWithTag("home_resume_last_game_button").performClick()
@@ -168,7 +213,7 @@ class HomeHubRobolectricTest {
         composeRule.onNodeWithTag("home_notes_check_t1").performClick()
         assertTrue(hubState.config.notesPrefs.checklist.first().isDone)
 
-        // Tapping header Edit Home icon opens Edit Mode toolbar and per-widget resize/target pills
+        // Tapping top-bar Edit Home icon opens Edit Mode toolbar and per-widget resize/target pills
         composeRule.onNodeWithTag("home_edit_toggle_button").performClick()
         composeRule.onNodeWithTag("home_edit_toolbar").assertIsDisplayed()
         composeRule.onNodeWithTag("home_edit_size_w_recent").assertIsDisplayed()
@@ -296,6 +341,16 @@ class HomeHubRobolectricTest {
         composeRule.onNodeWithTag("companion_home_view").assertIsDisplayed()
         composeRule.onNodeWithTag("companion_home_pin_hub_button").performClick()
         assertTrue(pinned)
+        composeRule.onNodeWithTag("companion_home_edit_button").assertIsDisplayed()
+
+        // Controller Shortcuts card is tucked behind the ? Controls popup button
+        composeRule.onNodeWithTag("companion_home_controls_guide").assertDoesNotExist()
+        composeRule.onNodeWithTag("companion_home_controls_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("companion_home_controls_guide").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Close shortcuts").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("companion_home_controls_guide").assertDoesNotExist()
 
         composeRule.onNodeWithTag("home_widget_card_w_vitals").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("home_widget_vitals", useUnmergedTree = true).assertIsDisplayed()

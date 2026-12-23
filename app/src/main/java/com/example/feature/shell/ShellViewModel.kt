@@ -13,6 +13,7 @@ import com.example.data.remote.DownloadStatus
 import com.example.data.scanner.InstalledAppInfo
 import com.example.feature.emulator.EmulatorManagerFilter
 import com.example.feature.emulator.EmulatorManagerShortcut
+import com.example.feature.gamecompanion.CompanionSettingsCategory
 import com.example.service.CompanionMediaState
 import com.example.service.CompanionNotificationBridge
 import com.example.service.CompanionNotificationItem
@@ -232,6 +233,7 @@ data class ShellUiState(
     val tabs: List<KoreTabDescriptor> = emptyList(),
     val activeSettingsCategory: SettingsCategory = SettingsCategory.GENERAL,
     val settingsFocusZone: SettingsFocusZone = SettingsFocusZone.CATEGORY_RAIL,
+    val activeCompanionSettingsCategory: CompanionSettingsCategory = CompanionSettingsCategory.STUDIO,
     val highlightedAndroidPackage: String? = null,
     val physicalHardwareSecondaryConnected: Boolean = false,
     val portraitThorRigActive: Boolean = false,
@@ -283,6 +285,10 @@ class ShellViewModel(
 
     private val _settingsFocusZone = MutableStateFlow(SettingsFocusZone.CATEGORY_RAIL)
     val settingsFocusZone: StateFlow<SettingsFocusZone> = _settingsFocusZone.asStateFlow()
+
+    private val _activeCompanionSettingsCategory = MutableStateFlow(CompanionSettingsCategory.STUDIO)
+    val activeCompanionSettingsCategory: StateFlow<CompanionSettingsCategory> =
+        _activeCompanionSettingsCategory.asStateFlow()
 
     private val _highlightedAndroidPackage = MutableStateFlow<String?>(null)
     val highlightedAndroidPackage: StateFlow<String?> = _highlightedAndroidPackage.asStateFlow()
@@ -461,9 +467,10 @@ class ShellViewModel(
     private val settingsNavSlice = combine(
         _activeSettingsCategory,
         _settingsFocusZone,
+        _activeCompanionSettingsCategory,
         pageVisibilityFlags
-    ) { cat, zone, visFlags ->
-        Triple(cat, zone, visFlags)
+    ) { cat, zone, compCat, visFlags ->
+        SettingsNavSlice(cat, zone, compCat, visFlags)
     }
 
     private val coreSlice = combine(
@@ -473,15 +480,15 @@ class ShellViewModel(
         _isSecondaryOverlayActive,
         secondaryFlagsSlice
     ) { tab, settingsSlice, hw, overlay, flags ->
-        val (settingsCat, focusZone, visFlags) = settingsSlice
         ShellCoreSlice(
             tab = tab,
-            settingsCategory = settingsCat,
-            settingsFocusZone = focusZone,
-            showAppsPage = visFlags.showApps,
-            showCloudPage = visFlags.showCloud,
-            showTrophiesPage = visFlags.showTrophies,
-            showDownloadsPage = visFlags.showDownloads,
+            settingsCategory = settingsSlice.settingsCategory,
+            settingsFocusZone = settingsSlice.settingsFocusZone,
+            companionSettingsCategory = settingsSlice.companionSettingsCategory,
+            showAppsPage = settingsSlice.visFlags.showApps,
+            showCloudPage = settingsSlice.visFlags.showCloud,
+            showTrophiesPage = settingsSlice.visFlags.showTrophies,
+            showDownloadsPage = settingsSlice.visFlags.showDownloads,
             highlightedAndroidPackage = flags.highlightedAndroidPackage,
             physicalHardwareConnected = hw,
             portraitThorRigActive = flags.portraitThorRigActive,
@@ -521,6 +528,7 @@ class ShellViewModel(
             ),
             activeSettingsCategory = core.settingsCategory,
             settingsFocusZone = core.settingsFocusZone,
+            activeCompanionSettingsCategory = core.companionSettingsCategory,
             highlightedAndroidPackage = core.highlightedAndroidPackage,
             physicalHardwareSecondaryConnected = core.physicalHardwareConnected,
             portraitThorRigActive = core.portraitThorRigActive,
@@ -709,6 +717,28 @@ class ShellViewModel(
         }
         _settingsFocusZone.value = zone
         onUserActivityForCornerPrompts()
+    }
+
+    fun selectCompanionSettingsCategory(category: CompanionSettingsCategory) {
+        _isSettingsTextEditing.value = false
+        _activeCompanionSettingsCategory.value = category
+        onUserActivityForCornerPrompts()
+    }
+
+    /**
+     * Steps the Game Companion Settings top pill bar left/right via LB/RB with hard-stop boundaries.
+     *
+     * @return true if already at the first/last pill so callers can play a boundary thud.
+     */
+    fun cycleCompanionSettingsCategory(delta: Int): Boolean {
+        val entries = CompanionSettingsCategory.entries
+        val curIdx = entries.indexOf(_activeCompanionSettingsCategory.value).coerceAtLeast(0)
+        val nextIdx = (curIdx + delta).coerceIn(0, entries.lastIndex)
+        if (nextIdx == curIdx) return true
+        _isSettingsTextEditing.value = false
+        _activeCompanionSettingsCategory.value = entries[nextIdx]
+        onUserActivityForCornerPrompts()
+        return false
     }
 
     fun setHighlightedAndroidPackage(packageName: String?) {
@@ -1321,10 +1351,18 @@ class ShellViewModel(
         val highlightedAndroidPackage: String?
     )
 
+    private data class SettingsNavSlice(
+        val settingsCategory: SettingsCategory,
+        val settingsFocusZone: SettingsFocusZone,
+        val companionSettingsCategory: CompanionSettingsCategory,
+        val visFlags: PageVisibilityFlags
+    )
+
     private data class ShellCoreSlice(
         val tab: KoreTab,
         val settingsCategory: SettingsCategory,
         val settingsFocusZone: SettingsFocusZone,
+        val companionSettingsCategory: CompanionSettingsCategory,
         val showAppsPage: Boolean,
         val showCloudPage: Boolean,
         val showTrophiesPage: Boolean,

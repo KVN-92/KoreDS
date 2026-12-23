@@ -1,6 +1,8 @@
 package com.example.feature.gamecompanion
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -8,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,11 +21,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -38,13 +43,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -59,8 +59,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -70,15 +72,17 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.remote.RaAchievementItem
 import com.example.ui.components.KoreAlertDialog
+import com.example.ui.dualscreen.CompanionCapsuleProgressBar
+import com.example.ui.dualscreen.CompanionGlassTokens
+import com.example.ui.dualscreen.CompanionIconPillButton
+import com.example.ui.dualscreen.CompanionSegmentedBar
+import com.example.ui.dualscreen.CompanionSlimPill
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.CloudEmerald
-import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.HardcoreGoldContainer
 import com.example.ui.theme.KoreCyan
 import com.example.ui.theme.ObsidianDeck
-import com.example.ui.theme.SlateCard
-import com.example.ui.theme.SlateElevated
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -97,8 +101,8 @@ private enum class TrophyFilter(val label: String) {
 
 /**
  * Widget 1: Trophies (RetroAchievements Target Tracker)
- * Unlimited pinned targets, live search, configurable sort order, spoiler-blur locked descriptions,
- * custom refresh interval (Manual/30s/60s/120s), mid-game unlock celebration banner, and compact density.
+ * Slim 32.dp segmented filter bar with collapsible Search icon, integrated capsule mastery bar,
+ * and tight frosted achievement cards with left gold/emerald accent bars.
  */
 @Composable
 fun CompanionTrophiesWidget(
@@ -117,11 +121,11 @@ fun CompanionTrophiesWidget(
     val context = LocalContext.current
     var activeFilter by remember { mutableStateOf(TrophyFilter.ALL) }
     var searchQuery by remember { mutableStateOf("") }
+    var isSearchExpanded by remember { mutableStateOf(false) }
     var revealedSpoilerIds by remember { mutableStateOf(emptySet<Int>()) }
     var previousUnlockedIds by remember { mutableStateOf<Set<Int>?>(null) }
     var recentlyUnlockedTitle by remember { mutableStateOf<String?>(null) }
 
-    // Detect mid-game achievement unlocks for celebration alert
     LaunchedEffect(achievements) {
         val unlockedNow = achievements.filter { it.unlockedHardcore || it.unlockedSoftcore }.map { it.id }.toSet()
         val prev = previousUnlockedIds
@@ -195,89 +199,154 @@ fun CompanionTrophiesWidget(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
             .testTag("companion_widget_trophies"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Controls row: Filters + Refresh + Tweaks
+        // Single Slim 32.dp Filter & Action Row (Search collapses behind icon button!)
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(32.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                TrophyFilter.entries.forEach { filter ->
-                    val selected = filter == activeFilter
-                    val badgeCount = if (filter == TrophyFilter.PINNED) pinnedIds.size else null
-                    FilterChip(
-                        selected = selected,
-                        onClick = { activeFilter = filter },
-                        label = {
-                            Text(
-                                text = if (badgeCount != null && badgeCount > 0) "${filter.label} ($badgeCount)" else filter.label,
-                                maxLines = 1
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = if (filter == TrophyFilter.PINNED) HardcoreGoldContainer else accentColor.copy(alpha = 0.2f),
-                            selectedLabelColor = if (filter == TrophyFilter.PINNED) HardcoreGold else accentColor
-                        ),
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    )
-                }
+            CompanionSegmentedBar(
+                items = TrophyFilter.entries,
+                selectedItem = activeFilter,
+                labelFor = { it.label },
+                countFor = { if (it == TrophyFilter.PINNED) pinnedIds.size else null },
+                selectedAccentFor = { if (it == TrophyFilter.PINNED) HardcoreGold else accentColor },
+                onSelect = { activeFilter = it },
+                accentColor = accentColor,
+                height = 32.dp,
+                scrollable = true,
+                modifier = Modifier.weight(1f)
+            )
+
+            if (isRaConfigured && achievements.isNotEmpty()) {
+                CompanionIconPillButton(
+                    icon = if (isSearchExpanded) Icons.Default.Close else Icons.Default.Search,
+                    contentDescription = if (isSearchExpanded) "Close trophy search" else "Search trophies",
+                    selected = isSearchExpanded || searchQuery.isNotEmpty(),
+                    accentColor = accentColor,
+                    size = 30.dp,
+                    iconSize = 15.dp,
+                    onClick = {
+                        if (isSearchExpanded) {
+                            searchQuery = ""
+                            onRequestImeFocus(false)
+                        }
+                        isSearchExpanded = !isSearchExpanded
+                    },
+                    modifier = Modifier.testTag("companion_trophies_search_toggle")
+                )
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (tweaks.refreshIntervalSec > 0) {
-                    Text(
-                        text = "${tweaks.refreshIntervalSec}s",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = accentColor
-                    )
+            if (isRefreshing) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .testTag("companion_trophies_refresh_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = accentColor)
                 }
-                IconButton(
+            } else {
+                CompanionIconPillButton(
+                    icon = Icons.Default.Refresh,
+                    contentDescription = "Refresh RetroAchievements",
+                    tint = accentColor,
+                    accentColor = accentColor,
+                    size = 30.dp,
+                    iconSize = 16.dp,
                     onClick = onRefreshNow,
-                    enabled = !isRefreshing,
                     modifier = Modifier.testTag("companion_trophies_refresh_button")
-                ) {
-                    if (isRefreshing) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = accentColor)
-                    } else {
-                        Icon(Icons.Default.Refresh, contentDescription = "Refresh RetroAchievements", tint = accentColor)
-                    }
-                }
-                IconButton(
-                    onClick = onOpenTweaks,
-                    modifier = Modifier.testTag("trophies_tweaks_button")
-                ) {
-                    Icon(Icons.Default.Tune, contentDescription = "Trophies tweaks", tint = TextSecondary, modifier = Modifier.size(20.dp))
-                }
+                )
+            }
+
+            CompanionIconPillButton(
+                icon = Icons.Default.Tune,
+                contentDescription = "Trophies tweaks",
+                tint = TextSecondary,
+                accentColor = accentColor,
+                size = 30.dp,
+                iconSize = 16.dp,
+                onClick = onOpenTweaks,
+                modifier = Modifier.testTag("trophies_tweaks_button")
+            )
+        }
+
+        // Collapsible Search Input
+        AnimatedVisibility(visible = isRaConfigured && achievements.isNotEmpty() && (isSearchExpanded || searchQuery.isNotEmpty())) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Search trophies…", style = MaterialTheme.typography.bodySmall) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodySmall.copy(color = TextPrimary),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { onRequestImeFocus(it.isFocused) }
+                    .testTag("companion_trophies_search_input")
+            )
+        }
+
+        // Integrated Slim Capsule Mastery Bar
+        if (isRaConfigured && achievements.isNotEmpty() && tweaks.showProgressBar) {
+            val pct = unlockedCount.toFloat() / achievements.size.coerceAtLeast(1).toFloat()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "$unlockedCount/${achievements.size}",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = TextSecondary
+                )
+                CompanionCapsuleProgressBar(
+                    progress = pct,
+                    accentColor = HardcoreGold,
+                    height = 5.dp,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "${(pct * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = HardcoreGold
+                )
             }
         }
 
         if (recentlyUnlockedTitle != null) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = HardcoreGoldContainer,
+                shape = RoundedCornerShape(10.dp),
+                color = HardcoreGoldContainer.copy(alpha = 0.90f),
                 border = BorderStroke(1.2.dp, HardcoreGold),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("companion_trophy_unlock_banner")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = HardcoreGold, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = HardcoreGold, modifier = Modifier.size(17.dp))
                     Text(
                         text = "Unlocked: $recentlyUnlockedTitle",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = HardcoreGold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -286,54 +355,11 @@ fun CompanionTrophiesWidget(
             }
         }
 
-        if (isRaConfigured && achievements.isNotEmpty() && tweaks.showProgressBar) {
-            val pct = unlockedCount.toFloat() / achievements.size.coerceAtLeast(1).toFloat()
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Progress: $unlockedCount / ${achievements.size}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = TextSecondary
-                    )
-                    Text(
-                        text = "${(pct * 100).toInt()}%",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = HardcoreGold
-                    )
-                }
-                LinearProgressIndicator(
-                    progress = { pct },
-                    color = HardcoreGold,
-                    trackColor = SlateElevated,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                )
-            }
-        }
-
-        if (isRaConfigured && achievements.isNotEmpty()) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text("Search trophies...") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { onRequestImeFocus(it.isFocused) }
-                    .testTag("companion_trophies_search_input")
-            )
-        }
-
         if (!isRaConfigured) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "Connect RetroAchievements in the Trophies page to track and pin achievements mid-game.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = "Connect RetroAchievements in Trophies to track and pin achievements mid-game.",
+                    style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
             }
@@ -341,39 +367,42 @@ fun CompanionTrophiesWidget(
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
                     text = if (activeFilter == TrophyFilter.PINNED) {
-                        "No pinned targets yet. Tap the pin icon on any trophy to float it to the top with a gold glow."
+                        "No pinned targets yet. Tap the pin icon on any trophy to spotlight it."
                     } else {
-                        "No achievements match this filter yet. Tap Refresh to check RetroAchievements."
+                        "No achievements match this filter. Tap Refresh to sync."
                     },
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
             }
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(if (tweaks.compactCards) 4.dp else 8.dp)
+                verticalArrangement = Arrangement.spacedBy(if (tweaks.compactCards) 4.dp else 5.dp)
             ) {
                 items(filteredSorted, key = { it.id }) { item ->
                     val isPinned = item.id in pinnedIds
                     val isUnlocked = item.unlockedHardcore || item.unlockedSoftcore
                     val hideSpoiler = tweaks.spoilerBlurLocked && !isUnlocked && item.id !in revealedSpoilerIds
+                    val leftBarColor = when {
+                        isPinned -> HardcoreGold
+                        isUnlocked -> CloudEmerald
+                        else -> Color.White.copy(alpha = 0.10f)
+                    }
+                    val cardBorder = when {
+                        isPinned -> HardcoreGold.copy(alpha = 0.72f)
+                        isUnlocked -> CloudEmerald.copy(alpha = 0.36f)
+                        else -> Color.White.copy(alpha = 0.08f)
+                    }
 
                     Surface(
-                        shape = RoundedCornerShape(if (tweaks.compactCards) 9.dp else 12.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = when {
-                            isPinned -> HardcoreGoldContainer.copy(alpha = 0.65f)
-                            isUnlocked -> SlateElevated
-                            else -> SlateCard
+                            isPinned -> HardcoreGoldContainer.copy(alpha = 0.56f)
+                            isUnlocked -> CompanionGlassTokens.PanelTop.copy(alpha = 0.88f)
+                            else -> CompanionGlassTokens.PanelBottom.copy(alpha = 0.78f)
                         },
-                        border = BorderStroke(
-                            width = if (isPinned) 1.5.dp else 1.dp,
-                            color = when {
-                                isPinned -> HardcoreGold
-                                isUnlocked -> CloudEmerald.copy(alpha = 0.45f)
-                                else -> HairlineBorder
-                            }
-                        ),
+                        border = BorderStroke(if (isPinned) 1.25.dp else 1.dp, cardBorder),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable(enabled = hideSpoiler) {
@@ -382,79 +411,106 @@ fun CompanionTrophiesWidget(
                             .testTag("companion_trophy_row_${item.id}")
                     ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(
-                                    horizontal = 10.dp,
-                                    vertical = if (tweaks.compactCards) 5.dp else 8.dp
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            AsyncImage(
-                                model = item.badgeUrl,
-                                contentDescription = item.title,
-                                modifier = Modifier.size(if (tweaks.compactCards) 32.dp else 40.dp)
+                            Box(
+                                modifier = Modifier
+                                    .width(3.dp)
+                                    .height(if (tweaks.compactCards) 42.dp else 48.dp)
+                                    .background(leftBarColor)
                             )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(
+                                        horizontal = 8.dp,
+                                        vertical = if (tweaks.compactCards) 4.dp else 5.dp
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(7.dp),
+                                    color = CompanionGlassTokens.CanvasBottom,
+                                    border = BorderStroke(1.dp, cardBorder.copy(alpha = 0.7f)),
+                                    modifier = Modifier.size(if (tweaks.compactCards) 30.dp else 34.dp)
                                 ) {
-                                    Text(
-                                        text = item.title,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = if (isPinned) HardcoreGold else TextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
+                                    AsyncImage(
+                                        model = item.badgeUrl,
+                                        contentDescription = item.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
                                     )
-                                    if (tweaks.showPointsBadges) {
-                                        Text(
-                                            text = "${item.points} pts",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = if (isUnlocked) CloudEmerald else TextMuted
-                                        )
-                                    }
                                 }
-                                if (hideSpoiler) {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
-                                        Icon(Icons.Default.VisibilityOff, contentDescription = "Spoiler hidden", tint = TextMuted, modifier = Modifier.size(14.dp))
                                         Text(
-                                            text = "Spoiler hidden — tap to reveal",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = TextMuted
+                                            text = item.title,
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = if (isPinned) HardcoreGold else TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (tweaks.showPointsBadges) {
+                                            Text(
+                                                text = "${item.points}p",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                color = if (isUnlocked) CloudEmerald else TextMuted
+                                            )
+                                        }
+                                    }
+                                    if (hideSpoiler) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(Icons.Default.VisibilityOff, contentDescription = "Spoiler hidden", tint = TextMuted, modifier = Modifier.size(12.dp))
+                                            Text(
+                                                text = "Spoiler hidden — tap to reveal",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                color = TextMuted
+                                            )
+                                        }
+                                    } else {
+                                        Text(
+                                            text = item.description,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
+                                            color = TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                } else {
-                                    Text(
-                                        text = item.description,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondary,
-                                        maxLines = if (tweaks.compactCards) 1 else 2,
-                                        overflow = TextOverflow.Ellipsis
+                                }
+                                if (isUnlocked) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = "Unlocked",
+                                        tint = if (item.unlockedHardcore) HardcoreGold else CloudEmerald,
+                                        modifier = Modifier.size(17.dp)
                                     )
                                 }
-                            }
-                            if (isUnlocked) {
-                                Icon(
-                                    imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = "Unlocked",
-                                    tint = if (item.unlockedHardcore) HardcoreGold else CloudEmerald,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { onTogglePin(item.id) },
-                                modifier = Modifier.testTag("companion_trophy_pin_${item.id}")
-                            ) {
-                                Icon(
-                                    imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                CompanionIconPillButton(
+                                    icon = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                                     contentDescription = if (isPinned) "Unpin ${item.title}" else "Pin ${item.title}",
-                                    tint = if (isPinned) HardcoreGold else TextMuted
+                                    tint = if (isPinned) HardcoreGold else TextMuted,
+                                    accentColor = HardcoreGold,
+                                    selected = isPinned,
+                                    size = 28.dp,
+                                    iconSize = 14.dp,
+                                    onClick = { onTogglePin(item.id) },
+                                    modifier = Modifier.testTag("companion_trophy_pin_${item.id}")
                                 )
                             }
                         }
@@ -467,9 +523,8 @@ fun CompanionTrophiesWidget(
 
 /**
  * Widget 2: Multi-Page Notes & Checklists
- * Supports multiple named note tabs per game, adjustable font size & monospace mode,
- * configurable session/clock timestamps, custom Quick Tags, .md export, checklist progress bar,
- * hide-completed toggle, and Reset All Checkboxes with confirm dialog.
+ * Single slim 32.dp top bar (mode toggle + inline page pills + Export + Tweaks),
+ * maximized frosted editor area, and a slim 30.dp bottom quick-insert toolbar.
  */
 @Composable
 fun CompanionNotesWidget(
@@ -519,162 +574,126 @@ fun CompanionNotesWidget(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
             .testTag("companion_widget_notes"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Segmented toggle + Export + Tweaks
+        // Single Slim 32.dp Top Bar: Mode Segmented + Inline Note Pages + Export + Tweaks
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(32.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            listOf(
-                0 to "Notes",
-                1 to "Checklist (${checklist.count { it.isChecked }}/${checklist.size})"
-            ).forEach { (idx, label) ->
-                val selected = selectedSegment == idx
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (selected) accentColor.copy(alpha = 0.18f) else SlateCard,
-                    border = BorderStroke(1.dp, if (selected) accentColor else HairlineBorder),
+            CompanionSlimPill(
+                label = "Notes",
+                selected = selectedSegment == 0,
+                accentColor = accentColor,
+                height = 30.dp,
+                role = Role.Tab,
+                onClick = {
+                    selectedSegment = 0
+                    onRequestImeFocus(false)
+                },
+                modifier = Modifier.testTag("companion_notes_segment_scratchpad")
+            )
+            CompanionSlimPill(
+                label = "Tasks ${checklist.count { it.isChecked }}/${checklist.size}",
+                selected = selectedSegment == 1,
+                accentColor = accentColor,
+                height = 30.dp,
+                role = Role.Tab,
+                onClick = {
+                    selectedSegment = 1
+                    onRequestImeFocus(false)
+                },
+                modifier = Modifier.testTag("companion_notes_segment_checklist")
+            )
+
+            if (selectedSegment == 0) {
+                Row(
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .clickable {
-                            selectedSegment = idx
-                            onRequestImeFocus(false)
-                        }
-                        .testTag(if (idx == 0) "companion_notes_segment_scratchpad" else "companion_notes_segment_checklist")
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                            ),
-                            color = if (selected) accentColor else TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    CompanionSlimPill(
+                        label = "Main",
+                        selected = activePageId == null,
+                        accentColor = accentColor,
+                        height = 28.dp,
+                        onClick = { activePageId = null }
+                    )
+                    notePages.forEach { page ->
+                        val isActive = activePageId == page.id
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            CompanionSlimPill(
+                                label = page.title,
+                                selected = isActive,
+                                accentColor = accentColor,
+                                height = 28.dp,
+                                onClick = { activePageId = page.id }
+                            )
+                            if (isActive) {
+                                CompanionIconPillButton(
+                                    icon = Icons.Default.Delete,
+                                    contentDescription = "Delete page ${page.title}",
+                                    tint = AlertCrimson,
+                                    accentColor = AlertCrimson,
+                                    size = 24.dp,
+                                    iconSize = 13.dp,
+                                    onClick = {
+                                        onDeleteNotePage(page.id)
+                                        activePageId = null
+                                    }
+                                )
+                            }
+                        }
                     }
+                    CompanionIconPillButton(
+                        icon = Icons.Default.Add,
+                        contentDescription = "New note page",
+                        tint = accentColor,
+                        accentColor = accentColor,
+                        size = 26.dp,
+                        iconSize = 14.dp,
+                        onClick = { showAddPageDialog = true },
+                        modifier = Modifier.testTag("companion_notes_add_page_button")
+                    )
                 }
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
             }
 
-            IconButton(
+            CompanionIconPillButton(
+                icon = Icons.Default.Download,
+                contentDescription = "Export notes to Markdown",
+                tint = TextSecondary,
+                accentColor = accentColor,
+                size = 30.dp,
+                iconSize = 15.dp,
                 onClick = onExportNotes,
                 modifier = Modifier.testTag("companion_notes_export_button")
-            ) {
-                Icon(Icons.Default.Download, contentDescription = "Export notes to Markdown", tint = TextSecondary, modifier = Modifier.size(20.dp))
-            }
-            IconButton(
+            )
+            CompanionIconPillButton(
+                icon = Icons.Default.Tune,
+                contentDescription = "Notes tweaks",
+                tint = TextSecondary,
+                accentColor = accentColor,
+                size = 30.dp,
+                iconSize = 15.dp,
                 onClick = onOpenTweaks,
                 modifier = Modifier.testTag("notes_tweaks_button")
-            ) {
-                Icon(Icons.Default.Tune, contentDescription = "Notes tweaks", tint = TextSecondary, modifier = Modifier.size(20.dp))
-            }
+            )
         }
 
         if (selectedSegment == 0) {
-            // Multi-page named tabs bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FilterChip(
-                    selected = activePageId == null,
-                    onClick = { activePageId = null },
-                    label = { Text("Main") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = accentColor.copy(alpha = 0.22f),
-                        selectedLabelColor = accentColor
-                    ),
-                    modifier = Modifier.heightIn(min = 48.dp)
-                )
-                notePages.forEach { page ->
-                    val selected = activePageId == page.id
-                    FilterChip(
-                        selected = selected,
-                        onClick = { activePageId = page.id },
-                        label = { Text(page.title, maxLines = 1) },
-                        trailingIcon = if (selected) {
-                            {
-                                Icon(
-                                    imageVector = Icons.Default.Delete,
-                                    contentDescription = "Delete page ${page.title}",
-                                    tint = AlertCrimson,
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .clickable {
-                                            onDeleteNotePage(page.id)
-                                            activePageId = null
-                                        }
-                                )
-                            }
-                        } else null,
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = accentColor.copy(alpha = 0.22f),
-                            selectedLabelColor = accentColor
-                        ),
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    )
-                }
-                OutlinedButton(
-                    onClick = { showAddPageDialog = true },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("companion_notes_add_page_button")
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = "New note page", modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text("Page")
-                }
-            }
-
-            // Timestamp + Custom Quick Tags row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        val stamp = buildFormattedTimestamp(sessionElapsedMs, tweaks.timestampStyle)
-                        if (activeCustomPage == null) {
-                            onAppendSnippet(stamp)
-                        } else {
-                            onAppendNotePageSnippet(activeCustomPage.id, stamp)
-                        }
-                    },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("companion_notes_timestamp_button")
-                ) {
-                    Icon(Icons.Default.AccessTime, contentDescription = "Insert timestamp", modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Timestamp")
-                }
-
-                tweaks.customQuickTags.forEach { tag ->
-                    OutlinedButton(
-                        onClick = {
-                            if (activeCustomPage == null) onAppendSnippet("$tag ")
-                            else onAppendNotePageSnippet(activeCustomPage.id, "$tag ")
-                        },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("companion_notes_tag_${tag.trim('[', ']').lowercase()}")
-                    ) {
-                        Text(tag, color = accentColor)
-                    }
-                }
-            }
-
+            // Maximized Frosted Editor Surface
             val editorValue = activeCustomPage?.body ?: localMainNotes
             val editorTextStyle = MaterialTheme.typography.bodyMedium.copy(
                 fontSize = tweaks.fontSize.spSize.sp,
@@ -692,47 +711,87 @@ fun CompanionNotesWidget(
                     }
                 },
                 textStyle = editorTextStyle,
-                placeholder = { Text("Jot down passwords, boss patterns, NPC clues, or missables...") },
+                placeholder = { Text("Jot down passwords, boss patterns, NPC clues, or missables…") },
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .background(CompanionGlassTokens.PanelBottom.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
                     .onFocusChanged { onRequestImeFocus(it.isFocused) }
                     .testTag("companion_notes_scratchpad_input")
             )
+
+            // Slim 30.dp Bottom Quick-Insert Toolbar (Timestamp + Quick Tags)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(30.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CompanionSlimPill(
+                    label = "Timestamp",
+                    icon = Icons.Default.AccessTime,
+                    accentColor = TextPrimary,
+                    contentColor = TextPrimary,
+                    height = 28.dp,
+                    onClick = {
+                        val stamp = buildFormattedTimestamp(sessionElapsedMs, tweaks.timestampStyle)
+                        if (activeCustomPage == null) onAppendSnippet(stamp)
+                        else onAppendNotePageSnippet(activeCustomPage.id, stamp)
+                    },
+                    modifier = Modifier.testTag("companion_notes_timestamp_button")
+                )
+                tweaks.customQuickTags.forEach { tag ->
+                    CompanionSlimPill(
+                        label = tag,
+                        accentColor = accentColor,
+                        contentColor = accentColor,
+                        height = 28.dp,
+                        onClick = {
+                            if (activeCustomPage == null) onAppendSnippet("$tag ")
+                            else onAppendNotePageSnippet(activeCustomPage.id, "$tag ")
+                        },
+                        modifier = Modifier.testTag("companion_notes_tag_${tag.trim('[', ']').lowercase()}")
+                    )
+                }
+            }
         } else {
-            // Checklist mode
+            // Checklist Mode
             if (tweaks.showChecklistProgress && checklist.isNotEmpty()) {
                 val done = checklist.count { it.isChecked }
                 val progress = done.toFloat() / checklist.size.toFloat()
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        color = CloudEmerald,
-                        trackColor = SlateElevated,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(6.dp)
+                    CompanionCapsuleProgressBar(
+                        progress = progress,
+                        accentColor = CloudEmerald,
+                        height = 6.dp,
+                        modifier = Modifier.weight(1f)
                     )
                     Text(
                         text = "$done/${checklist.size}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
                         color = CloudEmerald
                     )
                     if (done > 0) {
-                        TextButton(
+                        CompanionSlimPill(
+                            label = "Reset",
+                            icon = Icons.Default.RestartAlt,
+                            accentColor = TextSecondary,
+                            contentColor = TextSecondary,
+                            height = 24.dp,
                             onClick = { showResetChecklistConfirm = true },
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("companion_checklist_reset_all_button")
-                        ) {
-                            Icon(Icons.Default.RestartAlt, contentDescription = "Reset checklist", tint = TextMuted, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text("Reset", color = TextSecondary)
-                        }
+                            modifier = Modifier.testTag("companion_checklist_reset_all_button")
+                        )
                     }
                 }
             }
@@ -740,35 +799,36 @@ fun CompanionNotesWidget(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 OutlinedTextField(
                     value = newChecklistDraft,
                     onValueChange = { newChecklistDraft = it },
-                    placeholder = { Text("Add checklist goal...") },
+                    placeholder = { Text("Add checklist goal…", style = MaterialTheme.typography.bodySmall) },
                     singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    textStyle = MaterialTheme.typography.bodySmall.copy(color = TextPrimary),
                     modifier = Modifier
                         .weight(1f)
                         .onFocusChanged { onRequestImeFocus(it.isFocused) }
                         .testTag("companion_checklist_input")
                 )
-                Button(
+                CompanionSlimPill(
+                    label = "Add",
+                    icon = Icons.Default.Add,
+                    enabled = newChecklistDraft.isNotBlank(),
+                    containerColor = if (newChecklistDraft.isNotBlank()) accentColor else CompanionGlassTokens.PanelTop,
+                    contentColor = if (newChecklistDraft.isNotBlank()) ObsidianDeck else TextMuted,
+                    accentColor = accentColor,
+                    height = 40.dp,
                     onClick = {
                         if (newChecklistDraft.isNotBlank()) {
                             onAddChecklistItem(newChecklistDraft.trim())
                             newChecklistDraft = ""
                         }
                     },
-                    enabled = newChecklistDraft.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = ObsidianDeck),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("companion_checklist_add_button")
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = "Add checklist item", modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Add")
-                }
+                    modifier = Modifier.testTag("companion_checklist_add_button")
+                )
             }
 
             val visibleChecklist = remember(checklist, tweaks.hideCompletedChecklistItems) {
@@ -776,14 +836,19 @@ fun CompanionNotesWidget(
             }
 
             if (visibleChecklist.isEmpty()) {
-                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(
                         text = if (checklist.isEmpty()) {
-                            "No checklist goals yet. Add collectibles, side quests, or boss milestones above."
+                            "No checklist goals yet. Add collectibles, quests, or boss milestones above."
                         } else {
-                            "All goals completed! Toggle 'Hide Completed' in Tweaks to review them."
+                            "All goals completed! Toggle 'Hide Completed' in Tweaks to review."
                         },
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
                 }
@@ -792,20 +857,23 @@ fun CompanionNotesWidget(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     items(visibleChecklist, key = { it.id }) { item ->
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = SlateCard,
-                            border = BorderStroke(1.dp, if (item.isChecked) CloudEmerald.copy(alpha = 0.45f) else HairlineBorder),
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (item.isChecked) CompanionGlassTokens.PanelBottom.copy(alpha = 0.72f) else CompanionGlassTokens.PanelTop.copy(alpha = 0.84f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (item.isChecked) CloudEmerald.copy(alpha = 0.36f) else Color.White.copy(alpha = 0.08f)
+                            ),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onToggleChecklistItem(item.id) }
-                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Checkbox(
@@ -815,15 +883,24 @@ fun CompanionNotesWidget(
                                 )
                                 Text(
                                     text = item.text,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = 12.sp,
                                         textDecoration = if (item.isChecked) TextDecoration.LineThrough else TextDecoration.None
                                     ),
                                     color = if (item.isChecked) TextMuted else TextPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
-                                IconButton(onClick = { onDeleteChecklistItem(item.id) }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Delete ${item.text}", tint = TextMuted, modifier = Modifier.size(18.dp))
-                                }
+                                CompanionIconPillButton(
+                                    icon = Icons.Default.Delete,
+                                    contentDescription = "Delete ${item.text}",
+                                    tint = TextMuted,
+                                    accentColor = AlertCrimson,
+                                    size = 28.dp,
+                                    iconSize = 14.dp,
+                                    onClick = { onDeleteChecklistItem(item.id) }
+                                )
                             }
                         }
                     }

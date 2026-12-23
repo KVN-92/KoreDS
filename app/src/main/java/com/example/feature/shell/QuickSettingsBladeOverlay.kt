@@ -1,10 +1,12 @@
 package com.example.feature.shell
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -14,12 +16,15 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,6 +37,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,10 +47,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Brightness6
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DashboardCustomize
 import androidx.compose.material.icons.filled.DoNotDisturbOn
@@ -60,11 +70,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -72,37 +79,55 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.service.CompanionMediaState
 import com.example.service.CompanionNotificationItem
 import com.example.system.DeviceQuickStatus
 import com.example.system.SystemPermissionState
+import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
-import com.example.ui.theme.KoreCyan
-import com.example.ui.theme.ScrapeLavender
+import com.example.ui.theme.LocalKoreOsTheme
+import com.example.ui.theme.ObsidianDeck
 import com.example.ui.theme.SoftcoreSky
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 import com.example.util.HapticHelper
+import com.example.util.UiSoundEffect
+import com.example.util.UiSoundEngine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+
+/**
+ * Semantics property exposing which Quick Settings Blade control currently holds controller focus.
+ */
+val BladeItemFocusedKey = SemanticsPropertyKey<Boolean>("BladeItemFocused")
 
 /**
  * Razor-thin right-edge notification light matching [PrimaryEdgeProgressOverlay]'s
@@ -118,6 +143,7 @@ fun RightEdgeNotificationLight(
     notificationEdgePulseTick: Int,
     modifier: Modifier = Modifier
 ) {
+    val osAccent = LocalKoreOsTheme.current.accent
     val sweepPosition = remember { Animatable(0f) } // 0f = top, 1f = bottom
     var isSweeping by remember { mutableStateOf(false) }
 
@@ -165,7 +191,7 @@ fun RightEdgeNotificationLight(
             // Inward-left soft glow bloom
             drawRect(
                 brush = Brush.horizontalGradient(
-                    colors = listOf(Color.Transparent, KoreCyan.copy(alpha = 0.65f)),
+                    colors = listOf(Color.Transparent, osAccent.copy(alpha = 0.65f)),
                     startX = (rightX - barWidthPx - glowWidthPx).coerceAtLeast(0f),
                     endX = rightX - barWidthPx
                 ),
@@ -176,10 +202,10 @@ fun RightEdgeNotificationLight(
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        KoreCyan.copy(alpha = 0f),
+                        osAccent.copy(alpha = 0f),
                         Color.White,
-                        KoreCyan,
-                        KoreCyan.copy(alpha = 0f)
+                        osAccent,
+                        osAccent.copy(alpha = 0f)
                     ),
                     startY = startY,
                     endY = endY
@@ -195,7 +221,7 @@ fun RightEdgeNotificationLight(
             // Right bezel top-corner glow bloom
             drawRect(
                 brush = Brush.horizontalGradient(
-                    colors = listOf(Color.Transparent, KoreCyan.copy(alpha = 0.55f * slowPulseAlpha)),
+                    colors = listOf(Color.Transparent, osAccent.copy(alpha = 0.55f * slowPulseAlpha)),
                     startX = (rightX - barWidthPx - glowWidthPx).coerceAtLeast(0f),
                     endX = rightX - barWidthPx
                 ),
@@ -207,8 +233,8 @@ fun RightEdgeNotificationLight(
                 brush = Brush.verticalGradient(
                     colors = listOf(
                         Color.White.copy(alpha = slowPulseAlpha),
-                        KoreCyan.copy(alpha = 0.92f * slowPulseAlpha),
-                        KoreCyan.copy(alpha = 0f)
+                        osAccent.copy(alpha = 0.92f * slowPulseAlpha),
+                        osAccent.copy(alpha = 0f)
                     ),
                     startY = 0f,
                     endY = verticalSpan
@@ -220,8 +246,8 @@ fun RightEdgeNotificationLight(
             drawRect(
                 brush = Brush.horizontalGradient(
                     colors = listOf(
-                        KoreCyan.copy(alpha = 0f),
-                        KoreCyan.copy(alpha = 0.85f * slowPulseAlpha),
+                        osAccent.copy(alpha = 0f),
+                        osAccent.copy(alpha = 0.85f * slowPulseAlpha),
                         Color.White.copy(alpha = slowPulseAlpha)
                     ),
                     startX = (rightX - horizontalSpan).coerceAtLeast(0f),
@@ -234,15 +260,40 @@ fun RightEdgeNotificationLight(
     }
 }
 
+private sealed class BladeFocusTarget {
+    data object Brightness : BladeFocusTarget()
+    data object Volume : BladeFocusTarget()
+    data object ToggleSwap : BladeFocusTarget()
+    data object ToggleSleep : BladeFocusTarget()
+    data object ToggleBluetooth : BladeFocusTarget()
+    data object ToggleWifi : BladeFocusTarget()
+    data object ToggleDnd : BladeFocusTarget()
+    data object ToggleCompanion : BladeFocusTarget()
+    data object MediaPlayPause : BladeFocusTarget()
+    data object UnlockNotifications : BladeFocusTarget()
+    data object ClearNotifications : BladeFocusTarget()
+    data class NotificationItem(val key: String) : BladeFocusTarget()
+}
+
+private sealed class BladeNavRow {
+    data class Single(val target: BladeFocusTarget) : BladeNavRow()
+    data class Pair(val left: BladeFocusTarget, val right: BladeFocusTarget) : BladeNavRow()
+
+    fun targetAt(col: Int): BladeFocusTarget = when (this) {
+        is Single -> target
+        is Pair -> if (col <= 0) left else right
+    }
+}
+
 /**
- * Right-Side Quick Settings Blade Overlay on the primary screen:
+ * Floating Obsidian Right-Side Quick Settings Blade Overlay on the primary screen:
  * - Touch-mode-only slim right-edge pull handle + swipe-in gesture (hidden in controller mode)
- * - Slide-over ~320dp dark OLED drawer dimming the background scrim
- * - Live Clock, Battery %, Bluetooth status, inline Unlock prompts for missing permissions
- * - Brightness & Media Volume sliders (5% D-pad Left/Right steps + touch drag + quick Mute)
- * - Strictly 4 quick toggles: Swap Screens, Sleep 2nd Screen (dual-screen active), Bluetooth, Wi-Fi
- * - Now Playing mini bar + scrollable dismissible notifications list with Clear All
+ * - Compact interactive capsule fill sliders for Brightness & Media Volume (with inline unlocks)
+ * - True 2D grid controller navigation across sliders, 2-column quick toggles, media, and alerts
+ * - Single-line header with live clock, date, color-coded battery pill, and active Bluetooth chip
+ * - Context-aware controller keycap footer visible only in controller mode
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun QuickSettingsBladeOverlay(
     isOpen: Boolean,
@@ -283,139 +334,277 @@ fun QuickSettingsBladeOverlay(
     onMediaNext: () -> Unit,
     onDismissNotification: (String) -> Unit,
     onClearAllNotifications: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isBatteryCharging: Boolean = false,
+    uiSoundsEnabled: Boolean = true
 ) {
     val context = LocalContext.current
+    val isControllerMode = inputMode == ShellInputMode.CONTROLLER
 
-    // Live clock ticking every 15s while open
+    // Live clock & date ticking every 15s while open
     var clockLabel by remember { mutableStateOf(formatCurrentClock()) }
+    var dateLabel by remember { mutableStateOf(formatCurrentDate()) }
     LaunchedEffect(isOpen) {
         if (isOpen) {
             while (true) {
                 clockLabel = formatCurrentClock()
+                dateLabel = formatCurrentDate()
                 delay(15_000L)
             }
         }
     }
 
-    // Build controller focus index order dynamically based on visible controls
-    val focusSlots = remember(
+    val osAccent = LocalKoreOsTheme.current.accent
+    // Dynamic 2D navigation rows reflecting visible controls
+    val navRows = remember(
         isDualScreenActive,
         showMediaAndTicker,
         mediaState.isActive,
-        recentNotifications.size,
-        permissionState.hasNotificationListenerAccess
+        permissionState.hasNotificationListenerAccess,
+        recentNotifications
     ) {
         buildList {
-            add(BladeFocusSlot.BRIGHTNESS)
-            add(BladeFocusSlot.VOLUME)
+            add(BladeNavRow.Single(BladeFocusTarget.Brightness))
+            add(BladeNavRow.Single(BladeFocusTarget.Volume))
             if (isDualScreenActive) {
-                add(BladeFocusSlot.TOGGLE_SWAP)
-                add(BladeFocusSlot.TOGGLE_SLEEP)
+                add(BladeNavRow.Pair(BladeFocusTarget.ToggleSwap, BladeFocusTarget.ToggleSleep))
             }
-            add(BladeFocusSlot.TOGGLE_BLUETOOTH)
-            add(BladeFocusSlot.TOGGLE_WIFI)
-            add(BladeFocusSlot.TOGGLE_DND)
-            add(BladeFocusSlot.TOGGLE_COMPANION)
+            add(BladeNavRow.Pair(BladeFocusTarget.ToggleBluetooth, BladeFocusTarget.ToggleWifi))
+            add(BladeNavRow.Pair(BladeFocusTarget.ToggleDnd, BladeFocusTarget.ToggleCompanion))
             if (showMediaAndTicker && mediaState.isActive) {
-                add(BladeFocusSlot.MEDIA_PLAY_PAUSE)
+                add(BladeNavRow.Single(BladeFocusTarget.MediaPlayPause))
+            }
+            if (showMediaAndTicker && !permissionState.hasNotificationListenerAccess) {
+                add(BladeNavRow.Single(BladeFocusTarget.UnlockNotifications))
             }
             if (showMediaAndTicker && recentNotifications.isNotEmpty()) {
-                add(BladeFocusSlot.CLEAR_NOTIFICATIONS)
+                add(BladeNavRow.Single(BladeFocusTarget.ClearNotifications))
+                recentNotifications.forEach { item ->
+                    add(BladeNavRow.Single(BladeFocusTarget.NotificationItem(item.key)))
+                }
             }
         }
     }
-    var focusedIndex by remember(isOpen) { mutableIntStateOf(0) }
-    val activeSlot = focusSlots.getOrNull(focusedIndex.coerceIn(0, (focusSlots.size - 1).coerceAtLeast(0)))
 
-    LaunchedEffect(isOpen, bladeNavEvents, focusSlots, permissionState.canWriteSystemSettings) {
+    var focusedRowIndex by remember(isOpen) { mutableIntStateOf(0) }
+    var preferredCol by remember(isOpen) { mutableIntStateOf(0) }
+    var didInitialMount by remember(isOpen) { mutableStateOf(false) }
+
+    LaunchedEffect(isOpen) {
+        if (isOpen) {
+            didInitialMount = false
+            // Flip on next frame/coroutine turn so initial mount never auto-scrolls away from header
+            delay(16L)
+            didInitialMount = true
+        }
+    }
+
+    LaunchedEffect(navRows.size) {
+        if (navRows.isNotEmpty() && focusedRowIndex > navRows.lastIndex) {
+            focusedRowIndex = navRows.lastIndex
+        }
+    }
+
+    val safeRowIndex = focusedRowIndex.coerceIn(0, (navRows.size - 1).coerceAtLeast(0))
+    val activeRow = navRows.getOrNull(safeRowIndex)
+    val activeTarget = activeRow?.targetAt(preferredCol)
+
+    val currentNavRows by rememberUpdatedState(navRows)
+    val currentCanWriteSettings by rememberUpdatedState(permissionState.canWriteSystemSettings)
+    val currentHasBluetoothConnect by rememberUpdatedState(permissionState.hasBluetoothConnect)
+    val currentHaptics by rememberUpdatedState(hapticsEnabled)
+    val currentSounds by rememberUpdatedState(uiSoundsEnabled)
+    val currentOnStepBrightness by rememberUpdatedState(onStepBrightness)
+    val currentOnStepVolume by rememberUpdatedState(onStepVolume)
+    val currentOnToggleMute by rememberUpdatedState(onToggleMute)
+    val currentOnToggleSwap by rememberUpdatedState(onToggleSwapScreens)
+    val currentOnToggleSleep by rememberUpdatedState(onToggleSleepSecondScreen)
+    val currentOnBluetoothAction by rememberUpdatedState(onBluetoothAction)
+    val currentOnRequestBtPerm by rememberUpdatedState(onRequestBluetoothPermission)
+    val currentOnWifiAction by rememberUpdatedState(onWifiAction)
+    val currentOnToggleDnd by rememberUpdatedState(onToggleAutoGamingDnd)
+    val currentOnToggleCompanion by rememberUpdatedState(onToggleGameCompanion)
+    val currentOnReqBrightness by rememberUpdatedState(onRequestBrightnessPermission)
+    val currentOnReqNotifAccess by rememberUpdatedState(onRequestNotificationAccess)
+    val currentOnMediaPrev by rememberUpdatedState(onMediaPrev)
+    val currentOnMediaPlayPause by rememberUpdatedState(onMediaPlayPause)
+    val currentOnMediaNext by rememberUpdatedState(onMediaNext)
+    val currentOnDismissNotif by rememberUpdatedState(onDismissNotification)
+    val currentOnClearAllNotifs by rememberUpdatedState(onClearAllNotifications)
+
+    fun feedbackTick() {
+        HapticHelper.performFocusTick(context, currentHaptics)
+        UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, currentSounds)
+    }
+
+    fun feedbackBoundary() {
+        HapticHelper.performBoundaryThud(context, currentHaptics)
+        UiSoundEngine.play(UiSoundEffect.BOUNDARY, currentSounds)
+    }
+
+    fun feedbackConfirm() {
+        HapticHelper.performConfirmClick(context, currentHaptics)
+        UiSoundEngine.play(UiSoundEffect.CONFIRM, currentSounds)
+    }
+
+    val handleBluetoothClick: () -> Unit = {
+        if (!currentHasBluetoothConnect) {
+            currentOnRequestBtPerm()
+        } else {
+            currentOnBluetoothAction()
+        }
+    }
+
+    val syncFocusTo: (BladeFocusTarget) -> Unit = { target ->
+        val idx = navRows.indexOfFirst { row ->
+            when (row) {
+                is BladeNavRow.Single -> row.target == target
+                is BladeNavRow.Pair -> row.left == target || row.right == target
+            }
+        }
+        if (idx >= 0) {
+            focusedRowIndex = idx
+            val row = navRows[idx]
+            if (row is BladeNavRow.Pair) {
+                preferredCol = if (row.right == target) 1 else 0
+            }
+        }
+    }
+
+    LaunchedEffect(isOpen, bladeNavEvents) {
         if (!isOpen) return@LaunchedEffect
         bladeNavEvents.collect { event ->
-            val currentSlot = focusSlots.getOrNull(
-                focusedIndex.coerceIn(0, (focusSlots.size - 1).coerceAtLeast(0))
-            )
+            val rows = currentNavRows
+            if (rows.isEmpty()) return@collect
+            val curIdx = focusedRowIndex.coerceIn(0, rows.lastIndex)
+            val row = rows[curIdx]
+            val target = row.targetAt(preferredCol)
+
             when (event) {
-                GridNavEvent.MOVE_UP, GridNavEvent.PAGE_UP -> {
-                    val next = (focusedIndex - 1).coerceAtLeast(0)
-                    if (next != focusedIndex) {
-                        focusedIndex = next
-                        HapticHelper.performFocusTick(context, hapticsEnabled)
+                GridNavEvent.MOVE_UP -> {
+                    if (curIdx > 0) {
+                        focusedRowIndex = curIdx - 1
+                        feedbackTick()
                     } else {
-                        HapticHelper.performBoundaryThud(context, hapticsEnabled)
+                        feedbackBoundary()
                     }
                 }
-                GridNavEvent.MOVE_DOWN, GridNavEvent.PAGE_DOWN -> {
-                    val next = (focusedIndex + 1).coerceAtMost((focusSlots.size - 1).coerceAtLeast(0))
-                    if (next != focusedIndex) {
-                        focusedIndex = next
-                        HapticHelper.performFocusTick(context, hapticsEnabled)
+
+                GridNavEvent.MOVE_DOWN -> {
+                    if (curIdx < rows.lastIndex) {
+                        focusedRowIndex = curIdx + 1
+                        feedbackTick()
                     } else {
-                        HapticHelper.performBoundaryThud(context, hapticsEnabled)
+                        feedbackBoundary()
                     }
                 }
+
+                GridNavEvent.PAGE_UP -> {
+                    if (curIdx > 0) {
+                        focusedRowIndex = 0
+                        feedbackTick()
+                    } else {
+                        feedbackBoundary()
+                    }
+                }
+
+                GridNavEvent.PAGE_DOWN -> {
+                    if (curIdx < rows.lastIndex) {
+                        focusedRowIndex = rows.lastIndex
+                        feedbackTick()
+                    } else {
+                        feedbackBoundary()
+                    }
+                }
+
                 GridNavEvent.MOVE_LEFT -> {
-                    when (currentSlot) {
-                        BladeFocusSlot.BRIGHTNESS -> {
-                            if (permissionState.canWriteSystemSettings) {
-                                onStepBrightness(-5)
-                                HapticHelper.performFocusTick(context, hapticsEnabled)
+                    when {
+                        target == BladeFocusTarget.Brightness -> {
+                            if (currentCanWriteSettings) {
+                                currentOnStepBrightness(-5)
+                                feedbackTick()
+                            } else {
+                                feedbackBoundary()
                             }
                         }
-                        BladeFocusSlot.VOLUME -> {
-                            onStepVolume(-5)
-                            HapticHelper.performFocusTick(context, hapticsEnabled)
+                        target == BladeFocusTarget.Volume -> {
+                            currentOnStepVolume(-5)
+                            feedbackTick()
                         }
-                        BladeFocusSlot.MEDIA_PLAY_PAUSE -> {
-                            onMediaPrev()
-                            HapticHelper.performFocusTick(context, hapticsEnabled)
+                        row is BladeNavRow.Pair -> {
+                            if (preferredCol != 0) {
+                                preferredCol = 0
+                                feedbackTick()
+                            } else {
+                                feedbackBoundary()
+                            }
                         }
-                        else -> Unit
+                        target == BladeFocusTarget.MediaPlayPause -> {
+                            currentOnMediaPrev()
+                            feedbackTick()
+                        }
+                        else -> feedbackBoundary()
                     }
                 }
+
                 GridNavEvent.MOVE_RIGHT -> {
-                    when (currentSlot) {
-                        BladeFocusSlot.BRIGHTNESS -> {
-                            if (permissionState.canWriteSystemSettings) {
-                                onStepBrightness(5)
-                                HapticHelper.performFocusTick(context, hapticsEnabled)
+                    when {
+                        target == BladeFocusTarget.Brightness -> {
+                            if (currentCanWriteSettings) {
+                                currentOnStepBrightness(5)
+                                feedbackTick()
+                            } else {
+                                feedbackBoundary()
                             }
                         }
-                        BladeFocusSlot.VOLUME -> {
-                            onStepVolume(5)
-                            HapticHelper.performFocusTick(context, hapticsEnabled)
+                        target == BladeFocusTarget.Volume -> {
+                            currentOnStepVolume(5)
+                            feedbackTick()
                         }
-                        BladeFocusSlot.MEDIA_PLAY_PAUSE -> {
-                            onMediaNext()
-                            HapticHelper.performFocusTick(context, hapticsEnabled)
+                        row is BladeNavRow.Pair -> {
+                            if (preferredCol != 1) {
+                                preferredCol = 1
+                                feedbackTick()
+                            } else {
+                                feedbackBoundary()
+                            }
                         }
-                        else -> Unit
+                        target == BladeFocusTarget.MediaPlayPause -> {
+                            currentOnMediaNext()
+                            feedbackTick()
+                        }
+                        else -> feedbackBoundary()
                     }
                 }
+
                 GridNavEvent.CONFIRM -> {
-                    HapticHelper.performConfirmClick(context, hapticsEnabled)
-                    when (currentSlot) {
-                        BladeFocusSlot.BRIGHTNESS -> {
-                            if (!permissionState.canWriteSystemSettings) {
-                                onRequestBrightnessPermission()
+                    feedbackConfirm()
+                    when (target) {
+                        BladeFocusTarget.Brightness -> {
+                            if (!currentCanWriteSettings) {
+                                currentOnReqBrightness()
                             }
                         }
-                        BladeFocusSlot.VOLUME -> onToggleMute()
-                        BladeFocusSlot.TOGGLE_SWAP -> onToggleSwapScreens()
-                        BladeFocusSlot.TOGGLE_SLEEP -> onToggleSleepSecondScreen()
-                        BladeFocusSlot.TOGGLE_BLUETOOTH -> onBluetoothAction()
-                        BladeFocusSlot.TOGGLE_WIFI -> onWifiAction()
-                        BladeFocusSlot.TOGGLE_DND -> onToggleAutoGamingDnd()
-                        BladeFocusSlot.TOGGLE_COMPANION -> onToggleGameCompanion()
-                        BladeFocusSlot.MEDIA_PLAY_PAUSE -> onMediaPlayPause()
-                        BladeFocusSlot.CLEAR_NOTIFICATIONS -> onClearAllNotifications()
-                        null -> Unit
+                        BladeFocusTarget.Volume -> currentOnToggleMute()
+                        BladeFocusTarget.ToggleSwap -> currentOnToggleSwap()
+                        BladeFocusTarget.ToggleSleep -> currentOnToggleSleep()
+                        BladeFocusTarget.ToggleBluetooth -> handleBluetoothClick()
+                        BladeFocusTarget.ToggleWifi -> currentOnWifiAction()
+                        BladeFocusTarget.ToggleDnd -> currentOnToggleDnd()
+                        BladeFocusTarget.ToggleCompanion -> currentOnToggleCompanion()
+                        BladeFocusTarget.MediaPlayPause -> currentOnMediaPlayPause()
+                        BladeFocusTarget.UnlockNotifications -> currentOnReqNotifAccess()
+                        BladeFocusTarget.ClearNotifications -> currentOnClearAllNotifs()
+                        is BladeFocusTarget.NotificationItem -> currentOnDismissNotif(target.key)
                     }
                 }
             }
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val bladeWidth = (maxWidth - 28.dp).coerceIn(280.dp, 336.dp)
+
         // 1. Razor-thin Right-Edge Notification Light (visible when closed)
         if (!isOpen && showMediaAndTicker) {
             RightEdgeNotificationLight(
@@ -462,22 +651,24 @@ fun QuickSettingsBladeOverlay(
                         .testTag("quick_blade_touch_handle"),
                     contentAlignment = Alignment.CenterEnd
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp),
-                        color = if (hasUnreadNotifications) {
-                            KoreCyan.copy(alpha = 0.85f)
-                        } else {
-                            Color.White.copy(alpha = 0.32f)
-                        },
+                    Box(
                         modifier = Modifier
-                            .width(4.dp)
-                            .height(52.dp)
-                    ) {}
+                            .width(3.5.dp)
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(topStart = 99.dp, bottomStart = 99.dp))
+                            .background(
+                                if (hasUnreadNotifications) {
+                                    osAccent.copy(alpha = 0.88f)
+                                } else {
+                                    Color.White.copy(alpha = 0.30f)
+                                }
+                            )
+                    )
                 }
             }
         }
 
-        // 3. Dimmed Backdrop Scrim
+        // 3. Soft Dimmed Backdrop Scrim
         AnimatedVisibility(
             visible = isOpen,
             enter = fadeIn(tween(180)),
@@ -487,7 +678,7 @@ fun QuickSettingsBladeOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(AmoledBlack.copy(alpha = 0.65f))
+                    .background(AmoledBlack.copy(alpha = 0.56f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -497,23 +688,45 @@ fun QuickSettingsBladeOverlay(
             )
         }
 
-        // 4. Right-Side Slide-Over OLED Quick Settings Blade (~320dp)
+        // 4. Floating Obsidian Console Quick Settings Blade
         AnimatedVisibility(
             visible = isOpen,
-            enter = slideInHorizontally(tween(220)) { it } + fadeIn(tween(180)),
-            exit = slideOutHorizontally(tween(190)) { it } + fadeOut(tween(150)),
+            enter = slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(180)),
+            exit = slideOutHorizontally(tween(180, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(140)),
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
+                .statusBarsPadding()
+                .padding(top = 8.dp, bottom = 8.dp, end = 8.dp)
         ) {
+            val bladeShape = RoundedCornerShape(22.dp)
             Surface(
-                shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
-                color = Color(0xFF0A0D13),
-                border = BorderStroke(1.dp, KoreCyan.copy(alpha = 0.28f)),
-                tonalElevation = 8.dp,
+                shape = bladeShape,
+                color = Color.Transparent,
+                border = BorderStroke(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.16f),
+                            osAccent.copy(alpha = 0.28f),
+                            Color.White.copy(alpha = 0.06f)
+                        )
+                    )
+                ),
+                shadowElevation = 18.dp,
                 modifier = Modifier
-                    .width(324.dp)
+                    .width(bladeWidth)
                     .fillMaxHeight()
+                    .background(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xFF121826),
+                                Color(0xFF0A0D14)
+                            )
+                        ),
+                        shape = bladeShape
+                    )
+                    .clip(bladeShape)
                     .pointerInput(Unit) {
                         var rightDrag = 0f
                         detectHorizontalDragGestures(
@@ -532,178 +745,269 @@ fun QuickSettingsBladeOverlay(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Header: Clock, Battery, BT status & Close
+                    // Single-Line Modern Header: Clock + Date | Status Pills + Close
+                    val btDevice = deviceQuickStatus.connectedBluetoothDevices.firstOrNull()
+                    val batteryAccent = when {
+                        isBatteryCharging || batteryPercent > 25 -> CloudEmerald
+                        batteryPercent in 16..25 -> HardcoreGold
+                        else -> AlertCrimson
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(0.dp)
+                        ) {
                             Text(
                                 text = clockLabel,
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = (-0.3).sp
+                                ),
+                                color = TextPrimary,
+                                maxLines = 1,
                                 modifier = Modifier.testTag("quick_blade_clock")
                             )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            Text(
+                                text = dateLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextMuted,
+                                maxLines = 1
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (btDevice != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = osAccent.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, osAccent.copy(alpha = 0.35f)),
+                                    modifier = Modifier.widthIn(max = 104.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Bluetooth,
+                                            contentDescription = null,
+                                            tint = osAccent,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Text(
+                                            text = btDevice.batteryPercent?.let { "$it%" } ?: btDevice.name,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = osAccent,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Battery Pill
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = batteryAccent.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, batteryAccent.copy(alpha = 0.38f))
                             ) {
                                 Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.BatteryStd,
+                                        imageVector = if (isBatteryCharging) {
+                                            Icons.Default.BatteryChargingFull
+                                        } else {
+                                            Icons.Default.BatteryStd
+                                        },
                                         contentDescription = null,
-                                        tint = CloudEmerald,
-                                        modifier = Modifier.size(14.dp)
+                                        tint = batteryAccent,
+                                        modifier = Modifier.size(13.dp)
                                     )
                                     Text(
                                         text = "$batteryPercent%",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = batteryAccent,
+                                        maxLines = 1
                                     )
                                 }
-                                val btDevice = deviceQuickStatus.connectedBluetoothDevices.firstOrNull()
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
+                            }
+
+                            // Circular Close Button
+                            Surface(
+                                onClick = onClose,
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.08f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .testTag("quick_blade_close_button")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Default.Bluetooth,
-                                        contentDescription = null,
-                                        tint = if (btDevice != null) KoreCyan else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = btDevice?.let {
-                                            it.batteryPercent?.let { pct -> "${it.name} ($pct%)" } ?: it.name
-                                        } ?: "Bluetooth",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (btDevice != null) KoreCyan else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Close Quick Settings",
+                                        tint = TextSecondary,
+                                        modifier = Modifier.size(17.dp)
                                     )
                                 }
                             }
                         }
-
-                        IconButton(
-                            onClick = onClose,
-                            modifier = Modifier.testTag("quick_blade_close_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Close Quick Settings",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                     }
 
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
 
+                    // Scrollable Control Stack
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
                             .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
-                        // Inline Unlock Prompts for Missing Permissions
-                        if (!permissionState.canWriteSystemSettings ||
-                            !permissionState.hasNotificationListenerAccess ||
-                            !permissionState.hasBluetoothConnect
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (!permissionState.canWriteSystemSettings) {
-                                    BladeUnlockBanner(
-                                        label = "Unlock Brightness Control",
-                                        onClick = onRequestBrightnessPermission,
-                                        tag = "quick_blade_unlock_brightness"
-                                    )
-                                }
-                                if (!permissionState.hasNotificationListenerAccess && showMediaAndTicker) {
-                                    BladeUnlockBanner(
-                                        label = "Unlock Media & Notifications",
-                                        onClick = onRequestNotificationAccess,
-                                        tag = "quick_blade_unlock_notifications"
-                                    )
-                                }
-                                if (!permissionState.hasBluetoothConnect) {
-                                    BladeUnlockBanner(
-                                        label = "Unlock Bluetooth Status",
-                                        onClick = onRequestBluetoothPermission,
-                                        tag = "quick_blade_unlock_bluetooth"
-                                    )
-                                }
+                        // Brightness Capsule Fill Slider (with inline Unlock pill when missing permission)
+                        val brightnessLevel = deviceQuickStatus.brightnessLevel.coerceIn(10, 255)
+                        val brightnessPct = ((brightnessLevel / 255f) * 100f).roundToInt().coerceIn(4, 100)
+                        val isBrightnessFocused = activeTarget == BladeFocusTarget.Brightness
+                        val brightnessRequester = remember { BringIntoViewRequester() }
+                        LaunchedEffect(isBrightnessFocused, didInitialMount) {
+                            if (isBrightnessFocused && didInitialMount) {
+                                runCatching { brightnessRequester.bringIntoView() }
                             }
                         }
-
-                        // Brightness Slider
-                        val brightnessPct = ((deviceQuickStatus.brightnessLevel / 255f) * 100f)
-                            .roundToInt()
-                            .coerceIn(4, 100)
-                        BladeSliderCard(
+                        BladeCapsuleSlider(
                             title = "Brightness",
                             valueText = "$brightnessPct%",
+                            progressFraction = ((brightnessLevel - 10f) / (255f - 10f)).coerceIn(0f, 1f),
                             icon = Icons.Default.Brightness6,
                             accent = HardcoreGold,
-                            value = deviceQuickStatus.brightnessLevel.toFloat().coerceIn(10f, 255f),
-                            valueRange = 10f..255f,
                             enabled = permissionState.canWriteSystemSettings,
-                            isFocused = activeSlot == BladeFocusSlot.BRIGHTNESS,
-                            onValueChange = { onBrightnessChanged(it.roundToInt()) },
+                            isDimmed = !permissionState.canWriteSystemSettings,
+                            isFocused = isBrightnessFocused,
+                            showFocusRing = isControllerMode && isBrightnessFocused,
+                            unlockBadgeText = if (!permissionState.canWriteSystemSettings) "Unlock" else null,
+                            unlockBadgeTag = "quick_blade_unlock_brightness",
+                            onUnlockClick = onRequestBrightnessPermission,
+                            onFractionChange = { frac ->
+                                syncFocusTo(BladeFocusTarget.Brightness)
+                                val next = (10f + frac * (255f - 10f)).roundToInt().coerceIn(10, 255)
+                                onBrightnessChanged(next)
+                            },
                             onIconClick = if (!permissionState.canWriteSystemSettings) onRequestBrightnessPermission else null,
-                            modifier = Modifier.testTag("quick_blade_brightness_slider")
+                            iconContentDescription = if (!permissionState.canWriteSystemSettings) "Unlock Brightness Control" else null,
+                            modifier = Modifier
+                                .bringIntoViewRequester(brightnessRequester)
+                                .semantics { this[BladeItemFocusedKey] = isBrightnessFocused }
+                                .testTag("quick_blade_brightness_slider")
                         )
 
-                        // Media Volume Slider with Quick Mute
-                        BladeSliderCard(
-                            title = if (deviceQuickStatus.isMediaMuted) "Media Volume (Muted)" else "Media Volume",
+                        // Media Volume Capsule Fill Slider (with quick Mute on icon tap / Confirm)
+                        val isVolumeFocused = activeTarget == BladeFocusTarget.Volume
+                        val volumeRequester = remember { BringIntoViewRequester() }
+                        LaunchedEffect(isVolumeFocused, didInitialMount) {
+                            if (isVolumeFocused && didInitialMount) {
+                                runCatching { volumeRequester.bringIntoView() }
+                            }
+                        }
+                        BladeCapsuleSlider(
+                            title = if (deviceQuickStatus.isMediaMuted) "Volume (Muted)" else "Volume",
                             valueText = if (deviceQuickStatus.isMediaMuted) "MUTED" else "${deviceQuickStatus.mediaVolumePercent}%",
-                            icon = if (deviceQuickStatus.isMediaMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                            accent = KoreCyan,
-                            value = if (deviceQuickStatus.isMediaMuted) 0f else deviceQuickStatus.mediaVolumePercent.toFloat(),
-                            valueRange = 0f..100f,
+                            progressFraction = if (deviceQuickStatus.isMediaMuted) {
+                                0f
+                            } else {
+                                (deviceQuickStatus.mediaVolumePercent / 100f).coerceIn(0f, 1f)
+                            },
+                            icon = if (deviceQuickStatus.isMediaMuted) {
+                                Icons.AutoMirrored.Filled.VolumeOff
+                            } else {
+                                Icons.AutoMirrored.Filled.VolumeUp
+                            },
+                            accent = osAccent,
                             enabled = true,
-                            isFocused = activeSlot == BladeFocusSlot.VOLUME,
-                            onValueChange = { onVolumePercentChanged(it.roundToInt()) },
-                            onIconClick = onToggleMute,
+                            isDimmed = deviceQuickStatus.isMediaMuted,
+                            isFocused = isVolumeFocused,
+                            showFocusRing = isControllerMode && isVolumeFocused,
+                            onFractionChange = { frac ->
+                                syncFocusTo(BladeFocusTarget.Volume)
+                                onVolumePercentChanged((frac * 100f).roundToInt().coerceIn(0, 100))
+                            },
+                            onIconClick = {
+                                syncFocusTo(BladeFocusTarget.Volume)
+                                onToggleMute()
+                            },
                             iconContentDescription = if (deviceQuickStatus.isMediaMuted) "Unmute Media" else "Mute Media",
-                            modifier = Modifier.testTag("quick_blade_volume_slider")
+                            modifier = Modifier
+                                .bringIntoViewRequester(volumeRequester)
+                                .semantics { this[BladeItemFocusedKey] = isVolumeFocused }
+                                .testTag("quick_blade_volume_slider")
                         )
 
-                        // Strictly 4 Quick Toggles (Swap & Sleep only when dual-screen active, plus Bluetooth & Wi-Fi)
+                        // Section Label: Quick Controls
+                        BladeSectionLabel(title = "QUICK CONTROLS")
+
+                        // 2-Column Tactile Quick-Toggle Grid
                         if (isDualScreenActive) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                val swapFocused = activeTarget == BladeFocusTarget.ToggleSwap
+                                val swapReq = remember { BringIntoViewRequester() }
+                                LaunchedEffect(swapFocused, didInitialMount) {
+                                    if (swapFocused && didInitialMount) runCatching { swapReq.bringIntoView() }
+                                }
                                 BladeQuickToggleTile(
                                     label = "Swap Screens",
+                                    subtitle = if (swapScreensActive) "Swapped" else "Standard",
                                     icon = Icons.Default.SwapHoriz,
-                                    accent = ScrapeLavender,
+                                    accent = osAccent,
                                     isActive = swapScreensActive,
-                                    isFocused = activeSlot == BladeFocusSlot.TOGGLE_SWAP,
-                                    onClick = onToggleSwapScreens,
+                                    isFocused = swapFocused,
+                                    showFocusRing = isControllerMode && swapFocused,
+                                    onClick = {
+                                        syncFocusTo(BladeFocusTarget.ToggleSwap)
+                                        onToggleSwapScreens()
+                                    },
                                     modifier = Modifier
                                         .weight(1f)
+                                        .bringIntoViewRequester(swapReq)
+                                        .semantics { this[BladeItemFocusedKey] = swapFocused }
                                         .testTag("quick_blade_toggle_swap")
                                 )
+
+                                val sleepFocused = activeTarget == BladeFocusTarget.ToggleSleep
+                                val sleepReq = remember { BringIntoViewRequester() }
+                                LaunchedEffect(sleepFocused, didInitialMount) {
+                                    if (sleepFocused && didInitialMount) runCatching { sleepReq.bringIntoView() }
+                                }
                                 BladeQuickToggleTile(
                                     label = if (isSecondaryManuallySleeping) "Wake 2nd" else "Sleep 2nd",
+                                    subtitle = if (isSecondaryManuallySleeping) "Sleeping" else "Awake",
                                     icon = if (isSecondaryManuallySleeping) Icons.Default.Visibility else Icons.Default.Bedtime,
                                     accent = SoftcoreSky,
                                     isActive = isSecondaryManuallySleeping,
-                                    isFocused = activeSlot == BladeFocusSlot.TOGGLE_SLEEP,
-                                    onClick = onToggleSleepSecondScreen,
+                                    isFocused = sleepFocused,
+                                    showFocusRing = isControllerMode && sleepFocused,
+                                    onClick = {
+                                        syncFocusTo(BladeFocusTarget.ToggleSleep)
+                                        onToggleSleepSecondScreen()
+                                    },
                                     modifier = Modifier
                                         .weight(1f)
+                                        .bringIntoViewRequester(sleepReq)
+                                        .semantics { this[BladeItemFocusedKey] = sleepFocused }
                                         .testTag("quick_blade_toggle_sleep")
                                 )
                             }
@@ -713,26 +1017,56 @@ fun QuickSettingsBladeOverlay(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            val btFocused = activeTarget == BladeFocusTarget.ToggleBluetooth
+                            val btReq = remember { BringIntoViewRequester() }
+                            LaunchedEffect(btFocused, didInitialMount) {
+                                if (btFocused && didInitialMount) runCatching { btReq.bringIntoView() }
+                            }
+                            val btSubtitle = when {
+                                !permissionState.hasBluetoothConnect -> "Grant"
+                                btDevice != null -> btDevice.batteryPercent?.let { "${btDevice.name} ($it%)" } ?: btDevice.name
+                                else -> "Settings"
+                            }
                             BladeQuickToggleTile(
                                 label = "Bluetooth",
+                                subtitle = btSubtitle,
                                 icon = Icons.Default.Bluetooth,
-                                accent = KoreCyan,
-                                isActive = deviceQuickStatus.connectedBluetoothDevices.isNotEmpty(),
-                                isFocused = activeSlot == BladeFocusSlot.TOGGLE_BLUETOOTH,
-                                onClick = onBluetoothAction,
+                                accent = osAccent,
+                                isActive = btDevice != null,
+                                isFocused = btFocused,
+                                showFocusRing = isControllerMode && btFocused,
+                                onClick = {
+                                    syncFocusTo(BladeFocusTarget.ToggleBluetooth)
+                                    handleBluetoothClick()
+                                },
                                 modifier = Modifier
                                     .weight(1f)
+                                    .bringIntoViewRequester(btReq)
+                                    .semantics { this[BladeItemFocusedKey] = btFocused }
                                     .testTag("quick_blade_toggle_bluetooth")
                             )
+
+                            val wifiFocused = activeTarget == BladeFocusTarget.ToggleWifi
+                            val wifiReq = remember { BringIntoViewRequester() }
+                            LaunchedEffect(wifiFocused, didInitialMount) {
+                                if (wifiFocused && didInitialMount) runCatching { wifiReq.bringIntoView() }
+                            }
                             BladeQuickToggleTile(
                                 label = "Wi-Fi",
+                                subtitle = "Network",
                                 icon = Icons.Default.Wifi,
                                 accent = CloudEmerald,
                                 isActive = false,
-                                isFocused = activeSlot == BladeFocusSlot.TOGGLE_WIFI,
-                                onClick = onWifiAction,
+                                isFocused = wifiFocused,
+                                showFocusRing = isControllerMode && wifiFocused,
+                                onClick = {
+                                    syncFocusTo(BladeFocusTarget.ToggleWifi)
+                                    onWifiAction()
+                                },
                                 modifier = Modifier
                                     .weight(1f)
+                                    .bringIntoViewRequester(wifiReq)
+                                    .semantics { this[BladeItemFocusedKey] = wifiFocused }
                                     .testTag("quick_blade_toggle_wifi")
                             )
                         }
@@ -741,48 +1075,85 @@ fun QuickSettingsBladeOverlay(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            val dndFocused = activeTarget == BladeFocusTarget.ToggleDnd
+                            val dndReq = remember { BringIntoViewRequester() }
+                            LaunchedEffect(dndFocused, didInitialMount) {
+                                if (dndFocused && didInitialMount) runCatching { dndReq.bringIntoView() }
+                            }
                             BladeQuickToggleTile(
-                                label = if (autoGamingDndActive) "DND On" else "Gaming DND",
+                                label = "Gaming DND",
+                                subtitle = if (autoGamingDndActive) "Active" else "Off",
                                 icon = Icons.Default.DoNotDisturbOn,
                                 accent = HardcoreGold,
                                 isActive = autoGamingDndActive,
-                                isFocused = activeSlot == BladeFocusSlot.TOGGLE_DND,
-                                onClick = onToggleAutoGamingDnd,
+                                isFocused = dndFocused,
+                                showFocusRing = isControllerMode && dndFocused,
+                                onClick = {
+                                    syncFocusTo(BladeFocusTarget.ToggleDnd)
+                                    onToggleAutoGamingDnd()
+                                },
                                 modifier = Modifier
                                     .weight(1f)
+                                    .bringIntoViewRequester(dndReq)
+                                    .semantics { this[BladeItemFocusedKey] = dndFocused }
                                     .testTag("quick_blade_toggle_dnd")
                             )
+
+                            val compFocused = activeTarget == BladeFocusTarget.ToggleCompanion
+                            val compReq = remember { BringIntoViewRequester() }
+                            LaunchedEffect(compFocused, didInitialMount) {
+                                if (compFocused && didInitialMount) runCatching { compReq.bringIntoView() }
+                            }
                             BladeQuickToggleTile(
-                                label = if (gameCompanionActive) "Companion On" else "Companion",
+                                label = "Companion",
+                                subtitle = if (gameCompanionActive) "Active" else "Off",
                                 icon = Icons.Default.DashboardCustomize,
-                                accent = ScrapeLavender,
+                                accent = osAccent,
                                 isActive = gameCompanionActive,
-                                isFocused = activeSlot == BladeFocusSlot.TOGGLE_COMPANION,
-                                onClick = onToggleGameCompanion,
+                                isFocused = compFocused,
+                                showFocusRing = isControllerMode && compFocused,
+                                onClick = {
+                                    syncFocusTo(BladeFocusTarget.ToggleCompanion)
+                                    onToggleGameCompanion()
+                                },
                                 modifier = Modifier
                                     .weight(1f)
+                                    .bringIntoViewRequester(compReq)
+                                    .semantics { this[BladeItemFocusedKey] = compFocused }
                                     .testTag("quick_blade_toggle_companion")
                             )
                         }
 
-                        // Compact Now Playing & Notifications (respecting showMediaAndTicker)
+                        // Compact Now Playing & Streamlined Alerts Section
                         if (showMediaAndTicker) {
-                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                            Spacer(modifier = Modifier.height(2.dp))
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
 
                             if (mediaState.isActive) {
+                                val mediaFocused = activeTarget == BladeFocusTarget.MediaPlayPause
+                                val mediaReq = remember { BringIntoViewRequester() }
+                                LaunchedEffect(mediaFocused, didInitialMount) {
+                                    if (mediaFocused && didInitialMount) runCatching { mediaReq.bringIntoView() }
+                                }
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (activeSlot == BladeFocusSlot.MEDIA_PLAY_PAUSE) {
-                                        KoreCyan.copy(alpha = 0.16f)
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isControllerMode && mediaFocused) {
+                                        osAccent.copy(alpha = 0.14f)
                                     } else {
-                                        Color.White.copy(alpha = 0.05f)
+                                        Color.White.copy(alpha = 0.045f)
                                     },
                                     border = BorderStroke(
-                                        1.dp,
-                                        if (activeSlot == BladeFocusSlot.MEDIA_PLAY_PAUSE) KoreCyan else Color.White.copy(alpha = 0.1f)
+                                        width = if (isControllerMode && mediaFocused) 1.5.dp else 1.dp,
+                                        color = if (isControllerMode && mediaFocused) {
+                                            osAccent
+                                        } else {
+                                            Color.White.copy(alpha = 0.09f)
+                                        }
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .bringIntoViewRequester(mediaReq)
+                                        .semantics { this[BladeItemFocusedKey] = mediaFocused }
                                         .testTag("quick_blade_now_playing")
                                 ) {
                                     Row(
@@ -790,19 +1161,29 @@ fun QuickSettingsBladeOverlay(
                                             .fillMaxWidth()
                                             .padding(horizontal = 10.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.MusicNote,
-                                            contentDescription = null,
-                                            tint = KoreCyan,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .background(
+                                                    color = osAccent.copy(alpha = 0.16f),
+                                                    shape = RoundedCornerShape(10.dp)
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.MusicNote,
+                                                contentDescription = null,
+                                                tint = osAccent,
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                        }
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = mediaState.title.ifBlank { "Now Playing" },
                                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                                color = Color.White,
+                                                color = TextPrimary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -810,30 +1191,82 @@ fun QuickSettingsBladeOverlay(
                                                 Text(
                                                     text = mediaState.artist,
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    color = TextSecondary,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                         }
-                                        IconButton(onClick = onMediaPrev) {
-                                            Icon(Icons.Default.SkipPrevious, contentDescription = "Previous track", tint = Color.White)
-                                        }
-                                        IconButton(onClick = onMediaPlayPause) {
-                                            Icon(
-                                                imageVector = if (mediaState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                                contentDescription = if (mediaState.isPlaying) "Pause" else "Play",
-                                                tint = KoreCyan
-                                            )
-                                        }
-                                        IconButton(onClick = onMediaNext) {
-                                            Icon(Icons.Default.SkipNext, contentDescription = "Next track", tint = Color.White)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            if (isControllerMode && mediaFocused) {
+                                                Text(
+                                                    text = "‹",
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = osAccent.copy(alpha = 0.8f)
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    syncFocusTo(BladeFocusTarget.MediaPlayPause)
+                                                    onMediaPrev()
+                                                },
+                                                modifier = Modifier.size(32.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.SkipPrevious,
+                                                    contentDescription = "Previous track",
+                                                    tint = TextPrimary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                            Surface(
+                                                onClick = {
+                                                    syncFocusTo(BladeFocusTarget.MediaPlayPause)
+                                                    onMediaPlayPause()
+                                                },
+                                                shape = CircleShape,
+                                                color = osAccent,
+                                                modifier = Modifier.size(32.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = if (mediaState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                                        contentDescription = if (mediaState.isPlaying) "Pause" else "Play",
+                                                        tint = ObsidianDeck,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    syncFocusTo(BladeFocusTarget.MediaPlayPause)
+                                                    onMediaNext()
+                                                },
+                                                modifier = Modifier.size(32.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.SkipNext,
+                                                    contentDescription = "Next track",
+                                                    tint = TextPrimary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                            if (isControllerMode && mediaFocused) {
+                                                Text(
+                                                    text = "›",
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = osAccent.copy(alpha = 0.8f)
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
 
-                            // Notifications Header + Clear All
+                            // Alerts Header + Count Pill + Focusable Clear All Pill
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -847,66 +1280,207 @@ fun QuickSettingsBladeOverlay(
                                         imageVector = Icons.Default.Notifications,
                                         contentDescription = null,
                                         tint = SoftcoreSky,
-                                        modifier = Modifier.size(15.dp)
+                                        modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = "NOTIFICATIONS (${recentNotifications.size})",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = SoftcoreSky
+                                        text = "ALERTS",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.9.sp
+                                        ),
+                                        color = TextSecondary
                                     )
+                                    if (recentNotifications.isNotEmpty()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = SoftcoreSky.copy(alpha = 0.16f)
+                                        ) {
+                                            Text(
+                                                text = recentNotifications.size.toString(),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = SoftcoreSky,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
                                 }
+
                                 if (recentNotifications.isNotEmpty()) {
-                                    TextButton(
-                                        onClick = onClearAllNotifications,
-                                        modifier = Modifier.testTag("quick_blade_clear_notifications")
+                                    val clearFocused = activeTarget == BladeFocusTarget.ClearNotifications
+                                    val clearReq = remember { BringIntoViewRequester() }
+                                    LaunchedEffect(clearFocused, didInitialMount) {
+                                        if (clearFocused && didInitialMount) runCatching { clearReq.bringIntoView() }
+                                    }
+                                    Surface(
+                                        onClick = {
+                                            syncFocusTo(BladeFocusTarget.ClearNotifications)
+                                            onClearAllNotifications()
+                                        },
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (isControllerMode && clearFocused) {
+                                            osAccent.copy(alpha = 0.22f)
+                                        } else {
+                                            Color.White.copy(alpha = 0.06f)
+                                        },
+                                        border = BorderStroke(
+                                            width = if (isControllerMode && clearFocused) 1.5.dp else 1.dp,
+                                            color = if (isControllerMode && clearFocused) osAccent else Color.White.copy(alpha = 0.10f)
+                                        ),
+                                        modifier = Modifier
+                                            .bringIntoViewRequester(clearReq)
+                                            .semantics { this[BladeItemFocusedKey] = clearFocused }
+                                            .testTag("quick_blade_clear_notifications")
                                     ) {
                                         Text(
                                             text = "Clear All",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = if (activeSlot == BladeFocusSlot.CLEAR_NOTIFICATIONS) {
-                                                Color.White
-                                            } else {
-                                                KoreCyan
-                                            }
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = if (isControllerMode && clearFocused) TextPrimary else osAccent,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                                         )
                                     }
                                 }
                             }
 
-                            if (recentNotifications.isEmpty()) {
-                                Text(
-                                    text = if (permissionState.hasNotificationListenerAccess) {
-                                        "You're all caught up."
-                                    } else {
-                                        "Enable Notification Access above to see incoming alerts here."
+                            // Inline Notification Access Unlock Card (only when missing permission)
+                            if (!permissionState.hasNotificationListenerAccess) {
+                                val unlockFocused = activeTarget == BladeFocusTarget.UnlockNotifications
+                                val unlockReq = remember { BringIntoViewRequester() }
+                                LaunchedEffect(unlockFocused, didInitialMount) {
+                                    if (unlockFocused && didInitialMount) runCatching { unlockReq.bringIntoView() }
+                                }
+                                Surface(
+                                    onClick = {
+                                        syncFocusTo(BladeFocusTarget.UnlockNotifications)
+                                        onRequestNotificationAccess()
                                     },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(vertical = 4.dp)
-                                )
-                            } else {
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (isControllerMode && unlockFocused) {
+                                        HardcoreGold.copy(alpha = 0.22f)
+                                    } else {
+                                        HardcoreGold.copy(alpha = 0.10f)
+                                    },
+                                    border = BorderStroke(
+                                        width = if (isControllerMode && unlockFocused) 1.5.dp else 1.dp,
+                                        color = if (isControllerMode && unlockFocused) {
+                                            HardcoreGold
+                                        } else {
+                                            HardcoreGold.copy(alpha = 0.38f)
+                                        }
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .bringIntoViewRequester(unlockReq)
+                                        .semantics { this[BladeItemFocusedKey] = unlockFocused }
+                                        .testTag("quick_blade_unlock_notifications")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 11.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.LockOpen,
+                                            contentDescription = null,
+                                            tint = HardcoreGold,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "Enable Alerts & Media",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = HardcoreGold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = "Grant",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = TextPrimary
+                                        )
+                                    }
+                                }
+                            } else if (recentNotifications.isEmpty()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = null,
+                                        tint = CloudEmerald.copy(alpha = 0.72f),
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "All caught up",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextMuted
+                                    )
+                                }
+                            }
+
+                            if (recentNotifications.isNotEmpty()) {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     recentNotifications.forEach { item ->
+                                        val notifTarget = BladeFocusTarget.NotificationItem(item.key)
+                                        val isNotifFocused = activeTarget == notifTarget
+                                        val notifReq = remember(item.key) { BringIntoViewRequester() }
+                                        LaunchedEffect(isNotifFocused, didInitialMount) {
+                                            if (isNotifFocused && didInitialMount) {
+                                                runCatching { notifReq.bringIntoView() }
+                                            }
+                                        }
                                         Surface(
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = Color.White.copy(alpha = 0.05f),
-                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = if (isControllerMode && isNotifFocused) {
+                                                SoftcoreSky.copy(alpha = 0.14f)
+                                            } else {
+                                                Color.White.copy(alpha = 0.045f)
+                                            },
+                                            border = BorderStroke(
+                                                width = if (isControllerMode && isNotifFocused) 1.5.dp else 1.dp,
+                                                color = if (isControllerMode && isNotifFocused) {
+                                                    SoftcoreSky
+                                                } else {
+                                                    Color.White.copy(alpha = 0.08f)
+                                                }
+                                            ),
                                             modifier = Modifier
                                                 .fillMaxWidth()
+                                                .bringIntoViewRequester(notifReq)
+                                                .clickable(role = Role.Button) {
+                                                    syncFocusTo(notifTarget)
+                                                    onDismissNotification(item.key)
+                                                }
+                                                .semantics { this[BladeItemFocusedKey] = isNotifFocused }
                                                 .testTag("quick_blade_notif_${item.key}")
                                         ) {
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(start = 10.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+                                                    .padding(start = 10.dp, top = 7.dp, bottom = 7.dp, end = 4.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(
-                                                        text = "${item.appLabel} • ${item.title}",
+                                                        text = item.appLabel,
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            letterSpacing = 0.3.sp
+                                                        ),
+                                                        color = SoftcoreSky,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = item.title,
                                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                                        color = Color.White,
+                                                        color = TextPrimary,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
                                                     )
@@ -914,18 +1488,21 @@ fun QuickSettingsBladeOverlay(
                                                         Text(
                                                             text = item.text,
                                                             style = MaterialTheme.typography.bodySmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            color = TextSecondary,
                                                             maxLines = 2,
                                                             overflow = TextOverflow.Ellipsis
                                                         )
                                                     }
                                                 }
-                                                IconButton(onClick = { onDismissNotification(item.key) }) {
+                                                IconButton(
+                                                    onClick = { onDismissNotification(item.key) },
+                                                    modifier = Modifier.size(30.dp)
+                                                ) {
                                                     Icon(
                                                         imageVector = Icons.Default.Close,
                                                         contentDescription = "Dismiss notification",
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(16.dp)
+                                                        tint = TextMuted,
+                                                        modifier = Modifier.size(15.dp)
                                                     )
                                                 }
                                             }
@@ -935,159 +1512,222 @@ fun QuickSettingsBladeOverlay(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
                     }
 
-                    // Bottom controller legend hint
-                    Text(
-                        text = "D-Pad: Adjust • A: Toggle / Mute • START or B: Close",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    // Context-Aware Keycap Footer (Controller Mode Only)
+                    if (isControllerMode) {
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                        BladeControllerFooter(
+                            activeTarget = activeTarget,
+                            canWriteSettings = permissionState.canWriteSystemSettings,
+                            isMediaMuted = deviceQuickStatus.isMediaMuted
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-private enum class BladeFocusSlot {
-    BRIGHTNESS,
-    VOLUME,
-    TOGGLE_SWAP,
-    TOGGLE_SLEEP,
-    TOGGLE_BLUETOOTH,
-    TOGGLE_WIFI,
-    TOGGLE_DND,
-    TOGGLE_COMPANION,
-    MEDIA_PLAY_PAUSE,
-    CLEAR_NOTIFICATIONS
+@Composable
+private fun BladeSectionLabel(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.9.sp
+        ),
+        color = TextMuted,
+        modifier = Modifier.padding(start = 2.dp, top = 2.dp)
+    )
 }
 
 @Composable
-private fun BladeUnlockBanner(
-    label: String,
-    onClick: () -> Unit,
-    tag: String
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        color = HardcoreGold.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, HardcoreGold.copy(alpha = 0.45f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .testTag(tag)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.LockOpen,
-                contentDescription = null,
-                tint = HardcoreGold,
-                modifier = Modifier.size(16.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = HardcoreGold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun BladeSliderCard(
+private fun BladeCapsuleSlider(
     title: String,
     valueText: String,
+    progressFraction: Float,
     icon: ImageVector,
     accent: Color,
-    value: Float,
-    valueRange: ClosedFloatingPointRange<Float>,
     enabled: Boolean,
+    isDimmed: Boolean,
     isFocused: Boolean,
-    onValueChange: (Float) -> Unit,
+    showFocusRing: Boolean,
+    onFractionChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    unlockBadgeText: String? = null,
+    unlockBadgeTag: String? = null,
+    onUnlockClick: (() -> Unit)? = null,
     onIconClick: (() -> Unit)? = null,
-    iconContentDescription: String? = null,
-    modifier: Modifier = Modifier
+    iconContentDescription: String? = null
 ) {
+    val animatedFraction by animateFloatAsState(
+        targetValue = progressFraction.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+        label = "blade_capsule_fill"
+    )
+    var trackWidthPx by remember { mutableIntStateOf(1) }
+    val currentOnFractionChange by rememberUpdatedState(onFractionChange)
+    val effectiveAccent = if (isDimmed) TextMuted else accent
+    val shape = RoundedCornerShape(14.dp)
+
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            showFocusRing -> accent
+            !enabled -> HardcoreGold.copy(alpha = 0.30f)
+            else -> Color.White.copy(alpha = 0.09f)
+        },
+        animationSpec = tween(durationMillis = 140),
+        label = "blade_slider_border"
+    )
+
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = if (isFocused) accent.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.04f),
-        border = BorderStroke(
-            width = if (isFocused) 1.5.dp else 1.dp,
-            color = if (isFocused) accent else Color.White.copy(alpha = 0.08f)
-        ),
-        modifier = modifier.fillMaxWidth()
+        shape = shape,
+        color = Color.White.copy(alpha = 0.055f),
+        border = BorderStroke(if (showFocusRing) 1.5.dp else 1.dp, borderColor),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(50.dp)
+            .clip(shape)
+            .onSizeChanged { trackWidthPx = it.width.coerceAtLeast(1) }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures { offset ->
+                    val frac = (offset.x / trackWidthPx.toFloat()).coerceIn(0f, 1f)
+                    currentOnFractionChange(frac)
+                }
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectHorizontalDragGestures { change, _ ->
+                    // Consume horizontal drag so right-scrubbing never triggers Blade swipe-to-close
+                    change.consume()
+                    val frac = (change.position.x / trackWidthPx.toFloat()).coerceIn(0f, 1f)
+                    currentOnFractionChange(frac)
+                }
+            }
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Animated horizontal progress fill + crisp edge cap
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val fillW = (size.width * animatedFraction).coerceIn(0f, size.width)
+                if (fillW > 1f) {
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                effectiveAccent.copy(alpha = if (isDimmed) 0.14f else 0.24f),
+                                effectiveAccent.copy(alpha = if (isDimmed) 0.22f else 0.42f)
+                            ),
+                            startX = 0f,
+                            endX = fillW
+                        ),
+                        topLeft = Offset.Zero,
+                        size = Size(fillW, size.height)
+                    )
+                    val capW = 2.dp.toPx()
+                    drawRect(
+                        color = effectiveAccent.copy(alpha = if (isDimmed) 0.55f else 0.92f),
+                        topLeft = Offset((fillW - capW).coerceAtLeast(0f), 0f),
+                        size = Size(capW, size.height)
+                    )
+                }
+            }
+
+            // Foreground icon + label + live readout / inline Unlock pill
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                val iconBoxModifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(
+                        color = if (isDimmed) Color.White.copy(alpha = 0.08f) else accent.copy(alpha = 0.18f),
+                        shape = CircleShape
+                    )
+                    .let { base ->
+                        if (onIconClick != null) base.clickable(role = Role.Button, onClick = onIconClick)
+                        else base
+                    }
+                Box(
+                    modifier = iconBoxModifier,
+                    contentAlignment = Alignment.Center
                 ) {
-                    if (onIconClick != null) {
-                        IconButton(onClick = onIconClick) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = iconContentDescription,
-                                tint = accent,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier.size(36.dp),
-                            contentAlignment = Alignment.Center
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = iconContentDescription,
+                        tint = if (isDimmed) TextSecondary else accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (isDimmed) TextSecondary else TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+
+                if (unlockBadgeText != null && onUnlockClick != null) {
+                    Surface(
+                        onClick = onUnlockClick,
+                        shape = RoundedCornerShape(999.dp),
+                        color = HardcoreGold.copy(alpha = 0.20f),
+                        border = BorderStroke(1.dp, HardcoreGold.copy(alpha = 0.65f)),
+                        modifier = if (unlockBadgeTag != null) Modifier.testTag(unlockBadgeTag) else Modifier
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
-                                imageVector = icon,
+                                imageVector = Icons.Default.LockOpen,
                                 contentDescription = null,
-                                tint = accent,
-                                modifier = Modifier.size(20.dp)
+                                tint = HardcoreGold,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = unlockBadgeText,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = HardcoreGold
                             )
                         }
                     }
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White
-                    )
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        if (showFocusRing && isFocused && enabled) {
+                            Text(
+                                text = "‹",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = effectiveAccent.copy(alpha = 0.85f)
+                            )
+                        }
+                        Text(
+                            text = valueText,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = if (isDimmed) TextSecondary else TextPrimary
+                        )
+                        if (showFocusRing && isFocused && enabled) {
+                            Text(
+                                text = "›",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = effectiveAccent.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
                 }
-                Text(
-                    text = valueText,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = accent
-                )
             }
-            Slider(
-                value = value,
-                onValueChange = onValueChange,
-                valueRange = valueRange,
-                enabled = enabled,
-                colors = SliderDefaults.colors(
-                    thumbColor = accent,
-                    activeTrackColor = accent,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.14f)
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
         }
     }
 }
@@ -1095,43 +1735,53 @@ private fun BladeSliderCard(
 @Composable
 private fun BladeQuickToggleTile(
     label: String,
+    subtitle: String,
     icon: ImageVector,
     accent: Color,
     isActive: Boolean,
     isFocused: Boolean,
+    showFocusRing: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val bgColor by animateColorAsState(
+        targetValue = when {
+            showFocusRing -> accent.copy(alpha = 0.24f)
+            isActive -> accent.copy(alpha = 0.17f)
+            else -> Color.White.copy(alpha = 0.045f)
+        },
+        animationSpec = tween(durationMillis = 150),
+        label = "blade_tile_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            showFocusRing -> accent
+            isActive -> accent.copy(alpha = 0.58f)
+            else -> Color.White.copy(alpha = 0.09f)
+        },
+        animationSpec = tween(durationMillis = 150),
+        label = "blade_tile_border"
+    )
+
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        color = when {
-            isFocused -> accent.copy(alpha = 0.24f)
-            isActive -> accent.copy(alpha = 0.16f)
-            else -> Color.White.copy(alpha = 0.05f)
-        },
-        border = BorderStroke(
-            width = if (isFocused) 1.5.dp else 1.dp,
-            color = when {
-                isFocused -> accent
-                isActive -> accent.copy(alpha = 0.55f)
-                else -> Color.White.copy(alpha = 0.1f)
-            }
-        ),
-        modifier = modifier.heightIn(min = 56.dp)
+        shape = RoundedCornerShape(14.dp),
+        color = bgColor,
+        border = BorderStroke(if (showFocusRing) 1.5.dp else 1.dp, borderColor),
+        modifier = modifier.heightIn(min = 54.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(30.dp)
                     .background(
-                        color = if (isActive || isFocused) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
+                        color = if (isActive || showFocusRing) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f),
                         shape = CircleShape
                     ),
                 contentAlignment = Alignment.Center
@@ -1139,18 +1789,110 @@ private fun BladeQuickToggleTile(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (isActive || isFocused) accent else Color.White.copy(alpha = 0.85f),
+                    tint = if (isActive || showFocusRing) accent else TextSecondary,
                     modifier = Modifier.size(16.dp)
                 )
             }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (isActive || isFocused) FontWeight.Bold else FontWeight.SemiBold
+                        ),
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (isActive) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .background(accent, CircleShape)
+                        )
+                    }
+                }
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = if (isActive) accent else TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BladeControllerFooter(
+    activeTarget: BladeFocusTarget?,
+    canWriteSettings: Boolean,
+    isMediaMuted: Boolean
+) {
+    val hints: List<Pair<String, String>> = when (activeTarget) {
+        BladeFocusTarget.Brightness -> if (canWriteSettings) {
+            listOf("◄ ►" to "Adjust", "B" to "Close")
+        } else {
+            listOf("A" to "Unlock", "B" to "Close")
+        }
+        BladeFocusTarget.Volume -> listOf(
+            "◄ ►" to "Adjust",
+            "A" to if (isMediaMuted) "Unmute" else "Mute",
+            "B" to "Close"
+        )
+        BladeFocusTarget.MediaPlayPause -> listOf(
+            "◄ ►" to "Skip",
+            "A" to "Play/Pause",
+            "B" to "Close"
+        )
+        BladeFocusTarget.UnlockNotifications -> listOf("A" to "Grant", "B" to "Close")
+        BladeFocusTarget.ClearNotifications -> listOf("A" to "Clear All", "B" to "Close")
+        is BladeFocusTarget.NotificationItem -> listOf("A" to "Dismiss", "B" to "Close")
+        else -> listOf("A" to "Toggle", "B" to "Close")
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        hints.forEach { (key, label) ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(5.dp),
+                    color = Color.White.copy(alpha = 0.11f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+                ) {
+                    Text(
+                        text = key,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = TextPrimary,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                    )
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = TextSecondary,
+                    maxLines = 1
+                )
+            }
         }
     }
 }
@@ -1159,4 +1901,10 @@ private fun formatCurrentClock(): String {
     return runCatching {
         SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
     }.getOrDefault("--:--")
+}
+
+private fun formatCurrentDate(): String {
+    return runCatching {
+        SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date())
+    }.getOrDefault("")
 }

@@ -2,54 +2,62 @@ package com.example.feature.settings
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.Animation
+import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Brightness2
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Gamepad
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.StayPrimaryPortrait
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.SwapVert
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.DisplayMode
 import com.example.data.local.FaceButtonLayout
 import com.example.data.local.GridDensity
+import com.example.data.local.OsThemeAccent
 import com.example.data.local.UserSettings
 import com.example.system.AppRefreshRate
 import com.example.ui.theme.CloudEmerald
-import com.example.ui.theme.HardcoreGold
+import com.example.ui.theme.SlateElevated
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -59,6 +67,9 @@ internal fun DisplayInputSettingsCard(
     settings: UserSettings,
     isDualScreenModeActive: Boolean,
     supportedRefreshRatesLabel: String,
+    onSetOsThemeAccent: (OsThemeAccent) -> Unit = {},
+    onSetAtmosphericBackdropEnabled: (Boolean) -> Unit = {},
+    onSetReduceMotion: (Boolean) -> Unit = {},
     onSetImmersiveMode: (Boolean) -> Unit,
     onSetDisplayMode: (DisplayMode) -> Unit,
     onSetSwapPrimaryAndSecondaryScreens: (Boolean) -> Unit,
@@ -71,147 +82,114 @@ internal fun DisplayInputSettingsCard(
     onSetShowDownloadsPage: (Boolean) -> Unit = {},
     onSetCompanionOledDimSeconds: (Int) -> Unit
 ) {
+    val navigator = LocalSettingsNavigator.current
+
     SettingsCard(
         title = stringResource(R.string.settings_section_dual_screen),
         icon = {
             Icon(
                 Icons.Default.StayPrimaryPortrait,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
+                tint = SettingsAccent
             )
         }
     ) {
         // 1. Immersion Mode (True Full Screen - Default ON)
-        SettingsRowContainer(rowId = "immersive_mode") { _, _, _ ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Fullscreen,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Column {
-                        Text(
-                            text = stringResource(R.string.settings_immersive_mode_title),
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_immersive_mode_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Switch(
-                    checked = settings.immersiveMode,
-                    onCheckedChange = onSetImmersiveMode,
-                    modifier = Modifier.testTag("settings_immersive_mode_switch")
+        SettingsFlatSwitchRow(
+            rowId = "immersive_mode",
+            title = stringResource(R.string.settings_immersive_mode_title),
+            subtitle = stringResource(R.string.settings_immersive_mode_desc),
+            checked = settings.immersiveMode,
+            onCheckedChange = onSetImmersiveMode,
+            switchTestTag = "settings_immersive_mode_switch",
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Default.Fullscreen,
+                    contentDescription = null,
+                    tint = SettingsAccent,
+                    modifier = Modifier.size(19.dp)
                 )
             }
-        }
+        )
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        SettingsDivider()
 
         // 2. Display Mode
-        SettingsRowContainer(rowId = "display_mode") { _, _, _ ->
+        SettingsRowContainer(rowId = "display_mode") { isFocused, _, _ ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = stringResource(R.string.settings_display_mode_title),
-                        style = MaterialTheme.typography.titleMedium
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = TextPrimary
                     )
                     Text(
                         text = stringResource(R.string.settings_display_mode_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = TextSecondary
                     )
                 }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    FilterChip(
+                    SettingsOptionPill(
+                        label = stringResource(R.string.settings_display_mode_auto),
                         selected = settings.displayMode == DisplayMode.AUTO,
-                        onClick = { onSetDisplayMode(DisplayMode.AUTO) },
-                        label = { Text(stringResource(R.string.settings_display_mode_auto)) },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("display_mode_auto")
+                        isSubFocused = isFocused && settings.displayMode == DisplayMode.AUTO,
+                        onClick = {
+                            navigator?.focusRowById("display_mode")
+                            onSetDisplayMode(DisplayMode.AUTO)
+                        },
+                        modifier = Modifier.testTag("display_mode_auto")
                     )
-                    FilterChip(
+                    SettingsOptionPill(
+                        label = stringResource(R.string.settings_display_mode_single),
                         selected = settings.displayMode == DisplayMode.SINGLE_SCREEN,
-                        onClick = { onSetDisplayMode(DisplayMode.SINGLE_SCREEN) },
-                        label = { Text(stringResource(R.string.settings_display_mode_single)) },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("display_mode_single")
+                        isSubFocused = isFocused && settings.displayMode == DisplayMode.SINGLE_SCREEN,
+                        onClick = {
+                            navigator?.focusRowById("display_mode")
+                            onSetDisplayMode(DisplayMode.SINGLE_SCREEN)
+                        },
+                        modifier = Modifier.testTag("display_mode_single")
                     )
-                    FilterChip(
+                    SettingsOptionPill(
+                        label = stringResource(R.string.settings_display_mode_dual),
                         selected = settings.displayMode == DisplayMode.DUAL_SCREEN,
-                        onClick = { onSetDisplayMode(DisplayMode.DUAL_SCREEN) },
-                        label = { Text(stringResource(R.string.settings_display_mode_dual)) },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("display_mode_dual")
+                        isSubFocused = isFocused && settings.displayMode == DisplayMode.DUAL_SCREEN,
+                        onClick = {
+                            navigator?.focusRowById("display_mode")
+                            onSetDisplayMode(DisplayMode.DUAL_SCREEN)
+                        },
+                        modifier = Modifier.testTag("display_mode_dual")
                     )
                 }
             }
         }
 
         AnimatedVisibility(visible = isDualScreenModeActive) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsDivider()
 
-                SettingsRowContainer(rowId = "swap_screens") { _, _, _ ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SwapVert,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Column {
-                                Text(
-                                    text = stringResource(R.string.settings_swap_screens_title),
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                                Text(
-                                    text = stringResource(R.string.settings_swap_screens_desc),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Switch(
-                            checked = settings.swapPrimaryAndSecondaryScreens,
-                            onCheckedChange = onSetSwapPrimaryAndSecondaryScreens,
-                            modifier = Modifier.testTag("swap_primary_secondary_toggle")
+                SettingsFlatSwitchRow(
+                    rowId = "swap_screens",
+                    title = stringResource(R.string.settings_swap_screens_title),
+                    subtitle = stringResource(R.string.settings_swap_screens_desc),
+                    checked = settings.swapPrimaryAndSecondaryScreens,
+                    onCheckedChange = onSetSwapPrimaryAndSecondaryScreens,
+                    switchTestTag = "swap_primary_secondary_toggle",
+                    leadingContent = {
+                        Icon(
+                            imageVector = Icons.Default.SwapVert,
+                            contentDescription = null,
+                            tint = SettingsAccent,
+                            modifier = Modifier.size(19.dp)
                         )
                     }
-                }
+                )
 
                 // Companion AMOLED Burn-in Protection Auto-Dim Timer
-                SettingsRowContainer(rowId = "companion_oled_dim") { _, _, _ ->
+                SettingsRowContainer(rowId = "companion_oled_dim") { isFocused, _, _ ->
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -220,18 +198,19 @@ internal fun DisplayInputSettingsCard(
                             Icon(
                                 imageVector = Icons.Default.Brightness2,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = SettingsAccent,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = "Companion OLED Auto-Dim",
-                                style = MaterialTheme.typography.titleMedium
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = TextPrimary
                             )
                         }
                         Text(
                             text = "Fades the secondary AMOLED display to pure black after idle time to prevent burn-in.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = TextSecondary
                         )
                         val dimOptions = listOf(0 to "Off", 30 to "30s", 60 to "1m", 120 to "2m", 300 to "5m")
                         FlowRow(
@@ -239,13 +218,16 @@ internal fun DisplayInputSettingsCard(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             dimOptions.forEach { (sec, label) ->
-                                FilterChip(
-                                    selected = settings.companionOledDimSeconds == sec,
-                                    onClick = { onSetCompanionOledDimSeconds(sec) },
-                                    label = { Text(label) },
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("oled_dim_$sec")
+                                val isSel = settings.companionOledDimSeconds == sec
+                                SettingsOptionPill(
+                                    label = label,
+                                    selected = isSel,
+                                    isSubFocused = isFocused && isSel,
+                                    onClick = {
+                                        navigator?.focusRowById("companion_oled_dim")
+                                        onSetCompanionOledDimSeconds(sec)
+                                    },
+                                    modifier = Modifier.testTag("oled_dim_$sec")
                                 )
                             }
                         }
@@ -254,10 +236,97 @@ internal fun DisplayInputSettingsCard(
             }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        SettingsDivider()
+
+        // Console OS Appearance
+        SettingsSubsectionHeader("Console OS Appearance")
+
+        SettingsRowContainer(rowId = "os_theme_accent") { isFocused, _, _ ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Palette,
+                        contentDescription = null,
+                        tint = SettingsAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "OS Theme Accent",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Unifies focus halos, active tabs, switches, Quick Settings, and Companion chrome.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OsThemeAccent.entries.forEach { entry ->
+                        val isSel = settings.osThemeAccent == entry
+                        val swatchColor = Color(entry.colorHex)
+                        SettingsOptionPill(
+                            label = entry.label,
+                            selected = isSel,
+                            isSubFocused = isFocused && isSel,
+                            accentColor = swatchColor,
+                            onClick = {
+                                navigator?.focusRowById("os_theme_accent")
+                                onSetOsThemeAccent(entry)
+                            },
+                            modifier = Modifier.testTag("os_accent_${entry.id}")
+                        )
+                    }
+                }
+            }
+        }
+
+        SettingsFlatSwitchRow(
+            rowId = "atmospheric_backdrop",
+            title = "Live Atmospheric Backdrop",
+            subtitle = "Softly blurs focused game artwork behind translucent Obsidian glass surfaces.",
+            checked = settings.atmosphericBackdropEnabled,
+            onCheckedChange = onSetAtmosphericBackdropEnabled,
+            switchTestTag = "settings_atmospheric_backdrop_switch",
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Default.BlurOn,
+                    contentDescription = null,
+                    tint = SettingsAccent,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+        )
+
+        SettingsFlatSwitchRow(
+            rowId = "reduce_motion",
+            title = "Reduce Motion (Static Focus)",
+            subtitle = "Disables focus scale lift, shimmer sweep, breathing glow, and boot intro animations.",
+            checked = settings.reduceMotion,
+            onCheckedChange = onSetReduceMotion,
+            switchTestTag = "settings_reduce_motion_switch",
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Default.Animation,
+                    contentDescription = null,
+                    tint = SettingsAccent,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+        )
+
+        SettingsDivider()
 
         // 3. Refresh Rate
-        SettingsRowContainer(rowId = "refresh_rate") { _, _, _ ->
+        SettingsRowContainer(rowId = "refresh_rate") { isFocused, _, _ ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -272,293 +341,206 @@ internal fun DisplayInputSettingsCard(
                         Icon(
                             imageVector = Icons.Default.Speed,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = SettingsAccent,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
                             text = stringResource(R.string.settings_refresh_rate_title),
-                            style = MaterialTheme.typography.titleMedium
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = TextPrimary
                         )
                     }
-                    Text(
+                    SettingsStatusBadge(
                         text = settings.appRefreshRate.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = CloudEmerald
+                        accent = CloudEmerald
                     )
                 }
                 Text(
                     text = stringResource(R.string.settings_refresh_rate_desc),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = TextSecondary
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    FilterChip(
+                    SettingsOptionPill(
+                        label = stringResource(R.string.settings_refresh_30hz),
                         selected = settings.appRefreshRate == AppRefreshRate.HZ_30,
-                        onClick = { onSetAppRefreshRate(AppRefreshRate.HZ_30) },
-                        label = { Text(stringResource(R.string.settings_refresh_30hz)) },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("refresh_rate_30")
+                        isSubFocused = isFocused && settings.appRefreshRate == AppRefreshRate.HZ_30,
+                        onClick = {
+                            navigator?.focusRowById("refresh_rate")
+                            onSetAppRefreshRate(AppRefreshRate.HZ_30)
+                        },
+                        modifier = Modifier.testTag("refresh_rate_30")
                     )
-                    FilterChip(
+                    SettingsOptionPill(
+                        label = stringResource(R.string.settings_refresh_60hz),
                         selected = settings.appRefreshRate == AppRefreshRate.HZ_60,
-                        onClick = { onSetAppRefreshRate(AppRefreshRate.HZ_60) },
-                        label = { Text(stringResource(R.string.settings_refresh_60hz)) },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("refresh_rate_60")
+                        isSubFocused = isFocused && settings.appRefreshRate == AppRefreshRate.HZ_60,
+                        onClick = {
+                            navigator?.focusRowById("refresh_rate")
+                            onSetAppRefreshRate(AppRefreshRate.HZ_60)
+                        },
+                        modifier = Modifier.testTag("refresh_rate_60")
                     )
-                    FilterChip(
+                    SettingsOptionPill(
+                        label = stringResource(R.string.settings_refresh_120hz),
                         selected = settings.appRefreshRate == AppRefreshRate.HZ_120,
-                        onClick = { onSetAppRefreshRate(AppRefreshRate.HZ_120) },
-                        label = { Text(stringResource(R.string.settings_refresh_120hz)) },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("refresh_rate_120")
+                        isSubFocused = isFocused && settings.appRefreshRate == AppRefreshRate.HZ_120,
+                        onClick = {
+                            navigator?.focusRowById("refresh_rate")
+                            onSetAppRefreshRate(AppRefreshRate.HZ_120)
+                        },
+                        modifier = Modifier.testTag("refresh_rate_120")
                     )
                 }
                 Text(
                     text = stringResource(R.string.settings_refresh_supported_prefix, supportedRefreshRatesLabel),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = TextMuted
                 )
             }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        SettingsDivider()
 
         // 4. Grid Density
-        SettingsRowContainer(rowId = "grid_density") { _, _, _ ->
+        SettingsRowContainer(rowId = "grid_density") { isFocused, _, _ ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = stringResource(R.string.settings_grid_density_title),
-                        style = MaterialTheme.typography.titleMedium
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = TextPrimary
                     )
                     Text(
                         text = stringResource(R.string.settings_grid_density_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = TextSecondary
                     )
                 }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    FilterChip(
+                    SettingsOptionPill(
+                        label = stringResource(R.string.settings_density_compact),
                         selected = settings.gridDensity == GridDensity.COMPACT,
-                        onClick = { onSetGridDensity(GridDensity.COMPACT) },
-                        label = { Text(stringResource(R.string.settings_density_compact)) },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("density_compact")
+                        isSubFocused = isFocused && settings.gridDensity == GridDensity.COMPACT,
+                        onClick = {
+                            navigator?.focusRowById("grid_density")
+                            onSetGridDensity(GridDensity.COMPACT)
+                        },
+                        modifier = Modifier.testTag("density_compact")
                     )
-                    FilterChip(
+                    SettingsOptionPill(
+                        label = stringResource(R.string.settings_density_cozy),
                         selected = settings.gridDensity == GridDensity.COZY,
-                        onClick = { onSetGridDensity(GridDensity.COZY) },
-                        label = { Text(stringResource(R.string.settings_density_cozy)) },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("density_cozy")
+                        isSubFocused = isFocused && settings.gridDensity == GridDensity.COZY,
+                        onClick = {
+                            navigator?.focusRowById("grid_density")
+                            onSetGridDensity(GridDensity.COZY)
+                        },
+                        modifier = Modifier.testTag("density_cozy")
                     )
-                    FilterChip(
+                    SettingsOptionPill(
+                        label = stringResource(R.string.settings_density_spacious),
                         selected = settings.gridDensity == GridDensity.SPACIOUS,
-                        onClick = { onSetGridDensity(GridDensity.SPACIOUS) },
-                        label = { Text(stringResource(R.string.settings_density_spacious)) },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("density_spacious")
+                        isSubFocused = isFocused && settings.gridDensity == GridDensity.SPACIOUS,
+                        onClick = {
+                            navigator?.focusRowById("grid_density")
+                            onSetGridDensity(GridDensity.SPACIOUS)
+                        },
+                        modifier = Modifier.testTag("density_spacious")
                     )
                 }
             }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        SettingsDivider()
 
         // 5. Show Hidden Games
-        SettingsRowContainer(rowId = "show_hidden_games") { _, _, _ ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Show Hidden Games",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        text = "Reveal games hidden from your library so you can play or unhide them.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Switch(
-                    checked = settings.showHiddenGames,
-                    onCheckedChange = onSetShowHiddenGames,
-                    modifier = Modifier.testTag("settings_show_hidden_switch")
-                )
-            }
-        }
+        SettingsFlatSwitchRow(
+            rowId = "show_hidden_games",
+            title = "Show Hidden Games",
+            subtitle = "Reveal games hidden from your library so you can play or unhide them.",
+            checked = settings.showHiddenGames,
+            onCheckedChange = onSetShowHiddenGames,
+            switchTestTag = "settings_show_hidden_switch"
+        )
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        SettingsDivider()
+        SettingsSubsectionHeader("Top-Bar Page Visibility")
 
         // 6. Optional Top-Bar Page Visibility Toggles (Apps, Cloud, Trophies, Downloads)
-        SettingsRowContainer(rowId = "show_apps_page") { _, _, _ ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Android,
-                        contentDescription = null,
-                        tint = com.example.ui.theme.AndroidGreen,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Column {
-                        Text(
-                            text = "Show Android Apps Page",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = "Show the dedicated Apps tab in the top bar (hide if you prefer Home's Favorite Apps widget)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Switch(
-                    checked = settings.showAppsPage,
-                    onCheckedChange = onSetShowAppsPage,
-                    modifier = Modifier.testTag("settings_show_apps_switch")
+        SettingsFlatSwitchRow(
+            rowId = "show_apps_page",
+            title = "Show Android Apps Page",
+            subtitle = "Show the dedicated Apps tab in the top bar (hide if you prefer Home's Favorite Apps widget)",
+            checked = settings.showAppsPage,
+            onCheckedChange = onSetShowAppsPage,
+            switchTestTag = "settings_show_apps_switch",
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Default.Android,
+                    contentDescription = null,
+                    tint = SettingsAccent,
+                    modifier = Modifier.size(19.dp)
                 )
             }
-        }
+        )
 
-        SettingsRowContainer(rowId = "show_cloud_page") { _, _, _ ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Cloud,
-                        contentDescription = null,
-                        tint = CloudEmerald,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Column {
-                        Text(
-                            text = stringResource(R.string.settings_show_cloud_title),
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_show_cloud_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Switch(
-                    checked = settings.showCloudPage,
-                    onCheckedChange = onSetShowCloudPage,
-                    modifier = Modifier.testTag("settings_show_cloud_switch")
+        SettingsFlatSwitchRow(
+            rowId = "show_cloud_page",
+            title = stringResource(R.string.settings_show_cloud_title),
+            subtitle = stringResource(R.string.settings_show_cloud_desc),
+            checked = settings.showCloudPage,
+            onCheckedChange = onSetShowCloudPage,
+            switchTestTag = "settings_show_cloud_switch",
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Default.Cloud,
+                    contentDescription = null,
+                    tint = SettingsAccent,
+                    modifier = Modifier.size(19.dp)
                 )
             }
-        }
+        )
 
-        SettingsRowContainer(rowId = "show_trophies_page") { _, _, _ ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.EmojiEvents,
-                        contentDescription = null,
-                        tint = HardcoreGold,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Column {
-                        Text(
-                            text = stringResource(R.string.settings_show_trophies_title),
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_show_trophies_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Switch(
-                    checked = settings.showTrophiesPage,
-                    onCheckedChange = onSetShowTrophiesPage,
-                    modifier = Modifier.testTag("settings_show_trophies_switch")
+        SettingsFlatSwitchRow(
+            rowId = "show_trophies_page",
+            title = stringResource(R.string.settings_show_trophies_title),
+            subtitle = stringResource(R.string.settings_show_trophies_desc),
+            checked = settings.showTrophiesPage,
+            onCheckedChange = onSetShowTrophiesPage,
+            switchTestTag = "settings_show_trophies_switch",
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Default.EmojiEvents,
+                    contentDescription = null,
+                    tint = SettingsAccent,
+                    modifier = Modifier.size(19.dp)
                 )
             }
-        }
+        )
 
-        SettingsRowContainer(rowId = "show_downloads_page") { _, _, _ ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Download,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Column {
-                        Text(
-                            text = "Show Downloads Page",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = "Show the Downloads manager tab in the top bar (hide if you don't queue Cloud ROM downloads)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Switch(
-                    checked = settings.showDownloadsPage,
-                    onCheckedChange = onSetShowDownloadsPage,
-                    modifier = Modifier.testTag("settings_show_downloads_switch")
+        SettingsFlatSwitchRow(
+            rowId = "show_downloads_page",
+            title = "Show Downloads Page",
+            subtitle = "Show the Downloads manager tab in the top bar (hide if you don't queue Cloud ROM downloads)",
+            checked = settings.showDownloadsPage,
+            onCheckedChange = onSetShowDownloadsPage,
+            switchTestTag = "settings_show_downloads_switch",
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Default.Download,
+                    contentDescription = null,
+                    tint = SettingsAccent,
+                    modifier = Modifier.size(19.dp)
                 )
             }
-        }
+        )
     }
 }
 
@@ -578,85 +560,71 @@ internal fun ControllerAudioSettingsCard(
     onSetSmoothRepeatScroll: (Boolean) -> Unit,
     onSetAnalogDeadzone: (Float) -> Unit
 ) {
+    val navigator = LocalSettingsNavigator.current
+
     SettingsCard(
         title = "Controller, Haptics & Audio",
         icon = {
             Icon(
                 Icons.Default.Gamepad,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
+                tint = SettingsAccent
             )
         }
     ) {
-        SettingsRowContainer(rowId = "button_layout") { _, _, _ ->
+        SettingsRowContainer(rowId = "button_layout") { isFocused, _, _ ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = stringResource(R.string.settings_button_layout_title),
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = TextPrimary
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    FilterChip(
+                    SettingsOptionPill(
+                        label = stringResource(R.string.settings_button_nintendo),
                         selected = settings.buttonLayout == FaceButtonLayout.NINTENDO,
-                        onClick = { onSetButtonLayout(FaceButtonLayout.NINTENDO) },
-                        label = { Text(stringResource(R.string.settings_button_nintendo)) },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("button_layout_nintendo")
+                        isSubFocused = isFocused && settings.buttonLayout == FaceButtonLayout.NINTENDO,
+                        onClick = {
+                            navigator?.focusRowById("button_layout")
+                            onSetButtonLayout(FaceButtonLayout.NINTENDO)
+                        },
+                        modifier = Modifier.testTag("button_layout_nintendo")
                     )
-                    FilterChip(
+                    SettingsOptionPill(
+                        label = stringResource(R.string.settings_button_xbox),
                         selected = settings.buttonLayout == FaceButtonLayout.XBOX,
-                        onClick = { onSetButtonLayout(FaceButtonLayout.XBOX) },
-                        label = { Text(stringResource(R.string.settings_button_xbox)) },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("button_layout_xbox")
+                        isSubFocused = isFocused && settings.buttonLayout == FaceButtonLayout.XBOX,
+                        onClick = {
+                            navigator?.focusRowById("button_layout")
+                            onSetButtonLayout(FaceButtonLayout.XBOX)
+                        },
+                        modifier = Modifier.testTag("button_layout_xbox")
                     )
                 }
             }
         }
 
-        SettingsRowContainer(rowId = "swap_ab_signals") { _, _, _ ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.SwapHoriz,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Column {
-                        Text(
-                            text = stringResource(R.string.settings_swap_ab_signals_title),
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_swap_ab_signals_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Switch(
-                    checked = settings.swapPhysicalAbSignals,
-                    onCheckedChange = onSetSwapPhysicalAbSignals,
-                    modifier = Modifier.testTag("settings_swap_ab_signals_switch")
+        SettingsFlatSwitchRow(
+            rowId = "swap_ab_signals",
+            title = stringResource(R.string.settings_swap_ab_signals_title),
+            subtitle = stringResource(R.string.settings_swap_ab_signals_desc),
+            checked = settings.swapPhysicalAbSignals,
+            onCheckedChange = onSetSwapPhysicalAbSignals,
+            switchTestTag = "settings_swap_ab_signals_switch",
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Default.SwapHoriz,
+                    contentDescription = null,
+                    tint = SettingsAccent,
+                    modifier = Modifier.size(18.dp)
                 )
             }
-        }
+        )
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        SettingsDivider()
 
         // Analog Stick Deadzone Stepper (0.10 .. 0.45 in 0.05 increments)
         SettingsRowContainer(rowId = "analog_deadzone") { _, _, _ ->
@@ -665,15 +633,16 @@ internal fun ControllerAudioSettingsCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = "Left Stick Deadzone",
-                        style = MaterialTheme.typography.titleMedium
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = TextPrimary
                     )
                     Text(
                         text = "Prevents stick drift while navigating consoles and posters (${(settings.analogDeadzone * 100).roundToInt()}%).",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = TextSecondary
                     )
                 }
                 Row(
@@ -682,25 +651,35 @@ internal fun ControllerAudioSettingsCard(
                 ) {
                     FilledTonalIconButton(
                         onClick = {
+                            navigator?.focusRowById("analog_deadzone")
                             val next = ((settings.analogDeadzone - 0.05f) * 20f).roundToInt() / 20f
                             onSetAnalogDeadzone(next.coerceIn(0.10f, 0.45f))
                         },
                         enabled = settings.analogDeadzone > 0.11f,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = SlateElevated,
+                            contentColor = TextPrimary
+                        ),
                         modifier = Modifier.testTag("deadzone_minus_button")
                     ) {
                         Icon(Icons.Default.Remove, contentDescription = "Decrease deadzone")
                     }
                     Text(
                         text = String.format(Locale.US, "%.2f", settings.analogDeadzone),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = SettingsAccent
                     )
                     FilledTonalIconButton(
                         onClick = {
+                            navigator?.focusRowById("analog_deadzone")
                             val next = ((settings.analogDeadzone + 0.05f) * 20f).roundToInt() / 20f
                             onSetAnalogDeadzone(next.coerceIn(0.10f, 0.45f))
                         },
                         enabled = settings.analogDeadzone < 0.44f,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = SlateElevated,
+                            contentColor = TextPrimary
+                        ),
                         modifier = Modifier.testTag("deadzone_plus_button")
                     ) {
                         Icon(Icons.Default.Add, contentDescription = "Increase deadzone")
@@ -709,108 +688,52 @@ internal fun ControllerAudioSettingsCard(
             }
         }
 
-        SettingsRowContainer(rowId = "smooth_repeat") { _, _, _ ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "3-Stage Smooth Repeat Scroll",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        text = "Hold D-pad or stick to ramp from 220ms hold to medium, then turbo scrolling.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Switch(
-                    checked = settings.smoothRepeatScroll,
-                    onCheckedChange = onSetSmoothRepeatScroll,
-                    modifier = Modifier.testTag("settings_smooth_repeat_switch")
+        SettingsFlatSwitchRow(
+            rowId = "smooth_repeat",
+            title = "3-Stage Smooth Repeat Scroll",
+            subtitle = "Hold D-pad or stick to ramp from 220ms hold to medium, then turbo scrolling.",
+            checked = settings.smoothRepeatScroll,
+            onCheckedChange = onSetSmoothRepeatScroll,
+            switchTestTag = "settings_smooth_repeat_switch"
+        )
+
+        SettingsDivider()
+
+        SettingsFlatSwitchRow(
+            rowId = "focus_haptics",
+            title = stringResource(R.string.settings_haptics_title),
+            subtitle = "Rate-limited focus ticks, crisp confirm clicks, favorite pulse, and row-edge boundary thuds.",
+            checked = settings.focusHapticsEnabled,
+            onCheckedChange = onSetFocusHaptics,
+            switchTestTag = "settings_haptics_switch"
+        )
+
+        SettingsFlatSwitchRow(
+            rowId = "ui_sounds",
+            title = "UI Navigation Sound Effects",
+            subtitle = "Subtle handheld clicks when moving focus, launching games, or hitting grid edges.",
+            checked = settings.uiSoundsEnabled,
+            onCheckedChange = onSetUiSoundsEnabled,
+            switchTestTag = "settings_ui_sounds_switch",
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                    contentDescription = null,
+                    tint = SettingsAccent,
+                    modifier = Modifier.size(18.dp)
                 )
             }
-        }
+        )
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-
-        SettingsRowContainer(rowId = "focus_haptics") { _, _, _ ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.settings_haptics_title),
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        text = "Rate-limited focus ticks, crisp confirm clicks, favorite pulse, and row-edge boundary thuds.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Switch(
-                    checked = settings.focusHapticsEnabled,
-                    onCheckedChange = onSetFocusHaptics,
-                    modifier = Modifier.testTag("settings_haptics_switch")
-                )
-            }
-        }
-
-        SettingsRowContainer(rowId = "ui_sounds") { _, _, _ ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Column {
-                        Text(
-                            text = "UI Navigation Sound Effects",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = "Subtle handheld clicks when moving focus, launching games, or hitting grid edges.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Switch(
-                    checked = settings.uiSoundsEnabled,
-                    onCheckedChange = onSetUiSoundsEnabled,
-                    modifier = Modifier.testTag("settings_ui_sounds_switch")
-                )
-            }
-        }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+        SettingsDivider()
 
         // Opt-in Controller Input Tester (activates live gamepad diagram on Companion Deck)
-        val navigator = LocalSettingsNavigator.current
         SideEffect {
             navigator?.registerAction("controller_tester", 0) {
                 onToggleControllerTestCapturing(!isControllerTestCapturing)
             }
         }
-        SettingsRowContainer(rowId = "controller_tester") { _, _, _ ->
+        SettingsRowContainer(rowId = "controller_tester") { isFocused, _, _ ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -818,19 +741,20 @@ internal fun ControllerAudioSettingsCard(
             ) {
                 Row(
                     modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Default.Gamepad,
                         contentDescription = null,
-                        tint = if (isControllerTestCapturing) CloudEmerald else MaterialTheme.colorScheme.primary,
+                        tint = if (isControllerTestCapturing) CloudEmerald else SettingsAccent,
                         modifier = Modifier.size(18.dp)
                     )
-                    Column {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = "Controller Input Tester",
-                            style = MaterialTheme.typography.titleMedium
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = TextPrimary
                         )
                         Text(
                             text = if (isControllerTestCapturing) {
@@ -839,45 +763,32 @@ internal fun ControllerAudioSettingsCard(
                                 "Open the live button and analog stick diagnostic view on the companion screen."
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = TextSecondary
                         )
                     }
                 }
                 Spacer(modifier = Modifier.width(10.dp))
-                if (isControllerTestCapturing) {
-                    Button(
-                        onClick = { onToggleControllerTestCapturing(false) },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("settings_controller_tester_button")
-                    ) {
-                        Text("Stop Test")
-                    }
-                } else {
-                    FilledTonalButton(
-                        onClick = { onToggleControllerTestCapturing(true) },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("settings_controller_tester_button")
-                    ) {
-                        Text("Start Test")
-                    }
-                }
+                SettingsActionButton(
+                    label = if (isControllerTestCapturing) "Stop Test" else "Start Test",
+                    style = if (isControllerTestCapturing) SettingsActionButtonStyle.PRIMARY else SettingsActionButtonStyle.SECONDARY,
+                    isSubFocused = isFocused,
+                    onClick = {
+                        navigator?.focusRowById("controller_tester")
+                        onToggleControllerTestCapturing(!isControllerTestCapturing)
+                    },
+                    modifier = Modifier.testTag("settings_controller_tester_button")
+                )
             }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+        SettingsDivider()
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SettingsSubsectionHeader("Controller Shortcuts")
             Text(
-                text = "Revamped Controller Shortcuts",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = "• LB / RB: Switch Pages   • L2 / R2: A–Z Jump / Android Page / Emulator Filter\n• Tap Y: Search   • Hold Y (400ms): Favorite Game / Pin App\n• Tap X: Context Action (Collections / Scan / Sort / Hide / Sync / Clear / Reset)   • Hold X: Swap Screens\n• Tap START: Quick Settings Blade   • Hold START: Game Quick Actions / Page Tools   • SELECT: Randomizer",
+                text = "• LB / RB: Switch Pages & Top Pills   • L2 / R2: A–Z Jump / Android Page / Emulator Filter\n• Tap Y: Search   • Hold Y (400ms): Favorite Game / Pin App\n• Tap X: Context Action (Collections / Scan / Sort / Hide / Sync / Clear / Reset)   • Hold X: Swap Screens\n• Tap START: Quick Settings Blade   • Hold START: Game Quick Actions / Page Tools   • SELECT: Randomizer",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = TextSecondary
             )
         }
     }

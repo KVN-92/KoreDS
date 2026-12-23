@@ -51,12 +51,21 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.launcher.EmulatorInventorySnapshot
+import com.example.feature.settings.SettingsActionButton
+import com.example.feature.settings.SettingsActionButtonStyle
 import com.example.feature.shell.GridNavEvent
+import com.example.ui.components.KoreConsoleIconPill
+import com.example.ui.components.KoreConsoleTokens
 import com.example.ui.components.KoreDialog
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.KoreAmber
-import com.example.ui.theme.KoreCyan
+import com.example.ui.theme.LocalKoreOsTheme
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 import com.example.util.HapticHelper
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 
@@ -79,6 +88,7 @@ fun EmulatorInspectorDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val osAccent = LocalKoreOsTheme.current.accent
     val listState = rememberLazyListState()
     // 0 = Rescan Now, 1 = Close (default safe highlight)
     var focusedFooterButton by remember { mutableIntStateOf(1) }
@@ -130,13 +140,20 @@ fun EmulatorInspectorDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        val modalShape = RoundedCornerShape(20.dp)
         Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.5.dp, KoreCyan.copy(alpha = 0.6f)),
+            shape = modalShape,
+            color = Color.Transparent,
+            border = BorderStroke(1.2.dp, osAccent.copy(alpha = 0.55f)),
             modifier = Modifier
                 .fillMaxWidth(0.94f)
                 .widthIn(max = 680.dp)
+                .clip(modalShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(KoreConsoleTokens.ModalTop, KoreConsoleTokens.ModalBottom)
+                    )
+                )
                 .testTag("emulator_inspector_dialog")
         ) {
             Column(
@@ -153,27 +170,26 @@ fun EmulatorInspectorDialog(
                         Text(
                             text = "Installed Emulators & RetroArch Inspector",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary
                         )
                         Text(
                             text = "${inventory.installedStandalone.size} standalone • ${inventory.installedRetroArch.size} RetroArch build(s) • ${inventory.detectedCores.size} core(s) detected",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = TextSecondary
                         )
                     }
-                    IconButton(
+                    KoreConsoleIconPill(
+                        icon = Icons.Default.Close,
+                        contentDescription = "Close inspector",
                         onClick = onDismiss,
+                        accentColor = osAccent,
                         modifier = Modifier.testTag("inspector_close_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close inspector"
-                        )
-                    }
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                 Spacer(modifier = Modifier.height(8.dp))
 
                 LazyColumn(
@@ -190,7 +206,7 @@ fun EmulatorInspectorDialog(
                             text = "RETROARCH INSTALLATIONS (${inventory.installedRetroArch.size})",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = KoreCyan
+                            color = osAccent
                         )
                     }
                     if (inventory.installedRetroArch.isEmpty()) {
@@ -199,9 +215,10 @@ fun EmulatorInspectorDialog(
                         }
                     } else {
                         items(inventory.installedRetroArch, key = { it.variant.packageName }) { ra ->
+                            val cardShape = RoundedCornerShape(12.dp)
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                shape = cardShape,
+                                color = KoreConsoleTokens.GlassTop.copy(alpha = 0.80f),
                                 border = BorderStroke(1.dp, CloudEmerald.copy(alpha = 0.4f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -220,6 +237,7 @@ fun EmulatorInspectorDialog(
                                             text = "${ra.variant.displayName} (${ra.variant.packageName})",
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.SemiBold,
+                                            color = TextPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -228,12 +246,12 @@ fun EmulatorInspectorDialog(
                                     Text(
                                         text = "Config: ${ra.configFilePath ?: "Not readable (Scoped Storage)"}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = TextSecondary
                                     )
                                     Text(
                                         text = "Cores Dir: ${ra.coreDirectoryPath ?: "Private /data/data (use playlists/config/manual)"}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = TextSecondary
                                     )
                                 }
                             }
@@ -258,7 +276,8 @@ fun EmulatorInspectorDialog(
                         items(inventory.detectedCores, key = { "insp_core_${it.coreFileName}" }) { core ->
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                color = KoreConsoleTokens.GlassTop.copy(alpha = 0.72f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -273,13 +292,14 @@ fun EmulatorInspectorDialog(
                                             text = core.displayName,
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Medium,
+                                            color = TextPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
                                             text = "${core.coreFileName} • ${core.source}",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = TextSecondary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -288,7 +308,7 @@ fun EmulatorInspectorDialog(
                                         Text(
                                             text = core.consoleSlugs.take(3).joinToString("/") { it.uppercase() },
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = KoreCyan,
+                                            color = osAccent,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
@@ -303,7 +323,7 @@ fun EmulatorInspectorDialog(
                             text = "INSTALLED STANDALONE EMULATORS (${inventory.installedStandalone.size})",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = KoreCyan,
+                            color = osAccent,
                             modifier = Modifier.padding(top = 6.dp)
                         )
                     }
@@ -315,7 +335,8 @@ fun EmulatorInspectorDialog(
                         items(inventory.installedStandalone, key = { "insp_sa_${it.preset.id}" }) { sa ->
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                color = KoreConsoleTokens.GlassTop.copy(alpha = 0.72f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -336,13 +357,14 @@ fun EmulatorInspectorDialog(
                                             text = sa.preset.displayName,
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.SemiBold,
+                                            color = TextPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
                                             text = "${sa.installedPackageName} • Recipe: ${sa.preset.launchRecipe.name}",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = TextSecondary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -367,36 +389,30 @@ fun EmulatorInspectorDialog(
                     val rescanHighlighted = focusedFooterButton == 0
                     val closeHighlighted = focusedFooterButton == 1
 
-                    OutlinedButton(
-                        onClick = onRescanNow,
+                    SettingsActionButton(
+                        label = if (isScanning) "Scanning…" else "Rescan Now",
+                        icon = Icons.Default.Refresh,
+                        style = SettingsActionButtonStyle.SECONDARY,
                         enabled = !isScanning,
-                        border = BorderStroke(
-                            width = if (rescanHighlighted) 2.dp else 1.dp,
-                            color = if (rescanHighlighted) KoreCyan else MaterialTheme.colorScheme.outline
-                        ),
+                        isSubFocused = rescanHighlighted,
+                        accentColor = osAccent,
+                        onClick = onRescanNow,
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 48.dp)
+                            .height(42.dp)
                             .testTag("inspector_rescan_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isScanning) "Scanning…" else "Rescan Now")
-                    }
-                    Button(
+                    )
+                    SettingsActionButton(
+                        label = "Close",
+                        style = SettingsActionButtonStyle.PRIMARY,
+                        isSubFocused = closeHighlighted,
+                        accentColor = osAccent,
                         onClick = onDismiss,
-                        border = if (closeHighlighted) BorderStroke(2.5.dp, Color.White) else null,
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 48.dp)
+                            .height(42.dp)
                             .testTag("inspector_done_button")
-                    ) {
-                        Text("Close", fontWeight = FontWeight.Bold)
-                    }
+                    )
                 }
             }
         }
@@ -407,13 +423,14 @@ fun EmulatorInspectorDialog(
 private fun InspectorEmptyCard(message: String) {
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = KoreConsoleTokens.GlassTop.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Text(
             text = message,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = TextSecondary,
             modifier = Modifier.padding(10.dp)
         )
     }
@@ -435,6 +452,7 @@ fun SafeConfirmActionDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val osAccent = LocalKoreOsTheme.current.accent
     // 0 = Cancel (safe initial focus), 1 = Confirm destructive action
     var selectedActionIndex by remember { mutableIntStateOf(0) }
 
@@ -471,12 +489,19 @@ fun SafeConfirmActionDialog(
     }
 
     KoreDialog(onDismissRequest = onDismiss) {
+        val modalShape = RoundedCornerShape(18.dp)
         Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = modalShape,
+            color = Color.Transparent,
             border = BorderStroke(1.5.dp, KoreAmber.copy(alpha = 0.65f)),
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(modalShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(KoreConsoleTokens.ModalTop, KoreConsoleTokens.ModalBottom)
+                    )
+                )
                 .testTag("${testTagPrefix}_dialog")
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
@@ -493,14 +518,15 @@ fun SafeConfirmActionDialog(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
                     )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = message,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = TextSecondary
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 Row(
@@ -510,19 +536,17 @@ fun SafeConfirmActionDialog(
                     val cancelFocused = selectedActionIndex == 0
                     val confirmFocused = selectedActionIndex == 1
 
-                    OutlinedButton(
+                    SettingsActionButton(
+                        label = "Cancel",
+                        style = SettingsActionButtonStyle.SECONDARY,
+                        isSubFocused = cancelFocused,
+                        accentColor = osAccent,
                         onClick = onDismiss,
-                        border = BorderStroke(
-                            width = if (cancelFocused) 2.5.dp else 1.dp,
-                            color = if (cancelFocused) Color.White else MaterialTheme.colorScheme.outline
-                        ),
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 48.dp)
+                            .height(42.dp)
                             .testTag("${testTagPrefix}_cancel_button")
-                    ) {
-                        Text("Cancel", fontWeight = FontWeight.Bold)
-                    }
+                    )
                     Button(
                         onClick = {
                             onConfirm()
@@ -533,9 +557,10 @@ fun SafeConfirmActionDialog(
                             contentColor = Color.Black
                         ),
                         border = if (confirmFocused) BorderStroke(2.5.dp, Color.White) else null,
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 48.dp)
+                            .height(42.dp)
                             .testTag("${testTagPrefix}_confirm_button")
                     ) {
                         Text(confirmLabel, fontWeight = FontWeight.Bold)

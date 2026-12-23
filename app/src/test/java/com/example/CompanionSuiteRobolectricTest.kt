@@ -1,6 +1,8 @@
 package com.example
 
 import android.view.KeyEvent
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -9,12 +11,15 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.example.data.local.FaceButtonLayout
 import com.example.data.local.GameEntity
 import com.example.data.local.RommAuthMode
 import com.example.data.local.UserSettings
+import com.example.data.remote.RaAchievementItem
 import com.example.feature.gamecompanion.CompanionPlaystylePreset
 import com.example.feature.gamecompanion.CompanionSpeedrunWidget
+import com.example.feature.gamecompanion.CompanionTrophiesWidget
 import com.example.feature.gamecompanion.CompanionTweaksConfig
 import com.example.feature.gamecompanion.GameCompanionDeck
 import com.example.feature.gamecompanion.GameCompanionProfile
@@ -36,6 +41,7 @@ import com.example.feature.gamecompanion.SpeedrunShortcutBinding
 import com.example.feature.gamecompanion.SpeedrunShortcutsConfig
 import com.example.feature.gamecompanion.SpeedrunSplit
 import com.example.feature.gamecompanion.SpeedrunTweaks
+import com.example.feature.gamecompanion.TrophiesTweaks
 import com.example.feature.gamecompanion.WalkthroughSearchEngine
 import com.example.system.SystemPermissionState
 import com.example.system.SystemPermissionsManager
@@ -242,52 +248,59 @@ class CompanionSuiteRobolectricTest {
 
         composeRule.setContent {
             KoreDSTheme {
-                GameCompanionSettingsCard(
-                    settings = settings,
-                    permissionState = SystemPermissionState(),
-                    permissionsManager = permissionsManager,
-                    allGames = listOf(sampleGame()),
-                    companionState = GameCompanionUiState(
-                        studioSelectedGameId = "snes::sm",
-                        shortcutCapture = ShortcutCaptureUiState(
-                            pendingConflict = conflict,
-                            isExternalKeyboardConnected = true
-                        )
-                    ),
-                    inlineFeedback = null,
-                    onSetPersistentOverlay = {},
-                    onSelectStudioGame = {},
-                    onToggleWidget = { _, _ -> },
-                    onMoveWidget = { _, _, _ -> },
-                    onCopyLayout = { _, _, _ -> },
-                    onResetGameToHomeOnly = {},
-                    onOpenLivePreview = {},
-                    onUpdateGlobalTweaks = {},
-                    onApplyPlaystylePreset = { appliedPreset = it },
-                    onResetTweaksCategory = {},
-                    onUpdateShortcutsConfig = {},
-                    onStartShortcutCapture = {},
-                    onCancelShortcutCapture = {},
-                    onFeedCapturedToken = {},
-                    onCommitCapturedShortcut = {},
-                    onSaveConflictingShortcutAnyway = { savedConflictAnyway = true },
-                    onDismissShortcutConflict = {},
-                    onClearShortcutBinding = {}
-                )
+                androidx.compose.foundation.layout.Column(
+                    modifier = androidx.compose.ui.Modifier.verticalScroll(
+                        androidx.compose.foundation.rememberScrollState()
+                    )
+                ) {
+                    GameCompanionSettingsCard(
+                        settings = settings,
+                        permissionState = SystemPermissionState(),
+                        permissionsManager = permissionsManager,
+                        allGames = listOf(sampleGame()),
+                        companionState = GameCompanionUiState(
+                            studioSelectedGameId = "snes::sm",
+                            shortcutCapture = ShortcutCaptureUiState(
+                                pendingConflict = conflict,
+                                isExternalKeyboardConnected = true
+                            )
+                        ),
+                        inlineFeedback = null,
+                        onSetPersistentOverlay = {},
+                        onSelectStudioGame = {},
+                        onToggleWidget = { _, _ -> },
+                        onMoveWidget = { _, _, _ -> },
+                        onCopyLayout = { _, _, _ -> },
+                        onResetGameToHomeOnly = {},
+                        onOpenLivePreview = {},
+                        onUpdateGlobalTweaks = {},
+                        onApplyPlaystylePreset = { appliedPreset = it },
+                        onResetTweaksCategory = {},
+                        onUpdateShortcutsConfig = {},
+                        onStartShortcutCapture = {},
+                        onCancelShortcutCapture = {},
+                        onFeedCapturedToken = {},
+                        onCommitCapturedShortcut = {},
+                        onSaveConflictingShortcutAnyway = { savedConflictAnyway = true },
+                        onDismissShortcutConflict = {},
+                        onClearShortcutBinding = {}
+                    )
+                }
             }
         }
 
         composeRule.waitForIdle()
         // Playstyle preset inside Studio tab
-        composeRule.onNodeWithTag("companion_preset_speedrunner").performClick()
+        composeRule.onNodeWithTag("companion_preset_speedrunner").performScrollTo().performClick()
         assertEquals(CompanionPlaystylePreset.SPEEDRUNNER, appliedPreset)
 
         // Switch top category chip to Speedrun and verify collision warning + Save Anyway
-        composeRule.onNodeWithTag("companion_settings_chip_SPEEDRUN").performClick()
+        composeRule.onNodeWithTag("companion_settings_category_chips").performScrollTo()
+        composeRule.onNodeWithTag("companion_settings_chip_SPEEDRUN").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_speedrun_shortcuts_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("speedrun_shortcut_conflict_warning").assertIsDisplayed()
-        composeRule.onNodeWithTag("speedrun_conflict_save_anyway_button").performClick()
+        composeRule.onNodeWithTag("settings_speedrun_shortcuts_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("speedrun_shortcut_conflict_warning").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("speedrun_conflict_save_anyway_button").performScrollTo().performClick()
         assertTrue(savedConflictAnyway)
     }
 
@@ -351,4 +364,105 @@ class CompanionSuiteRobolectricTest {
         composeRule.onNodeWithTag("companion_per_game_override_switch").performClick()
         assertTrue(overrideEnabled)
     }
+
+    @Test
+    fun companionDeck_splitHomeAndBottomPageIndicatorCyclesWidgets() {
+        composeRule.setContent {
+            KoreDSTheme {
+                GameCompanionDeck(
+                    game = sampleGame(),
+                    profile = sampleProfile(),
+                    sessionElapsedMs = 60_000L,
+                    speedrunState = SpeedrunLiveState(gameId = "snes::sm"),
+                    tweaks = CompanionTweaksConfig.DEFAULT,
+                    isRaConfigured = false,
+                    raAchievements = emptyList(),
+                    isRaRefreshing = false,
+                    activeWalkthroughEngine = WalkthroughSearchEngine.GOOGLE,
+                    installedApps = emptyList(),
+                    effectiveRomsPath = "/storage/emulated/0/KoreDS/ROMs",
+                    isManualOledDimmed = false,
+                    onToggleWidget = {},
+                    onMoveWidget = { _, _ -> },
+                    onResetHomeOnly = {},
+                    onTogglePinAchievement = {},
+                    onRefreshRaNow = {},
+                    onStartSpeedrun = {},
+                    onPauseSpeedrun = {},
+                    onSplitSpeedrun = { null },
+                    onUndoSpeedrunSplit = {},
+                    onRequestResetSpeedrun = {},
+                    onConfirmResetSpeedrun = {},
+                    onDismissResetSpeedrun = {},
+                    onConfirmSavePb = {},
+                    onDeclineSavePb = {},
+                    onAddSpeedrunSplit = {},
+                    onDeleteSpeedrunSplit = {},
+                    onMoveSpeedrunSplit = { _, _ -> },
+                    onNotesChanged = {},
+                    onAppendNoteSnippet = {},
+                    onAddChecklistItem = {},
+                    onToggleChecklistItem = {},
+                    onDeleteChecklistItem = {},
+                    onAddPinnedApp = {},
+                    onRemovePinnedApp = {},
+                    onLaunchAppOnSecondScreen = {},
+                    onSelectWalkthroughEngine = {},
+                    onLaunchUrlOnSecondScreen = {},
+                    onSetManualOledDimmed = {},
+                    onReturnToKoreDs = {}
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("companion_home_tab").assertIsDisplayed()
+        composeRule.onNodeWithTag("companion_home_add_tab_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("companion_home_sleep_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("companion_home_return_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("companion_bottom_page_indicator").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("companion_widget_speedrun").assertIsDisplayed()
+        composeRule.onNodeWithTag("companion_bottom_page_indicator").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("companion_widget_notes").assertIsDisplayed()
+    }
+
+    @Test
+    fun trophiesWidget_collapsibleSearchToggleRevealsInput() {
+        val sampleAchievements = listOf(
+            RaAchievementItem(
+                id = 101,
+                title = "Crateria Clear",
+                description = "Escape Ceres Station",
+                points = 5,
+                badgeUrl = "",
+                unlockedSoftcore = true,
+                unlockedHardcore = true,
+                displayOrder = 1
+            )
+        )
+        composeRule.setContent {
+            KoreDSTheme {
+                CompanionTrophiesWidget(
+                    achievements = sampleAchievements,
+                    pinnedIds = emptySet(),
+                    isRaConfigured = true,
+                    isRefreshing = false,
+                    tweaks = TrophiesTweaks(),
+                    onTogglePin = {},
+                    onRefreshNow = {},
+                    onOpenTweaks = {}
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("companion_widget_trophies").assertIsDisplayed()
+        composeRule.onNodeWithTag("companion_trophies_search_input").assertDoesNotExist()
+        composeRule.onNodeWithTag("companion_trophies_search_toggle").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("companion_trophies_search_input").assertIsDisplayed()
+    }
 }
+

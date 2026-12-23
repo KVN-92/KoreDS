@@ -54,9 +54,8 @@ import com.example.data.scanner.InstalledAppInfo
 import com.example.feature.androidapps.rememberAndroidAppIcon
 import com.example.ui.theme.AndroidGreen
 import com.example.ui.theme.HairlineBorder
-import com.example.ui.theme.KoreCyan
+import com.example.ui.theme.LocalKoreOsTheme
 import com.example.ui.theme.ObsidianDeck
-import com.example.ui.theme.SlateCard
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextSecondary
 
@@ -102,7 +101,7 @@ object UnifiedAppPickerFilter {
 
 /**
  * Reusable inline installed-app picker with search, Android Games vs Utility Apps separation,
- * real app icons, and 48.dp touch targets.
+ * real app icons, and frosted Obsidian Glass controls.
  */
 @Composable
 fun UnifiedAppPickerList(
@@ -111,7 +110,7 @@ fun UnifiedAppPickerList(
     onToggleApp: (InstalledAppInfo, Boolean) -> Unit,
     modifier: Modifier = Modifier,
     defaultFilter: UnifiedAppFilter = UnifiedAppFilter.ALL,
-    accent: Color = AndroidGreen,
+    accent: Color = LocalKoreOsTheme.current.accent,
     selectedBadgeLabel: String = "Added",
     unselectedBadgeLabel: String = "+ Add",
     searchTestTag: String = "unified_app_picker_search",
@@ -167,41 +166,24 @@ fun UnifiedAppPickerList(
                 .testTag(searchTestTag)
         )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            UnifiedAppFilter.entries.forEach { filter ->
-                val countSuffix = when (filter) {
-                    UnifiedAppFilter.ALL -> " (${apps.size})"
-                    UnifiedAppFilter.GAMES -> " ($gameCount)"
-                    UnifiedAppFilter.UTILITY_APPS -> " ($utilityCount)"
-                    UnifiedAppFilter.SELECTED -> " (${selectedPackages.size})"
+        KoreConsoleSegmentedBar(
+            items = UnifiedAppFilter.entries,
+            selectedItem = activeFilter,
+            labelFor = { it.label },
+            countFor = { filter ->
+                when (filter) {
+                    UnifiedAppFilter.ALL -> apps.size
+                    UnifiedAppFilter.GAMES -> gameCount
+                    UnifiedAppFilter.UTILITY_APPS -> utilityCount
+                    UnifiedAppFilter.SELECTED -> selectedPackages.size
                 }
-                val isSelected = activeFilter == filter
-                Surface(
-                    onClick = { activeFilter = filter },
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (isSelected) accent.copy(alpha = 0.22f) else ObsidianDeck,
-                    border = BorderStroke(1.dp, if (isSelected) accent else HairlineBorder),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("unified_app_filter_${filter.name.lowercase()}")
-                ) {
-                    Text(
-                        text = filter.label + countSuffix,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                        ),
-                        color = if (isSelected) accent else TextSecondary,
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
-                    )
-                }
-            }
-        }
+            },
+            testTagFor = { filter -> "unified_app_filter_${filter.name.lowercase()}" },
+            onSelect = { activeFilter = it },
+            accentColor = accent,
+            scrollable = true,
+            modifier = Modifier.fillMaxWidth()
+        )
 
         val listModifier = Modifier
             .fillMaxWidth()
@@ -240,14 +222,14 @@ fun UnifiedAppPickerList(
                     Surface(
                         onClick = { onToggleApp(app, !isSelected) },
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isSelected) accent.copy(alpha = 0.14f) else ObsidianDeck,
+                        color = if (isSelected) accent.copy(alpha = 0.14f) else ObsidianDeck.copy(alpha = 0.72f),
                         border = BorderStroke(
                             1.dp,
-                            if (isSelected) accent.copy(alpha = 0.6f) else HairlineBorder
+                            if (isSelected) accent.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.10f)
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 54.dp)
+                            .heightIn(min = 52.dp)
                             .testTag("unified_app_row_${app.packageName}")
                     ) {
                         Row(
@@ -295,12 +277,12 @@ fun UnifiedAppPickerList(
                                     )
                                     Surface(
                                         shape = RoundedCornerShape(6.dp),
-                                        color = (if (app.isGame) KoreCyan else AndroidGreen).copy(alpha = 0.14f)
+                                        color = (if (app.isGame) accent else AndroidGreen).copy(alpha = 0.14f)
                                     ) {
                                         Text(
                                             text = if (app.isGame) "Game" else "App",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (app.isGame) KoreCyan else AndroidGreen,
+                                            color = if (app.isGame) accent else AndroidGreen,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                         )
                                     }
@@ -347,7 +329,7 @@ fun UnifiedAppPickerList(
 
 /**
  * Full modal dialog wrapper around [UnifiedAppPickerList] for Library Android Games
- * and Home Favorite Apps.
+ * and Home Favorite Apps, rendered inline inside [KoreDialog].
  */
 @Composable
 fun UnifiedAppPickerDialog(
@@ -358,27 +340,48 @@ fun UnifiedAppPickerDialog(
     onToggleApp: (InstalledAppInfo, Boolean) -> Unit,
     onDismiss: () -> Unit,
     defaultFilter: UnifiedAppFilter = UnifiedAppFilter.ALL,
-    accent: Color = AndroidGreen,
+    accent: Color = LocalKoreOsTheme.current.accent,
     selectedBadgeLabel: String = "Added",
     unselectedBadgeLabel: String = "+ Add",
-    maxListHeight: Dp = 380.dp,
+    maxListHeight: Dp = 360.dp,
     testTag: String = "unified_app_picker_dialog"
 ) {
-    Dialog(
+    KoreDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        val shape = RoundedCornerShape(20.dp)
         Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = SlateCard,
-            border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
+            shape = shape,
+            color = Color.Transparent,
+            shadowElevation = 18.dp,
+            border = BorderStroke(
+                width = 1.dp,
+                brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.16f),
+                        accent.copy(alpha = 0.36f),
+                        Color.White.copy(alpha = 0.06f)
+                    )
+                )
+            ),
             modifier = Modifier
-                .fillMaxWidth(0.92f)
+                .fillMaxWidth(0.94f)
                 .widthIn(max = 560.dp)
+                .clip(shape)
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        colors = listOf(
+                            KoreConsoleTokens.ModalTop,
+                            KoreConsoleTokens.ModalBottom
+                        )
+                    ),
+                    shape
+                )
                 .testTag(testTag)
         ) {
             Column(
-                modifier = Modifier.padding(18.dp),
+                modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
@@ -410,9 +413,11 @@ fun UnifiedAppPickerDialog(
                             )
                         }
                     }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
-                    }
+                    KoreConsoleIconPill(
+                        icon = Icons.Default.Close,
+                        contentDescription = "Close",
+                        onClick = onDismiss
+                    )
                 }
 
                 UnifiedAppPickerList(
@@ -430,14 +435,16 @@ fun UnifiedAppPickerDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
-                        Text("Done", color = accent, fontWeight = FontWeight.Bold)
-                    }
+                    KoreConsolePill(
+                        label = "Done",
+                        selected = true,
+                        accentColor = accent,
+                        height = 34.dp,
+                        onClick = onDismiss
+                    )
                 }
             }
         }
     }
 }
+

@@ -45,6 +45,15 @@ enum class LandscapeTopBarMode(val label: String) {
     ALWAYS_AUTO_HIDE("Always Auto-Hide")
 }
 
+enum class OsThemeAccent(val id: String, val label: String, val colorHex: Long) {
+    CYAN("cyan", "Cyan", 0xFF00E5FF),
+    LAVENDER("lavender", "Lavender", 0xFFC084FC),
+    INDIGO("indigo", "Indigo", 0xFF818CF8),
+    EMERALD("emerald", "Emerald", 0xFF10B981),
+    GOLD("gold", "Gold", 0xFFFFB800),
+    CRIMSON("crimson", "Crimson", 0xFFFF4D6D)
+}
+
 const val DEFAULT_GITHUB_REPO = "KVN-92/KoreDS"
 
 data class UserSettings(
@@ -103,7 +112,10 @@ data class UserSettings(
     val pendingWhatsNewNotes: String = "",
     val companionTweaksJson: String = "",
     val speedrunShortcutsJson: String = "",
-    val homeHubConfigJson: String = ""
+    val homeHubConfigJson: String = "",
+    val osThemeAccent: OsThemeAccent = OsThemeAccent.CYAN,
+    val atmosphericBackdropEnabled: Boolean = true,
+    val reduceMotion: Boolean = false
 ) {
     val effectiveRomsPath: String
         get() = if (useCustomRomsPath && rootRomsPath.isNotBlank()) {
@@ -217,6 +229,9 @@ class KorePreferences(private val context: Context) {
         val COMPANION_TWEAKS_JSON = stringPreferencesKey("companion_tweaks_json")
         val SPEEDRUN_SHORTCUTS_JSON = stringPreferencesKey("speedrun_shortcuts_json")
         val HOME_HUB_CONFIG_JSON = stringPreferencesKey("home_hub_config_json")
+        val OS_THEME_ACCENT = stringPreferencesKey("os_theme_accent")
+        val ATMOSPHERIC_BACKDROP_ENABLED = booleanPreferencesKey("atmospheric_backdrop_enabled")
+        val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
     }
 
     private fun defaultWorkspaceRootPath(): String {
@@ -326,7 +341,12 @@ class KorePreferences(private val context: Context) {
             pendingWhatsNewNotes = prefs[Keys.PENDING_WHATS_NEW_NOTES] ?: "",
             companionTweaksJson = prefs[Keys.COMPANION_TWEAKS_JSON] ?: "",
             speedrunShortcutsJson = prefs[Keys.SPEEDRUN_SHORTCUTS_JSON] ?: "",
-            homeHubConfigJson = prefs[Keys.HOME_HUB_CONFIG_JSON] ?: ""
+            homeHubConfigJson = prefs[Keys.HOME_HUB_CONFIG_JSON] ?: "",
+            osThemeAccent = runCatching {
+                OsThemeAccent.valueOf(prefs[Keys.OS_THEME_ACCENT] ?: OsThemeAccent.CYAN.name)
+            }.getOrDefault(OsThemeAccent.CYAN),
+            atmosphericBackdropEnabled = prefs[Keys.ATMOSPHERIC_BACKDROP_ENABLED] ?: true,
+            reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false
         )
     }
 
@@ -489,6 +509,18 @@ class KorePreferences(private val context: Context) {
 
     suspend fun setSpeedrunSplitHaptics(enabled: Boolean) {
         context.koreDataStore.edit { it[Keys.SPEEDRUN_SPLIT_HAPTICS] = enabled }
+    }
+
+    suspend fun setOsThemeAccent(accent: OsThemeAccent) {
+        context.koreDataStore.edit { it[Keys.OS_THEME_ACCENT] = accent.name }
+    }
+
+    suspend fun setAtmosphericBackdropEnabled(enabled: Boolean) {
+        context.koreDataStore.edit { it[Keys.ATMOSPHERIC_BACKDROP_ENABLED] = enabled }
+    }
+
+    suspend fun setReduceMotion(enabled: Boolean) {
+        context.koreDataStore.edit { it[Keys.REDUCE_MOTION] = enabled }
     }
 
     suspend fun applyRestoredNonSecretSettings(

@@ -758,8 +758,8 @@ private fun PendingLibraryChangeBanner(
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
+        color = com.example.ui.components.KoreConsoleTokens.GlassTop.copy(alpha = 0.86f),
+        border = BorderStroke(1.dp, com.example.ui.theme.LocalKoreOsTheme.current.accent.copy(alpha = 0.45f)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("pending_library_change_banner")
@@ -767,15 +767,15 @@ private fun PendingLibraryChangeBanner(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Icon(
                 imageVector = Icons.Default.NewReleases,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
+                tint = com.example.ui.theme.LocalKoreOsTheme.current.accent,
+                modifier = Modifier.size(18.dp)
             )
             Text(
                 text = when (prompt) {
@@ -788,27 +788,27 @@ private fun PendingLibraryChangeBanner(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            FilledTonalButton(
+            com.example.ui.components.KoreConsolePill(
+                label = when (prompt) {
+                    is PendingLibraryChangePrompt.NewRomsDetected -> "Scan Now"
+                    is PendingLibraryChangePrompt.NewUpdateApkDetected -> "Install"
+                },
+                selected = true,
+                height = 30.dp,
                 onClick = {
                     when (prompt) {
                         is PendingLibraryChangePrompt.NewRomsDetected -> onScanNow()
                         is PendingLibraryChangePrompt.NewUpdateApkDetected -> onInstallApk(prompt.apkFilePath)
                     }
-                },
-                modifier = Modifier.heightIn(min = 48.dp)
-            ) {
-                Text(
-                    text = when (prompt) {
-                        is PendingLibraryChangePrompt.NewRomsDetected -> "Scan Now"
-                        is PendingLibraryChangePrompt.NewUpdateApkDetected -> "Install"
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            IconButton(onClick = onDismiss) {
-                Icon(Icons.Default.Close, contentDescription = "Dismiss prompt", modifier = Modifier.size(18.dp))
-            }
+                }
+            )
+            com.example.ui.components.KoreConsoleIconPill(
+                icon = Icons.Default.Close,
+                contentDescription = "Dismiss prompt",
+                size = 28.dp,
+                iconSize = 15.dp,
+                onClick = onDismiss
+            )
         }
     }
 }
@@ -831,117 +831,123 @@ private fun SingleScreenConsoleToolbar(
     onCancelScrape: () -> Unit
 ) {
     val isListening = voiceSearchState is VoiceSearchState.Listening
+    val osAccent = com.example.ui.theme.LocalKoreOsTheme.current.accent
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = com.example.ui.components.KoreConsoleTokens.GlassTop.copy(alpha = 0.72f),
+            border = BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.10f)),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Library",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (totalIndexedGames > 0) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 38.dp)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
-                        text = "$totalIndexedGames Games • Press Y to search",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = "Library",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                }
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                KoreCompactSearchToggleButton(
-                    isExpanded = isSearchExpanded,
-                    hasActiveQuery = searchQuery.isNotBlank(),
-                    onToggle = onToggleSearchExpanded,
-                    testTag = "local_search_toggle_button",
-                    contentDescription = stringResource(R.string.search_games_hint)
-                )
-
-                if (useCompactToolbar) {
-                    FilledTonalIconButton(
-                        onClick = onScanFolders,
-                        modifier = Modifier.testTag("scan_folders_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = stringResource(R.string.local_scan_library),
-                            modifier = Modifier.size(20.dp)
+                    if (totalIndexedGames > 0) {
+                        Text(
+                            text = "$totalIndexedGames games",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = osAccent.copy(alpha = 0.90f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (scrapeProgress.isScraping) {
-                        OutlinedIconButton(
-                            onClick = onCancelScrape,
-                            modifier = Modifier.testTag("cancel_scrape_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Cancel Scrape",
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    } else {
-                        OutlinedIconButton(
-                            onClick = onScrapeAll,
-                            modifier = Modifier.testTag("scrape_all_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ImageSearch,
-                                contentDescription = stringResource(R.string.local_scrape_art),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                } else {
-                    FilledTonalButton(
-                        onClick = onScanFolders,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("scan_folders_button"),
-                        contentPadding = PaddingValues(horizontal = 14.dp)
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.local_scan_library), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                }
 
-                    if (scrapeProgress.isScraping) {
-                        OutlinedButton(
-                            onClick = onCancelScrape,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("cancel_scrape_button"),
-                            contentPadding = PaddingValues(horizontal = 14.dp)
-                        ) {
-                            Icon(Icons.Default.Close, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Cancel", maxLines = 1)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    KoreCompactSearchToggleButton(
+                        isExpanded = isSearchExpanded,
+                        hasActiveQuery = searchQuery.isNotBlank(),
+                        onToggle = onToggleSearchExpanded,
+                        testTag = "local_search_toggle_button",
+                        contentDescription = stringResource(R.string.search_games_hint),
+                        accentColor = osAccent
+                    )
+
+                    if (useCompactToolbar) {
+                        com.example.ui.components.KoreConsoleIconPill(
+                            icon = Icons.Default.Refresh,
+                            contentDescription = stringResource(R.string.local_scan_library),
+                            onClick = onScanFolders,
+                            size = 32.dp,
+                            iconSize = 16.dp,
+                            accentColor = osAccent,
+                            modifier = Modifier.testTag("scan_folders_button")
+                        )
+                        if (scrapeProgress.isScraping) {
+                            com.example.ui.components.KoreConsoleIconPill(
+                                icon = Icons.Default.Close,
+                                contentDescription = "Cancel Scrape",
+                                onClick = onCancelScrape,
+                                size = 32.dp,
+                                iconSize = 16.dp,
+                                tint = MaterialTheme.colorScheme.error,
+                                accentColor = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.testTag("cancel_scrape_button")
+                            )
+                        } else {
+                            com.example.ui.components.KoreConsoleIconPill(
+                                icon = Icons.Default.ImageSearch,
+                                contentDescription = stringResource(R.string.local_scrape_art),
+                                onClick = onScrapeAll,
+                                size = 32.dp,
+                                iconSize = 16.dp,
+                                accentColor = osAccent,
+                                modifier = Modifier.testTag("scrape_all_button")
+                            )
                         }
                     } else {
-                        OutlinedButton(
-                            onClick = onScrapeAll,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("scrape_all_button"),
-                            contentPadding = PaddingValues(horizontal = 14.dp)
-                        ) {
-                            Icon(Icons.Default.ImageSearch, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.local_scrape_art), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        com.example.ui.components.KoreConsolePill(
+                            label = stringResource(R.string.local_scan_library),
+                            icon = Icons.Default.Refresh,
+                            selected = true,
+                            accentColor = osAccent,
+                            height = 30.dp,
+                            onClick = onScanFolders,
+                            modifier = Modifier.testTag("scan_folders_button")
+                        )
+
+                        if (scrapeProgress.isScraping) {
+                            com.example.ui.components.KoreConsolePill(
+                                label = "Cancel",
+                                icon = Icons.Default.Close,
+                                accentColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.error,
+                                height = 30.dp,
+                                onClick = onCancelScrape,
+                                modifier = Modifier.testTag("cancel_scrape_button")
+                            )
+                        } else {
+                            com.example.ui.components.KoreConsolePill(
+                                label = stringResource(R.string.local_scrape_art),
+                                icon = Icons.Default.ImageSearch,
+                                accentColor = osAccent,
+                                height = 30.dp,
+                                onClick = onScrapeAll,
+                                modifier = Modifier.testTag("scrape_all_button")
+                            )
                         }
                     }
                 }
@@ -979,9 +985,9 @@ private fun OnboardingHeroCard(
     onOpenSettings: () -> Unit
 ) {
     Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        shape = RoundedCornerShape(18.dp),
+        color = com.example.ui.components.KoreConsoleTokens.GlassTop.copy(alpha = 0.80f),
+        border = BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.12f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column {
@@ -1013,7 +1019,7 @@ private fun OnboardingHeroCard(
                     Text(
                         text = stringResource(R.string.app_subtitle),
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
+                        color = com.example.ui.theme.LocalKoreOsTheme.current.accent
                     )
                     Text(
                         text = stringResource(R.string.local_empty_title),
@@ -1037,46 +1043,36 @@ private fun OnboardingHeroCard(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (!hasAllFilesAccess) {
-                        Button(
+                        com.example.feature.settings.SettingsActionButton(
+                            label = stringResource(R.string.local_grant_storage),
+                            icon = Icons.Default.FolderOpen,
+                            style = com.example.feature.settings.SettingsActionButtonStyle.PRIMARY,
                             onClick = onRequestAllFilesAccess,
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("grant_storage_button")
-                        ) {
-                            Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.local_grant_storage))
-                        }
+                            modifier = Modifier.testTag("grant_storage_button")
+                        )
                     }
 
-                    FilledTonalButton(
+                    com.example.feature.settings.SettingsActionButton(
+                        label = stringResource(R.string.local_create_folder_structure),
+                        icon = Icons.Default.CreateNewFolder,
+                        style = com.example.feature.settings.SettingsActionButtonStyle.SECONDARY,
                         onClick = onGenerateFolders,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("generate_slugs_button")
-                    ) {
-                        Icon(Icons.Default.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.local_create_folder_structure))
-                    }
+                        modifier = Modifier.testTag("generate_slugs_button")
+                    )
 
-                    OutlinedButton(
+                    com.example.feature.settings.SettingsActionButton(
+                        label = stringResource(R.string.local_add_android_games),
+                        icon = Icons.Default.Android,
+                        style = com.example.feature.settings.SettingsActionButtonStyle.SECONDARY,
                         onClick = onCurateAndroidApps,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("hero_curate_android_button")
-                    ) {
-                        Icon(Icons.Default.Android, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.local_add_android_games))
-                    }
+                        modifier = Modifier.testTag("hero_curate_android_button")
+                    )
 
-                    TextButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Text(stringResource(R.string.local_configure_folder))
-                    }
+                    com.example.ui.components.KoreConsolePill(
+                        label = stringResource(R.string.local_configure_folder),
+                        height = 40.dp,
+                        onClick = onOpenSettings
+                    )
                 }
             }
         }

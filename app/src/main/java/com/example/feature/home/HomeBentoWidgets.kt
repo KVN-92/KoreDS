@@ -93,12 +93,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -111,7 +113,9 @@ import com.example.feature.library.LocalLibraryUiState
 import com.example.feature.retroachievements.RetroAchievementsUiState
 import com.example.model.ConsoleCatalog
 import com.example.system.HardwareTelemetrySnapshot
+import com.example.ui.components.KoreConsoleTokens
 import com.example.ui.components.formatLastPlayed
+import com.example.ui.components.koreConsoleFocusHalo
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.AndroidGreen
 import com.example.ui.theme.CloudEmerald
@@ -119,6 +123,7 @@ import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.KoreAmber
 import com.example.ui.theme.KoreCyan
+import com.example.ui.theme.LocalKoreOsTheme
 import com.example.ui.theme.LuminousIndigo
 import com.example.ui.theme.ObsidianDeck
 import com.example.ui.theme.ScrapeLavender
@@ -202,8 +207,34 @@ fun weatherConditionIcon(code: Int, isDay: Boolean): ImageVector = when (HomeWea
 }
 
 /**
- * Unified Obsidian Bento card container with subtle accent corner glow, 1dp hairline border,
- * optional glass transparency, long-press to enter Edit Mode, and snappy Edit Mode controls.
+ * Compact clickable pill backed by a non-interactive [Surface] so Material 3 does not inject
+ * hidden 48dp touch-target margins inside condensed Bento widget cards.
+ */
+@Composable
+internal fun HomeCompactPill(
+    onClick: () -> Unit,
+    color: Color,
+    border: BorderStroke,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    shape: Shape = RoundedCornerShape(999.dp),
+    content: @Composable () -> Unit
+) {
+    Surface(
+        shape = shape,
+        color = color,
+        border = border,
+        modifier = modifier
+            .clip(shape)
+            .clickable(enabled = enabled, onClick = onClick)
+    ) {
+        content()
+    }
+}
+
+/**
+ * Unified Obsidian Bento card container with frosted glass vertical gradient, subtle accent
+ * corner glow, luminous focus halo, long-press to enter Edit Mode, and snappy Edit Mode controls.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -222,35 +253,50 @@ fun HomeBentoCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val shape = RoundedCornerShape(18.dp)
-    val baseBg = if (useTransparentCards) {
-        ObsidianDeck.copy(alpha = 0.62f)
+    val osAccent = LocalKoreOsTheme.current.accent
+    val shape = RoundedCornerShape(14.dp)
+    val bgBrush = if (useTransparentCards) {
+        Brush.verticalGradient(
+            colors = listOf(
+                KoreConsoleTokens.GlassTop.copy(alpha = 0.72f),
+                KoreConsoleTokens.GlassBottom.copy(alpha = 0.82f)
+            )
+        )
     } else {
-        SlateCard.copy(alpha = 0.96f)
+        Brush.verticalGradient(
+            colors = listOf(
+                SlateCard.copy(alpha = 0.96f),
+                SlateCard.copy(alpha = 0.96f)
+            )
+        )
     }
-    val borderColor by animateColorAsState(
-        targetValue = when {
-            isEditMode -> accentColor.copy(alpha = 0.72f)
-            isFocused -> accentColor
-            else -> HairlineBorder.copy(alpha = if (useTransparentCards) 0.55f else 0.85f)
-        },
-        label = "bento_card_border"
-    )
-    val borderWidth = if (isFocused || isEditMode) 1.75.dp else 1.dp
 
     val cardModifier = modifier
+        .koreConsoleFocusHalo(
+            focused = isFocused,
+            shape = shape,
+            accentColor = osAccent,
+            borderWidth = 2.dp,
+            focusedScale = 1.018f,
+            restingBorderColor = if (isEditMode) {
+                osAccent.copy(alpha = 0.70f)
+            } else {
+                Color.White.copy(alpha = if (useTransparentCards) 0.12f else 0.16f)
+            },
+            restingBorderWidth = if (isEditMode) 1.5.dp else 1.dp,
+            enableShimmer = true
+        )
         .clip(shape)
-        .background(baseBg)
+        .background(bgBrush, shape)
         .background(
             Brush.radialGradient(
                 colors = listOf(
-                    accentColor.copy(alpha = if (isFocused) 0.22f else 0.11f),
+                    accentColor.copy(alpha = if (isFocused) 0.22f else 0.10f),
                     Color.Transparent
                 ),
                 radius = 420f
             )
         )
-        .border(BorderStroke(borderWidth, borderColor), shape)
         .let { m ->
             if (!isEditMode && onClick != null) {
                 m.combinedClickable(
@@ -272,8 +318,8 @@ fun HomeBentoCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (isEditMode) {
                 BentoEditControlStrip(
@@ -302,7 +348,7 @@ private fun BentoEditControlStrip(
     hasOptions: Boolean,
     callbacks: HomeBentoCallbacks
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -310,14 +356,14 @@ private fun BentoEditControlStrip(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(
                     imageVector = widgetIcon(widget.type),
                     contentDescription = null,
                     tint = accentColor,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(15.dp)
                 )
                 Text(
                     text = widget.type.title,
@@ -328,15 +374,19 @@ private fun BentoEditControlStrip(
                 )
             }
             if (canRemove) {
-                IconButton(
-                    onClick = { callbacks.onRemoveWidget(widget.id) },
-                    modifier = Modifier.testTag("home_edit_remove_${widget.id}")
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .clickable { callbacks.onRemoveWidget(widget.id) }
+                        .testTag("home_edit_remove_${widget.id}"),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Remove ${widget.type.title}",
                         tint = AlertCrimson,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
@@ -345,109 +395,99 @@ private fun BentoEditControlStrip(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             // Up / Down snappy reorder
-            Surface(
+            HomeCompactPill(
                 onClick = { callbacks.onMoveWidget(widget.id, -1) },
                 enabled = canMoveUp,
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(7.dp),
                 color = ObsidianDeck.copy(alpha = 0.85f),
                 border = BorderStroke(1.dp, HairlineBorder),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("home_edit_up_${widget.id}")
+                modifier = Modifier.testTag("home_edit_up_${widget.id}")
             ) {
                 Box(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.KeyboardArrowUp,
                         contentDescription = "Move up",
                         tint = if (canMoveUp) Color.White else TextMuted,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
-            Surface(
+            HomeCompactPill(
                 onClick = { callbacks.onMoveWidget(widget.id, +1) },
                 enabled = canMoveDown,
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(7.dp),
                 color = ObsidianDeck.copy(alpha = 0.85f),
                 border = BorderStroke(1.dp, HairlineBorder),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("home_edit_down_${widget.id}")
+                modifier = Modifier.testTag("home_edit_down_${widget.id}")
             ) {
                 Box(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.KeyboardArrowDown,
                         contentDescription = "Move down",
                         tint = if (canMoveDown) Color.White else TextMuted,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
 
             // Instant Size pill (S / M / W)
-            Surface(
+            HomeCompactPill(
                 onClick = { callbacks.onCycleWidgetSize(widget.id) },
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(7.dp),
                 color = accentColor.copy(alpha = 0.16f),
                 border = BorderStroke(1.dp, accentColor.copy(alpha = 0.55f)),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("home_edit_size_${widget.id}")
+                modifier = Modifier.testTag("home_edit_size_${widget.id}")
             ) {
                 Text(
                     text = widget.size.shortLabel,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = accentColor,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
                 )
             }
 
             // Instant Screen Target pill (Main / 2nd / Auto)
-            Surface(
+            HomeCompactPill(
                 onClick = { callbacks.onCycleWidgetTarget(widget.id) },
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(7.dp),
                 color = LuminousIndigo.copy(alpha = 0.16f),
                 border = BorderStroke(1.dp, LuminousIndigo.copy(alpha = 0.55f)),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("home_edit_target_${widget.id}")
+                modifier = Modifier.testTag("home_edit_target_${widget.id}")
             ) {
                 Text(
                     text = widget.target.shortLabel,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = LuminousIndigo,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
                 )
             }
 
             if (hasOptions) {
-                Surface(
+                HomeCompactPill(
                     onClick = { callbacks.onOpenWidgetOptions(widget.id) },
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(7.dp),
                     color = ObsidianDeck.copy(alpha = 0.85f),
                     border = BorderStroke(1.dp, HairlineBorder),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("home_edit_options_${widget.id}")
+                    modifier = Modifier.testTag("home_edit_options_${widget.id}")
                 ) {
                     Box(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.Settings,
                             contentDescription = "Widget options",
                             tint = Color.White,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                     }
                 }
@@ -537,41 +577,39 @@ fun HomeBentoWidgetRenderer(
 
             HomeWidgetType.RECENT_GAMES -> {
                 val recent = libraryState.libraryStats.recentGames
+                val osAccent = LocalKoreOsTheme.current.accent
                 GameShelfWidgetBody(
                     widgetId = widget.id,
                     title = "Recently Played",
                     icon = Icons.Default.History,
-                    accent = KoreCyan,
+                    accent = osAccent,
                     games = recent,
                     showLastPlayedOnFocus = true,
                     focusedIndex = if (isFocused) focusedShelfItemIndex else null,
                     headerTrailing = {
                         val latest = recent.firstOrNull()
                         if (latest != null) {
-                            Surface(
+                            HomeCompactPill(
                                 onClick = { callbacks.onLaunchGame(latest) },
-                                shape = RoundedCornerShape(999.dp),
-                                color = KoreCyan.copy(alpha = 0.18f),
-                                border = BorderStroke(1.dp, KoreCyan.copy(alpha = 0.65f)),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("home_resume_last_game_button")
+                                color = osAccent.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, osAccent.copy(alpha = 0.65f)),
+                                modifier = Modifier.testTag("home_resume_last_game_button")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.PlayArrow,
                                         contentDescription = null,
-                                        tint = KoreCyan,
-                                        modifier = Modifier.size(15.dp)
+                                        tint = osAccent,
+                                        modifier = Modifier.size(14.dp)
                                     )
                                     Text(
                                         text = "Resume",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = KoreCyan,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = osAccent,
                                         maxLines = 1
                                     )
                                 }
@@ -663,18 +701,16 @@ fun HomeBentoWidgetRenderer(
                     showLastPlayedOnFocus = false,
                     focusedIndex = if (isFocused) focusedShelfItemIndex else null,
                     headerTrailing = {
-                        Surface(
+                        HomeCompactPill(
                             onClick = { callbacks.onOpenWidgetOptions(widget.id) },
-                            shape = RoundedCornerShape(999.dp),
                             color = collAccent.copy(alpha = 0.16f),
-                            border = BorderStroke(1.dp, collAccent.copy(alpha = 0.45f)),
-                            modifier = Modifier.minimumInteractiveComponentSize()
+                            border = BorderStroke(1.dp, collAccent.copy(alpha = 0.45f))
                         ) {
                             Text(
                                 text = "Switch",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = collAccent,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
                     },
@@ -737,21 +773,21 @@ private fun ClockGreetingWidgetBody(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("home_widget_clock"),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(
             text = greeting,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = KoreCyan,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = LocalKoreOsTheme.current.accent,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Text(
             text = timeText,
             style = if (size == HomeWidgetSize.SMALL) {
-                MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold)
+                MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold)
             } else {
-                MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.ExtraBold)
+                MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold)
             },
             color = Color.White,
             maxLines = 1
@@ -783,7 +819,7 @@ private fun WeatherWidgetBody(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("home_widget_weather"),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -792,7 +828,7 @@ private fun WeatherWidgetBody(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(
@@ -803,7 +839,7 @@ private fun WeatherWidgetBody(
                     },
                     contentDescription = null,
                     tint = SoftcoreSky,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
                 Text(
                     text = prefs.cityName.ifBlank { "Weather" },
@@ -814,15 +850,19 @@ private fun WeatherWidgetBody(
                 )
             }
             if (prefs.isLocationConfigured) {
-                IconButton(
-                    onClick = onRefresh,
-                    modifier = Modifier.testTag("home_weather_refresh_button")
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onRefresh)
+                        .testTag("home_weather_refresh_button"),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
                         contentDescription = "Refresh weather",
-                        tint = if (isLoading) KoreCyan else TextSecondary,
-                        modifier = Modifier.size(18.dp)
+                        tint = if (isLoading) LocalKoreOsTheme.current.accent else TextSecondary,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
@@ -831,15 +871,15 @@ private fun WeatherWidgetBody(
         if (snapshot != null) {
             Row(
                 verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = "${snapshot.currentTemp.roundToInt()}$unitSuffix",
-                    style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold),
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
                     color = Color.White,
                     maxLines = 1
                 )
-                Column(modifier = Modifier.padding(bottom = 3.dp)) {
+                Column(modifier = Modifier.padding(bottom = 2.dp)) {
                     Text(
                         text = HomeWeatherService.wmoDescription(snapshot.weatherCode),
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -871,20 +911,18 @@ private fun WeatherWidgetBody(
                 color = TextSecondary,
                 maxLines = 2
             )
-            Surface(
+            HomeCompactPill(
                 onClick = onOpenSheet,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(8.dp),
                 color = SoftcoreSky.copy(alpha = 0.16f),
                 border = BorderStroke(1.dp, SoftcoreSky.copy(alpha = 0.45f)),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("home_weather_setup_button")
+                modifier = Modifier.testTag("home_weather_setup_button")
             ) {
                 Text(
                     text = "Set Location",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = SoftcoreSky,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                 )
             }
         }
@@ -923,7 +961,7 @@ private fun CalendarWidgetBody(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("home_widget_calendar"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         // Header row
         Row(
@@ -933,13 +971,13 @@ private fun CalendarWidgetBody(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.CalendarMonth,
                     contentDescription = null,
                     tint = LuminousIndigo,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
                 Text(
                     text = monthTitle,
@@ -948,25 +986,38 @@ private fun CalendarWidgetBody(
                     maxLines = 1
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = { callbacks.onShiftCalendarMonth(-1) },
-                    modifier = Modifier.testTag("home_calendar_prev_month")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .clickable { callbacks.onShiftCalendarMonth(-1) }
+                        .testTag("home_calendar_prev_month"),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         contentDescription = "Previous month",
-                        tint = TextSecondary
+                        tint = TextSecondary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
-                IconButton(
-                    onClick = { callbacks.onShiftCalendarMonth(+1) },
-                    modifier = Modifier.testTag("home_calendar_next_month")
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .clickable { callbacks.onShiftCalendarMonth(+1) }
+                        .testTag("home_calendar_next_month"),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = "Next month",
-                        tint = TextSecondary
+                        tint = TextSecondary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -979,6 +1030,7 @@ private fun CalendarWidgetBody(
                     text = label,
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = TextMuted,
+                    textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f),
                     maxLines = 1
                 )
@@ -986,7 +1038,7 @@ private fun CalendarWidgetBody(
         }
 
         // Mini month grid (tapping any day prefills reminder date!)
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
             dayCells.chunked(7).forEach { week ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -998,16 +1050,16 @@ private fun CalendarWidgetBody(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(6.dp))
                                 .background(
                                     when {
                                         cell.isToday -> LuminousIndigo.copy(alpha = 0.30f)
-                                        isSelected -> KoreCyan.copy(alpha = 0.20f)
+                                        isSelected -> LocalKoreOsTheme.current.accent.copy(alpha = 0.20f)
                                         else -> Color.Transparent
                                     }
                                 )
                                 .clickable { callbacks.onCalendarDayClick(cell.dateIso) }
-                                .padding(vertical = 4.dp)
+                                .padding(vertical = 2.dp)
                                 .testTag("home_calendar_day_${cell.dateIso}"),
                             contentAlignment = Alignment.Center
                         ) {
@@ -1026,9 +1078,9 @@ private fun CalendarWidgetBody(
                                 )
                                 Box(
                                     modifier = Modifier
-                                        .size(4.dp)
+                                        .size(3.dp)
                                         .clip(CircleShape)
-                                        .background(if (hasEvent) KoreCyan else Color.Transparent)
+                                        .background(if (hasEvent) LocalKoreOsTheme.current.accent else Color.Transparent)
                                 )
                             }
                         }
@@ -1049,39 +1101,33 @@ private fun CalendarWidgetBody(
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = LuminousIndigo
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (hasCompleted) {
-                    Surface(
+                    HomeCompactPill(
                         onClick = callbacks.onClearCompletedReminders,
-                        shape = RoundedCornerShape(999.dp),
                         color = AlertCrimson.copy(alpha = 0.14f),
                         border = BorderStroke(1.dp, AlertCrimson.copy(alpha = 0.45f)),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("home_calendar_clear_completed")
+                        modifier = Modifier.testTag("home_calendar_clear_completed")
                     ) {
                         Text(
                             text = "Clear Completed",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = AlertCrimson,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
                 }
-                Surface(
+                HomeCompactPill(
                     onClick = callbacks.onOpenCalendarSheet,
-                    shape = RoundedCornerShape(999.dp),
                     color = LuminousIndigo.copy(alpha = 0.18f),
                     border = BorderStroke(1.dp, LuminousIndigo.copy(alpha = 0.5f)),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("home_calendar_add_button")
+                    modifier = Modifier.testTag("home_calendar_add_button")
                 ) {
                     Text(
                         text = "+ Add",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = LuminousIndigo,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
             }
@@ -1102,12 +1148,12 @@ private fun CalendarWidgetBody(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(6.dp))
                         .clickable { callbacks.onToggleCalendarReminder(reminder.id) }
-                        .padding(vertical = 3.dp)
+                        .padding(vertical = 2.dp)
                         .testTag("home_calendar_reminder_${reminder.id}"),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
                         imageVector = if (reminder.isCompleted) {
@@ -1117,7 +1163,7 @@ private fun CalendarWidgetBody(
                         },
                         contentDescription = if (reminder.isCompleted) "Completed" else "Incomplete",
                         tint = if (reminder.isCompleted) CloudEmerald else LuminousIndigo,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = reminder.title,
@@ -1149,11 +1195,11 @@ private fun CalendarWidgetBody(
                         .fillMaxWidth()
                         .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(8.dp)
+                            .size(7.dp)
                             .clip(CircleShape)
                             .background(SoftcoreSky)
                     )

@@ -80,14 +80,14 @@ fun GitHubUpdateBanner(
             .fillMaxWidth()
             .padding(horizontal = horizontalPadding, vertical = 5.dp)
             .testTag("github_update_banner"),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.5.dp, CloudEmerald.copy(alpha = 0.7f))
+        shape = RoundedCornerShape(14.dp),
+        color = KoreConsoleTokens.GlassTop.copy(alpha = 0.86f),
+        border = BorderStroke(1.dp, CloudEmerald.copy(alpha = 0.55f))
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -95,7 +95,7 @@ fun GitHubUpdateBanner(
                 imageVector = Icons.Default.NewReleases,
                 contentDescription = null,
                 tint = if (release.isPreRelease) HardcoreGold else CloudEmerald,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(20.dp)
             )
 
             Column(modifier = Modifier.weight(1f)) {
@@ -146,30 +146,22 @@ fun GitHubUpdateBanner(
             }
 
             if (!isDownloading) {
-                TextButton(
+                KoreConsolePill(
+                    label = "Skip",
                     onClick = onDismissForBuild,
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text("Skip", maxLines = 1)
-                }
-            }
-
-            Button(
-                onClick = onViewUpdate,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = CloudEmerald,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("github_update_view_button")
-            ) {
-                Text(
-                    text = if (isReady) "Install" else stringResource(R.string.update_view_button),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    height = 30.dp
                 )
             }
+
+            KoreConsolePill(
+                label = if (isReady) "Install" else stringResource(R.string.update_view_button),
+                selected = true,
+                accentColor = CloudEmerald,
+                height = 30.dp,
+                onClick = onViewUpdate,
+                modifier = Modifier.testTag("github_update_view_button")
+            )
         }
     }
 }
@@ -333,14 +325,14 @@ fun GitHubUpdateDialog(
             ) {
                 if (!release.apkAssetName.isNullOrBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        shape = RoundedCornerShape(12.dp),
+                        color = KoreConsoleTokens.GlassTop.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.10f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.padding(11.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             Text(
                                 text = "SIDELOAD APK PACKAGE",
@@ -375,10 +367,10 @@ fun GitHubUpdateDialog(
                                         )
                                     }
                                     if (downloadingState.totalBytes > 0L) {
-                                        LinearProgressIndicator(
-                                            progress = { downloadingState.progressFraction },
-                                            color = CloudEmerald,
-                                            modifier = Modifier.fillMaxWidth()
+                                        KoreConsoleProgressBar(
+                                            progress = downloadingState.progressFraction,
+                                            accentColor = CloudEmerald,
+                                            height = 8.dp
                                         )
                                     } else {
                                         LinearProgressIndicator(

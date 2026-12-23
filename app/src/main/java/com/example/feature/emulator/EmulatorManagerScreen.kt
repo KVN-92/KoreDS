@@ -36,14 +36,10 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Upload
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.background
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,7 +55,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -72,13 +70,21 @@ import com.example.data.launcher.ResolutionSource
 import com.example.data.launcher.SmartEmulatorResolver
 import com.example.data.local.ConsoleOverrideEntity
 import com.example.data.local.GameEntity
+import com.example.feature.settings.SettingsActionButton
+import com.example.feature.settings.SettingsActionButtonStyle
 import com.example.feature.shell.GridNavEvent
 import com.example.model.SecondScreenLaunchPolicy
 import com.example.ui.adaptive.KoreAdaptiveLayout
+import com.example.ui.components.KoreConsoleIconPill
+import com.example.ui.components.KoreConsolePill
+import com.example.ui.components.KoreConsoleTokens
+import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.KoreAmber
-import com.example.ui.theme.KoreCyan
+import com.example.ui.theme.LocalKoreOsTheme
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 import com.example.util.HapticHelper
 import com.example.util.UiSoundEffect
 import com.example.util.UiSoundEngine
@@ -613,6 +619,7 @@ fun EmulatorManagerScreen(
         }
     }
 
+    val osAccent = LocalKoreOsTheme.current.accent
     val isTopBarActive = activeZone == EmulatorManagerZone.TOP_ACTION_BAR
 
     Column(
@@ -622,19 +629,25 @@ fun EmulatorManagerScreen(
             .testTag("emulator_manager_screen")
     ) {
         // 1. Sticky Compact Top Action Bar (jumpable via D-pad Up or Start / Menu)
+        val actionBarShape = RoundedCornerShape(14.dp)
         Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = actionBarShape,
+            color = Color.Transparent,
             border = BorderStroke(
                 width = if (isTopBarActive) 1.5.dp else 1.dp,
-                color = if (isTopBarActive) {
-                    KoreCyan.copy(alpha = 0.7f)
-                } else {
-                    MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-                }
+                color = if (isTopBarActive) osAccent.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.10f)
             ),
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(actionBarShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            KoreConsoleTokens.GlassTop.copy(alpha = 0.82f),
+                            KoreConsoleTokens.GlassBottom.copy(alpha = 0.90f)
+                        )
+                    )
+                )
                 .testTag("emulator_manager_action_bar")
         ) {
             Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
@@ -644,225 +657,139 @@ fun EmulatorManagerScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val isBackHighlighted = isTopBarActive && topBarCol == 0
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isBackHighlighted) KoreCyan.copy(alpha = 0.2f) else Color.Transparent,
-                        border = if (isBackHighlighted) BorderStroke(2.dp, KoreCyan) else null
-                    ) {
-                        IconButton(
-                            onClick = onClose,
-                            modifier = Modifier.testTag("emulator_manager_back_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back to Settings",
-                                tint = if (isBackHighlighted) KoreCyan else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
+                    KoreConsoleIconPill(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back to Settings",
+                        selected = isBackHighlighted,
+                        accentColor = osAccent,
+                        onClick = onClose,
+                        size = 34.dp,
+                        modifier = Modifier.testTag("emulator_manager_back_button")
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Smart Emulator Manager",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
+                            color = TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "${inventory.installedStandalone.size + inventory.installedRetroArch.size} emulators • ${inventory.detectedCores.size} RA cores • ${allRows.count { it.hasAnyManualOverride }} manual",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(topBarScrollState),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val isScanHighlighted = isTopBarActive && topBarCol == 1
-                    FilledTonalButton(
+                    KoreConsolePill(
+                        label = if (isScanningEmulators) "Scanning…" else "Auto-Scan",
+                        icon = Icons.Default.Refresh,
+                        selected = isTopBarActive && topBarCol == 1,
+                        enabled = !isScanningEmulators,
+                        accentColor = osAccent,
                         onClick = {
                             activeZone = EmulatorManagerZone.TOP_ACTION_BAR
                             topBarCol = 1
                             HapticHelper.performFocusTick(context, hapticsEnabled)
                             onRescanNow()
                         },
-                        enabled = !isScanningEmulators,
-                        border = if (isScanHighlighted) BorderStroke(2.dp, KoreCyan) else null,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("manager_autoscan_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isScanningEmulators) "Scanning…" else "Auto-Scan")
-                    }
-
-                    val isInspectorHighlighted = isTopBarActive && topBarCol == 2
-                    OutlinedButton(
+                        height = 32.dp,
+                        modifier = Modifier.testTag("manager_autoscan_button")
+                    )
+                    KoreConsolePill(
+                        label = "Inspector",
+                        icon = Icons.Default.Info,
+                        selected = isTopBarActive && topBarCol == 2,
+                        accentColor = osAccent,
                         onClick = {
                             activeZone = EmulatorManagerZone.TOP_ACTION_BAR
                             topBarCol = 2
                             HapticHelper.performFocusTick(context, hapticsEnabled)
                             showInspectorDialog = true
                         },
-                        border = BorderStroke(
-                            width = if (isInspectorHighlighted) 2.dp else 1.dp,
-                            color = if (isInspectorHighlighted) KoreCyan else MaterialTheme.colorScheme.outline
-                        ),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("manager_inspector_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Info,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Inspector")
-                    }
-
-                    val isResetAllHighlighted = isTopBarActive && topBarCol == 3
-                    OutlinedButton(
+                        height = 32.dp,
+                        modifier = Modifier.testTag("manager_inspector_button")
+                    )
+                    KoreConsolePill(
+                        label = "Reset All",
+                        icon = Icons.Default.RestartAlt,
+                        selected = isTopBarActive && topBarCol == 3,
+                        accentColor = osAccent,
                         onClick = {
                             activeZone = EmulatorManagerZone.TOP_ACTION_BAR
                             topBarCol = 3
                             HapticHelper.performFocusTick(context, hapticsEnabled)
                             showConfirmResetAll = true
                         },
-                        border = BorderStroke(
-                            width = if (isResetAllHighlighted) 2.dp else 1.dp,
-                            color = if (isResetAllHighlighted) KoreCyan else MaterialTheme.colorScheme.outline
-                        ),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("manager_reset_all_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.RestartAlt,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Reset All")
-                    }
-
-                    val isExportHighlighted = isTopBarActive && topBarCol == 4
-                    OutlinedButton(
+                        height = 32.dp,
+                        modifier = Modifier.testTag("manager_reset_all_button")
+                    )
+                    KoreConsolePill(
+                        label = "Export JSON",
+                        icon = Icons.Default.Upload,
+                        selected = isTopBarActive && topBarCol == 4,
+                        accentColor = osAccent,
                         onClick = {
                             activeZone = EmulatorManagerZone.TOP_ACTION_BAR
                             topBarCol = 4
                             HapticHelper.performFocusTick(context, hapticsEnabled)
                             onExportConfigJson()
                         },
-                        border = BorderStroke(
-                            width = if (isExportHighlighted) 2.dp else 1.dp,
-                            color = if (isExportHighlighted) KoreCyan else MaterialTheme.colorScheme.outline
-                        ),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("manager_export_json_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Upload,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Export JSON")
-                    }
-
-                    val isImportHighlighted = isTopBarActive && topBarCol == 5
-                    OutlinedButton(
+                        height = 32.dp,
+                        modifier = Modifier.testTag("manager_export_json_button")
+                    )
+                    KoreConsolePill(
+                        label = "Import JSON",
+                        icon = Icons.Default.Download,
+                        selected = isTopBarActive && topBarCol == 5,
+                        accentColor = osAccent,
                         onClick = {
                             activeZone = EmulatorManagerZone.TOP_ACTION_BAR
                             topBarCol = 5
                             HapticHelper.performFocusTick(context, hapticsEnabled)
                             showConfirmImportJson = true
                         },
-                        border = BorderStroke(
-                            width = if (isImportHighlighted) 2.dp else 1.dp,
-                            color = if (isImportHighlighted) KoreCyan else MaterialTheme.colorScheme.outline
-                        ),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("manager_import_json_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Download,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Import JSON")
-                    }
+                        height = 32.dp,
+                        modifier = Modifier.testTag("manager_import_json_button")
+                    )
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // 2. Filter Pills Row (L2 / R2 switchable)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            EmulatorManagerFilter.entries.forEach { filter ->
-                val count = remember(allRows, filter) {
-                    EmulatorManagerDomain.filterCount(allRows, filter)
-                }
-                val isSelected = activeFilter == filter
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isSelected) KoreCyan.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(
-                        width = if (isSelected) 1.5.dp else 1.dp,
-                        color = if (isSelected) KoreCyan else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
-                    ),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clickable {
-                            HapticHelper.performFocusTick(context, hapticsEnabled)
-                            onFilterSelected(filter)
-                        }
-                        .testTag("manager_filter_${filter.name.lowercase()}")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = filter.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) KoreCyan else MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = count.toString(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isSelected) KoreCyan else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+        // 2. Filter Pills Row (LB / RB switchable, also supports L2 / R2)
+        val filterCounts = remember(allRows) {
+            EmulatorManagerFilter.entries.associateWith { filter ->
+                EmulatorManagerDomain.filterCount(allRows, filter)
             }
         }
+        com.example.feature.settings.SettingsTopPillsBar(
+            items = EmulatorManagerFilter.entries,
+            selectedItem = activeFilter,
+            labelFor = { it.label },
+            countFor = { filterCounts[it] },
+            testTagFor = { "manager_filter_${it.name.lowercase()}" },
+            onSelect = { filter ->
+                HapticHelper.performFocusTick(context, hapticsEnabled)
+                onFilterSelected(filter)
+            },
+            showShoulderBadges = true,
+            accentColor = osAccent
+        )
 
         Spacer(modifier = Modifier.height(8.dp))
 
@@ -879,9 +806,11 @@ fun EmulatorManagerScreen(
 
             val consoleListComposable: @Composable (Modifier) -> Unit = { listModifier ->
                 if (flatListItems.isEmpty()) {
+                    val emptyShape = RoundedCornerShape(14.dp)
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shape = emptyShape,
+                        color = KoreConsoleTokens.GlassTop.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
                         modifier = listModifier.fillMaxWidth()
                     ) {
                         Column(
@@ -894,7 +823,7 @@ fun EmulatorManagerScreen(
                             Icon(
                                 imageVector = Icons.Default.AutoAwesome,
                                 contentDescription = null,
-                                tint = KoreCyan,
+                                tint = osAccent,
                                 modifier = Modifier.size(32.dp)
                             )
                             Spacer(modifier = Modifier.height(8.dp))
@@ -905,7 +834,8 @@ fun EmulatorManagerScreen(
                                     "No consoles match '${activeFilter.label}'"
                                 },
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
@@ -915,7 +845,7 @@ fun EmulatorManagerScreen(
                                     "Press L2 / R2 or tap All to view your ${allRows.size} populated console(s)."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = TextSecondary
                             )
                         }
                     }
@@ -933,7 +863,7 @@ fun EmulatorManagerScreen(
                                         text = item.manufacturer.uppercase(),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
+                                        color = osAccent,
                                         modifier = Modifier.padding(top = 6.dp, start = 4.dp, bottom = 2.dp)
                                     )
                                 }
@@ -1133,6 +1063,7 @@ private fun ConsoleEmulatorManagerRow(
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
+    val osAccent = LocalKoreOsTheme.current.accent
     val accent = remember(summary.system.accentColorHex) { Color(summary.system.accentColorHex) }
     val scale by animateFloatAsState(
         targetValue = if (isControllerHighlighted) 1.015f else 1f,
@@ -1143,30 +1074,41 @@ private fun ConsoleEmulatorManagerRow(
     val statusColor = when (summary.resolved.resolutionSource) {
         ResolutionSource.PER_CONSOLE_OVERRIDE,
         ResolutionSource.PER_GAME_OVERRIDE -> HardcoreGold
-        ResolutionSource.SMART_AUTO_MATCH -> KoreCyan
+        ResolutionSource.SMART_AUTO_MATCH -> osAccent
         ResolutionSource.AUTO_FALLBACK -> KoreAmber
-        ResolutionSource.UNASSIGNED -> Color(0xFFFF6B6B)
+        ResolutionSource.UNASSIGNED -> AlertCrimson
     }
 
+    val rowShape = RoundedCornerShape(14.dp)
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = when {
-            isControllerHighlighted -> accent.copy(alpha = 0.18f)
-            isSelectedInPane -> MaterialTheme.colorScheme.surfaceContainerHigh
-            else -> MaterialTheme.colorScheme.surfaceContainer
-        },
+        shape = rowShape,
+        color = Color.Transparent,
         border = BorderStroke(
             width = if (isControllerHighlighted) 2.dp else 1.dp,
             color = when {
                 isControllerHighlighted -> accent
                 isSelectedInPane -> accent.copy(alpha = 0.55f)
-                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                else -> Color.White.copy(alpha = 0.10f)
             }
         ),
         shadowElevation = if (isControllerHighlighted) 8.dp else 0.dp,
         modifier = Modifier
             .fillMaxWidth()
             .scale(scale)
+            .clip(rowShape)
+            .background(
+                when {
+                    isControllerHighlighted -> Brush.horizontalGradient(
+                        listOf(accent.copy(alpha = 0.24f), KoreConsoleTokens.GlassBottom.copy(alpha = 0.90f))
+                    )
+                    isSelectedInPane -> Brush.verticalGradient(
+                        listOf(KoreConsoleTokens.GlassTop.copy(alpha = 0.92f), KoreConsoleTokens.GlassBottom.copy(alpha = 0.94f))
+                    )
+                    else -> Brush.verticalGradient(
+                        listOf(KoreConsoleTokens.GlassTop.copy(alpha = 0.72f), KoreConsoleTokens.GlassBottom.copy(alpha = 0.86f))
+                    )
+                }
+            )
             .heightIn(min = 64.dp)
             .clickable {
                 HapticHelper.performFocusTick(context, hapticsEnabled)
@@ -1204,6 +1146,7 @@ private fun ConsoleEmulatorManagerRow(
                         text = summary.system.displayName,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
+                        color = TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -1212,7 +1155,7 @@ private fun ConsoleEmulatorManagerRow(
                         Text(
                             text = "${summary.gameCount}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = TextSecondary
                         )
                     }
                 }
@@ -1220,7 +1163,7 @@ private fun ConsoleEmulatorManagerRow(
                 Text(
                     text = summary.resolved.displayName,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (summary.resolved.isInstalled) MaterialTheme.colorScheme.onSurface else KoreAmber,
+                    color = if (summary.resolved.isInstalled) TextPrimary.copy(alpha = 0.88f) else KoreAmber,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1265,7 +1208,7 @@ private fun ConsoleEmulatorManagerRow(
                 Text(
                     text = "${summary.installedMatchCount} ready",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (summary.installedMatchCount > 0) CloudEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (summary.installedMatchCount > 0) CloudEmerald else TextSecondary
                 )
             }
         }
@@ -1287,18 +1230,30 @@ private fun ConsoleEmulatorDetailPane(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val osAccent = LocalKoreOsTheme.current.accent
     val accent = remember(summary.system.accentColorHex) { Color(summary.system.accentColorHex) }
     val resolved = summary.resolved
     val isDetailFocused = highlightedRowCol != null
+    val paneShape = RoundedCornerShape(16.dp)
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = paneShape,
+        color = Color.Transparent,
         border = BorderStroke(
             width = if (isDetailFocused) 1.75.dp else 1.dp,
-            color = if (isDetailFocused) accent else accent.copy(alpha = 0.45f)
+            color = if (isDetailFocused) accent else accent.copy(alpha = 0.42f)
         ),
-        modifier = modifier.testTag("emulator_manager_detail_pane")
+        modifier = modifier
+            .clip(paneShape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        KoreConsoleTokens.GlassTop.copy(alpha = 0.84f),
+                        KoreConsoleTokens.GlassBottom.copy(alpha = 0.92f)
+                    )
+                )
+            )
+            .testTag("emulator_manager_detail_pane")
     ) {
         Column(
             modifier = Modifier
@@ -1329,13 +1284,14 @@ private fun ConsoleEmulatorDetailPane(
                         text = summary.system.displayName,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
+                        color = TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "${summary.system.manufacturer} • ${summary.gameCount} ROM(s) • ${summary.installedMatchCount} installed match(es)",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = TextSecondary
                     )
                 }
             }
@@ -1343,7 +1299,8 @@ private fun ConsoleEmulatorDetailPane(
             // Active Assignment Card
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = KoreConsoleTokens.GlassBottom.copy(alpha = 0.72f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1356,7 +1313,8 @@ private fun ConsoleEmulatorDetailPane(
                     Text(
                         text = resolved.displayName,
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
                     )
                     Text(
                         text = resolved.matchReason,
@@ -1367,7 +1325,7 @@ private fun ConsoleEmulatorDetailPane(
                         Text(
                             text = "Package: $pkg • Recipe: ${resolved.launchRecipe.name}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1376,7 +1334,7 @@ private fun ConsoleEmulatorDetailPane(
                         Text(
                             text = "RetroArch Core: $core",
                             style = MaterialTheme.typography.labelSmall,
-                            color = KoreCyan,
+                            color = osAccent,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1392,60 +1350,41 @@ private fun ConsoleEmulatorDetailPane(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Button(
+                SettingsActionButton(
+                    label = "Change",
+                    icon = Icons.Default.SwapHoriz,
+                    style = SettingsActionButtonStyle.PRIMARY,
+                    isSubFocused = isChangeHighlighted,
+                    accentColor = accent,
                     onClick = {
                         HapticHelper.performFocusTick(context, hapticsEnabled)
                         onOpenConsolePicker()
                     },
-                    border = if (isChangeHighlighted) BorderStroke(2.5.dp, Color.White) else null,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = accent,
-                        contentColor = Color.Black
-                    ),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 48.dp)
+                        .height(42.dp)
                         .testTag("detail_change_emulator_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.SwapHoriz,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Change", fontWeight = FontWeight.Bold)
-                }
-                OutlinedButton(
+                )
+                SettingsActionButton(
+                    label = "Reset Auto",
+                    icon = Icons.Default.AutoAwesome,
+                    style = SettingsActionButtonStyle.SECONDARY,
+                    enabled = hasManualOverride,
+                    isSubFocused = isResetHighlighted,
+                    accentColor = osAccent,
                     onClick = {
                         HapticHelper.performFocusTick(context, hapticsEnabled)
                         onResetConsoleToAuto()
                     },
-                    enabled = hasManualOverride,
-                    border = BorderStroke(
-                        width = if (isResetHighlighted) 2.dp else 1.dp,
-                        color = when {
-                            isResetHighlighted -> Color.White
-                            hasManualOverride -> MaterialTheme.colorScheme.outline
-                            else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
-                        }
-                    ),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 48.dp)
+                        .height(42.dp)
                         .testTag("detail_reset_auto_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AutoAwesome,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Reset Auto")
-                }
+                )
             }
 
             // AYN Thor 2nd-Screen Launch Policy Override
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = if (isDualScreenModeActive) {
@@ -1455,7 +1394,7 @@ private fun ConsoleEmulatorDetailPane(
                     },
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = TextSecondary
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1469,7 +1408,7 @@ private fun ConsoleEmulatorDetailPane(
                             color = when {
                                 isPolicyHighlighted -> accent.copy(alpha = 0.3f)
                                 isChosen -> accent.copy(alpha = 0.22f)
-                                else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                                else -> KoreConsoleTokens.GlassTop.copy(alpha = 0.65f)
                             },
                             border = BorderStroke(
                                 width = when {
@@ -1480,12 +1419,12 @@ private fun ConsoleEmulatorDetailPane(
                                 color = when {
                                     isPolicyHighlighted -> Color.White
                                     isChosen -> accent
-                                    else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                    else -> Color.White.copy(alpha = 0.12f)
                                 }
                             ),
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 48.dp)
+                                .heightIn(min = 40.dp)
                                 .clickable {
                                     HapticHelper.performFocusTick(context, hapticsEnabled)
                                     onSetSecondScreenPolicy(policy)
@@ -1504,7 +1443,7 @@ private fun ConsoleEmulatorDetailPane(
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = if (isChosen || isPolicyHighlighted) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isChosen || isPolicyHighlighted) accent else MaterialTheme.colorScheme.onSurface
+                                    color = if (isChosen || isPolicyHighlighted) accent else TextPrimary
                                 )
                             }
                         }
@@ -1517,13 +1456,13 @@ private fun ConsoleEmulatorDetailPane(
                         "Currently keeps KoreDS Companion overlay available on launch."
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = TextSecondary
                 )
             }
 
             // Per-Game Overrides Audit List
             if (summary.perGameOverrides.isNotEmpty()) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                 Text(
                     text = "PER-GAME OVERRIDES (${summary.perGameOverrides.size})",
                     style = MaterialTheme.typography.labelSmall,
@@ -1540,7 +1479,7 @@ private fun ConsoleEmulatorDetailPane(
                     }
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        color = KoreConsoleTokens.GlassBottom.copy(alpha = 0.72f),
                         border = BorderStroke(
                             width = if (isRowHighlighted) 1.5.dp else 1.dp,
                             color = if (isRowHighlighted) HardcoreGold else HardcoreGold.copy(alpha = 0.35f)
@@ -1552,13 +1491,14 @@ private fun ConsoleEmulatorDetailPane(
                                 .fillMaxWidth()
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = game.title,
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.SemiBold,
+                                    color = TextPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1570,28 +1510,20 @@ private fun ConsoleEmulatorDetailPane(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            OutlinedButton(
+                            KoreConsolePill(
+                                label = "Edit",
+                                selected = isEditHighlighted,
+                                accentColor = osAccent,
                                 onClick = { onOpenGamePicker(game) },
-                                border = BorderStroke(
-                                    width = if (isEditHighlighted) 2.dp else 1.dp,
-                                    color = if (isEditHighlighted) Color.White else MaterialTheme.colorScheme.outline
-                                ),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            ) {
-                                Text("Edit", style = MaterialTheme.typography.labelSmall)
-                            }
-                            OutlinedButton(
+                                height = 32.dp
+                            )
+                            KoreConsolePill(
+                                label = "Auto",
+                                selected = isAutoHighlighted,
+                                accentColor = osAccent,
                                 onClick = { onResetGameToAuto(game) },
-                                border = BorderStroke(
-                                    width = if (isAutoHighlighted) 2.dp else 1.dp,
-                                    color = if (isAutoHighlighted) Color.White else MaterialTheme.colorScheme.outline
-                                ),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            ) {
-                                Text("Auto", style = MaterialTheme.typography.labelSmall)
-                            }
+                                height = 32.dp
+                            )
                         }
                     }
                 }
@@ -1609,16 +1541,28 @@ private fun PortraitFocusedConsoleStrip(
     onResetToAuto: () -> Unit,
     onCycleSecondScreen: () -> Unit
 ) {
+    val osAccent = LocalKoreOsTheme.current.accent
     val accent = remember(summary.system.accentColorHex) { Color(summary.system.accentColorHex) }
     val isStripFocused = highlightedCol != null
+    val stripShape = RoundedCornerShape(12.dp)
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = stripShape,
+        color = Color.Transparent,
         border = BorderStroke(
             width = if (isStripFocused) 1.75.dp else 1.dp,
-            color = if (isStripFocused) accent else accent.copy(alpha = 0.5f)
+            color = if (isStripFocused) accent else accent.copy(alpha = 0.45f)
         ),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(stripShape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        KoreConsoleTokens.GlassTop.copy(alpha = 0.85f),
+                        KoreConsoleTokens.GlassBottom.copy(alpha = 0.92f)
+                    )
+                )
+            )
     ) {
         Row(
             modifier = Modifier
@@ -1632,49 +1576,41 @@ private fun PortraitFocusedConsoleStrip(
                     text = "${summary.system.shortBadge}: ${summary.resolved.displayName}",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
+                    color = TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "${summary.resolved.matchReason} • 2nd: ${summary.secondScreenPolicy.label}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            FilledTonalButton(
+            KoreConsolePill(
+                label = "Pick",
+                selected = highlightedCol == 0 || highlightedCol == null,
+                accentColor = accent,
                 onClick = onChangeEmulator,
-                border = if (highlightedCol == 0) BorderStroke(2.dp, Color.White) else null,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                modifier = Modifier.heightIn(min = 48.dp)
-            ) {
-                Text("Pick", style = MaterialTheme.typography.labelSmall)
-            }
+                height = 34.dp
+            )
             if (summary.consoleOverride?.hasManualEmulatorOverride == true) {
-                OutlinedButton(
+                KoreConsolePill(
+                    label = "Auto",
+                    selected = highlightedCol == 1,
+                    accentColor = osAccent,
                     onClick = onResetToAuto,
-                    border = BorderStroke(
-                        width = if (highlightedCol == 1) 2.dp else 1.dp,
-                        color = if (highlightedCol == 1) Color.White else MaterialTheme.colorScheme.outline
-                    ),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text("Auto", style = MaterialTheme.typography.labelSmall)
-                }
+                    height = 34.dp
+                )
             } else if (isDualScreenModeActive) {
-                OutlinedButton(
+                KoreConsolePill(
+                    label = "2nd",
+                    selected = highlightedCol == 1,
+                    accentColor = osAccent,
                     onClick = onCycleSecondScreen,
-                    border = BorderStroke(
-                        width = if (highlightedCol == 1) 2.dp else 1.dp,
-                        color = if (highlightedCol == 1) Color.White else MaterialTheme.colorScheme.outline
-                    ),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text("2nd", style = MaterialTheme.typography.labelSmall)
-                }
+                    height = 34.dp
+                )
             }
         }
     }

@@ -3,15 +3,19 @@ package com.example.feature.home
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,6 +25,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -40,7 +45,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
@@ -54,6 +58,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -61,6 +66,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,7 +83,11 @@ import com.example.system.HardwareTelemetrySnapshot
 import com.example.system.VoiceSearchState
 import com.example.ui.adaptive.KoreAdaptiveLayout
 import com.example.ui.components.GamePosterCard
-import com.example.ui.theme.KoreCyan
+import com.example.ui.components.KoreConsoleIconPill
+import com.example.ui.components.KoreConsolePill
+import com.example.ui.components.KoreConsoleTokens
+import com.example.ui.components.KoreExpandableSearchField
+import com.example.ui.theme.LocalKoreOsTheme
 import com.example.ui.theme.LuminousIndigo
 import com.example.ui.theme.ObsidianDeck
 import com.example.ui.theme.SlateCard
@@ -173,12 +183,66 @@ fun HomeHubViewModel.toHomeHubActions(context: Context): HomeHubActions = HomeHu
     onDismissUndoBanner = ::dismissUndoBanner
 )
 
+internal fun HomeWidgetType.usesLazyShelf(): Boolean = when (this) {
+    HomeWidgetType.RECENT_GAMES,
+    HomeWidgetType.FAVORITE_GAMES,
+    HomeWidgetType.FAVORITE_APPS,
+    HomeWidgetType.PINNED_COLLECTION -> true
+    else -> false
+}
+
+/**
+ * Compact search and edit-widgets action buttons rendered at the top-right of
+ * [com.example.feature.shell.KoreUnifiedSlimTopBar] while on the Home tab.
+ */
+@Composable
+fun HomeTopBarActions(
+    isSearchVisible: Boolean,
+    hasSearchQuery: Boolean,
+    isEditMode: Boolean,
+    onToggleSearch: () -> Unit,
+    onToggleEditMode: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val searchActive = isSearchVisible || hasSearchQuery
+    val osAccent = LocalKoreOsTheme.current.accent
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        KoreConsoleIconPill(
+            icon = if (searchActive) Icons.Default.Close else Icons.Default.Search,
+            contentDescription = if (searchActive) "Close search" else "Search games and apps",
+            onClick = onToggleSearch,
+            size = 32.dp,
+            iconSize = 16.dp,
+            tint = TextSecondary,
+            accentColor = osAccent,
+            selected = searchActive,
+            modifier = Modifier.testTag("home_search_toggle_button")
+        )
+
+        KoreConsoleIconPill(
+            icon = if (isEditMode) Icons.Default.Check else Icons.Default.DashboardCustomize,
+            contentDescription = if (isEditMode) "Finish editing Home" else "Add or edit Home widgets",
+            onClick = onToggleEditMode,
+            size = 32.dp,
+            iconSize = 16.dp,
+            tint = TextSecondary,
+            accentColor = osAccent,
+            selected = isEditMode,
+            modifier = Modifier.testTag("home_edit_toggle_button")
+        )
+    }
+}
+
 /**
  * Reworked Customizable Bento Home Hub (Page 1 & Startup Default).
  *
  * - Responsive 2-column / 4-column Bento grid with Small, Medium, and Wide cards.
  * - Dual-screen partitioning with smooth single-screen fold-in of Companion/Auto widgets.
- * - Compact Search (plus Y button shortcut) & Edit Home (plus long-press any widget) header.
+ * - Search (Y button shortcut) & Edit Home (long-press any widget) hoisted into the top pages bar.
  * - Seamless 2D controller D-pad / stick focus across Bento rows and poster shelves.
  */
 @Composable
@@ -199,6 +263,8 @@ fun HomeScreen(
     pageShortcutEvents: SharedFlow<PageShortcutAction> = remember { MutableSharedFlow() },
     focusSearchRequestTick: Int = 0,
     quickActionBarRequestTick: Int = 0,
+    externalSearchBarVisible: Boolean? = null,
+    onSearchBarVisibleChanged: ((Boolean) -> Unit)? = null,
     onSearchQueryChanged: (String) -> Unit,
     onVoiceSearchClick: () -> Unit,
     onSetTextEditing: (Boolean) -> Unit,
@@ -224,7 +290,12 @@ fun HomeScreen(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val searchFocusRequester = remember { FocusRequester() }
-    var isSearchBarVisible by rememberSaveable { mutableStateOf(false) }
+    var localSearchBarVisible by rememberSaveable { mutableStateOf(false) }
+    val effectiveSearchBarVisible = externalSearchBarVisible ?: localSearchBarVisible
+    fun setSearchBarVisible(visible: Boolean) {
+        localSearchBarVisible = visible
+        onSearchBarVisibleChanged?.invoke(visible)
+    }
 
     val visibleGames = remember(uiState.allGames, showHiddenGames) {
         if (showHiddenGames) uiState.allGames else uiState.allGames.filterNot { it.isHidden }
@@ -266,9 +337,16 @@ fun HomeScreen(
     }
     val isSearchActive = uiState.searchQuery.isNotBlank()
 
+    LaunchedEffect(effectiveSearchBarVisible) {
+        if (effectiveSearchBarVisible) {
+            runCatching { searchFocusRequester.requestFocus() }
+            keyboardController?.show()
+        }
+    }
+
     LaunchedEffect(focusSearchRequestTick) {
         if (focusSearchRequestTick > 0) {
-            isSearchBarVisible = true
+            setSearchBarVisible(true)
             onSetTextEditing(true)
             runCatching { searchFocusRequester.requestFocus() }
             keyboardController?.show()
@@ -538,7 +616,7 @@ fun HomeScreen(
                 onOpenCollections = onOpenCollectionsManager,
                 onScanLibrary = onScanLibrary,
                 onOpenSearch = {
-                    isSearchBarVisible = true
+                    setSearchBarVisible(true)
                     onSetTextEditing(true)
                 },
                 onNavigateToLibrary = onNavigateToLibrary,
@@ -546,145 +624,56 @@ fun HomeScreen(
             )
         }
 
+        val osAccent = LocalKoreOsTheme.current.accent
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = adaptiveLayout.screenHorizontalPadding)
+                .padding(horizontal = adaptiveLayout.screenHorizontalPadding.coerceAtMost(12.dp))
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = if (hubState.isEditMode) "Edit Home Hub" else "Home Hub",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                        color = if (hubState.isEditMode) KoreCyan else Color.White
-                    )
-                    if (!isDualCompanionVisible && partition.foldedCompanionCount > 0 && !hubState.isEditMode) {
-                        Text(
-                            text = "· Single-screen layout",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    IconButton(
-                        onClick = {
-                            val next = !isSearchBarVisible
-                            isSearchBarVisible = next
-                            if (!next) {
-                                onSearchQueryChanged("")
-                                onSetTextEditing(false)
-                                focusManager.clearFocus()
-                                keyboardController?.hide()
-                            } else {
-                                onSetTextEditing(true)
-                            }
-                        },
-                        modifier = Modifier.testTag("home_search_toggle_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isSearchBarVisible || isSearchActive) Icons.Default.Close else Icons.Default.Search,
-                            contentDescription = "Search games and apps",
-                            tint = if (isSearchBarVisible || isSearchActive) KoreCyan else TextSecondary
-                        )
-                    }
-
-                    IconButton(
-                        onClick = { hubActions.onToggleEditMode() },
-                        modifier = Modifier.testTag("home_edit_toggle_button")
-                    ) {
-                        Icon(
-                            imageVector = if (hubState.isEditMode) Icons.Default.Check else Icons.Default.DashboardCustomize,
-                            contentDescription = if (hubState.isEditMode) "Finish editing Home" else "Edit Home widgets",
-                            tint = if (hubState.isEditMode) KoreCyan else TextSecondary
-                        )
-                    }
-                }
-            }
-
-            AnimatedVisibility(visible = isSearchBarVisible || isSearchActive) {
-                OutlinedTextField(
-                    value = uiState.searchQuery,
-                    onValueChange = onSearchQueryChanged,
-                    placeholder = { Text("Search games across all consoles & apps…") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(
-                        onSearch = {
-                            focusManager.clearFocus()
-                            keyboardController?.hide()
-                            onSetTextEditing(false)
-                        }
-                    ),
-                    leadingIcon = {
-                        Icon(Icons.Default.Search, contentDescription = null, tint = KoreCyan)
-                    },
-                    trailingIcon = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = onVoiceSearchClick,
-                                modifier = Modifier.testTag("home_voice_search_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Mic,
-                                    contentDescription = "Voice search",
-                                    tint = if (voiceSearchState is VoiceSearchState.Listening) KoreCyan else TextSecondary
-                                )
-                            }
-                            if (uiState.searchQuery.isNotBlank()) {
-                                IconButton(
-                                    onClick = { onSearchQueryChanged("") },
-                                    modifier = Modifier.testTag("home_search_clear_button")
-                                ) {
-                                    Icon(Icons.Default.Close, contentDescription = "Clear search", tint = TextSecondary)
-                                }
-                            }
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 10.dp)
-                        .focusRequester(searchFocusRequester)
-                        .testTag("home_search_input")
-                )
-            }
+            KoreExpandableSearchField(
+                isExpanded = effectiveSearchBarVisible || isSearchActive,
+                query = uiState.searchQuery,
+                placeholder = "Search games across all consoles & apps…",
+                onQueryChange = onSearchQueryChanged,
+                onClose = {
+                    setSearchBarVisible(false)
+                    onSearchQueryChanged("")
+                    focusManager.clearFocus()
+                    keyboardController?.hide()
+                    onSetTextEditing(false)
+                },
+                focusRequester = searchFocusRequester,
+                inputTestTag = "home_search_input",
+                accentColor = osAccent,
+                onTextEditingChanged = onSetTextEditing,
+                showVoiceButton = true,
+                isVoiceListening = voiceSearchState is VoiceSearchState.Listening,
+                onVoiceSearchClick = onVoiceSearchClick,
+                voiceButtonTestTag = "home_voice_search_button",
+                modifier = Modifier.padding(top = 2.dp)
+            )
 
             AnimatedVisibility(visible = hubState.isEditMode) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = SlateCard,
-                    border = BorderStroke(1.dp, KoreCyan.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(12.dp),
+                    color = KoreConsoleTokens.GlassTop.copy(alpha = 0.86f),
+                    border = BorderStroke(1.dp, osAccent.copy(alpha = 0.45f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 10.dp)
+                        .padding(top = 2.dp, bottom = 6.dp)
                         .testTag("home_edit_toolbar")
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         EditToolbarPill(
                             label = "Add",
                             icon = Icons.Default.Add,
-                            accent = KoreCyan,
+                            accent = osAccent,
                             onClick = { hubActions.onOpenSheet(HomeHubSheet.AddWidget) },
                             modifier = Modifier.testTag("home_edit_add_widget_button")
                         )
@@ -698,26 +687,21 @@ fun HomeScreen(
                         EditToolbarPill(
                             label = if (hubState.config.useTransparentCards) "Glass On" else "Glass",
                             icon = Icons.Default.Opacity,
-                            accent = if (hubState.config.useTransparentCards) KoreCyan else TextSecondary,
+                            accent = if (hubState.config.useTransparentCards) osAccent else TextSecondary,
                             onClick = hubActions.onToggleTransparentCards,
                             modifier = Modifier.testTag("home_edit_glass_toggle")
                         )
                         Spacer(Modifier.weight(1f))
-                        Surface(
+                        KoreConsolePill(
+                            label = "Done",
+                            selected = true,
+                            accentColor = osAccent,
+                            containerColor = osAccent,
+                            contentColor = Color.Black,
+                            height = 30.dp,
                             onClick = { hubActions.onSetEditMode(false) },
-                            shape = RoundedCornerShape(10.dp),
-                            color = KoreCyan,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("home_edit_done_button")
-                        ) {
-                            Text(
-                                text = "Done",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color.Black,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                            )
-                        }
+                            modifier = Modifier.testTag("home_edit_done_button")
+                        )
                     }
                 }
             }
@@ -740,9 +724,9 @@ fun HomeScreen(
                     LazyVerticalGrid(
                         state = searchGridState,
                         columns = GridCells.Fixed(searchColumns),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(bottom = 84.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(top = 2.dp, bottom = 36.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
                         itemsIndexed(searchResults, key = { _, g -> g.id }) { idx, game ->
@@ -765,8 +749,8 @@ fun HomeScreen(
                 val allWidgetOrder = hubState.config.widgets
                 LazyColumn(
                     state = listState,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(top = 2.dp, bottom = 36.dp),
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("home_bento_grid")
@@ -775,9 +759,12 @@ fun HomeScreen(
                         items = bentoRows,
                         key = { idx, row -> "row_${idx}_${row.slots.joinToString("_") { it.widget.id }}" }
                     ) { rowIdx, row ->
+                        val canMatchHeight = row.slots.size > 1 && row.slots.none { it.widget.type.usesLazyShelf() }
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .let { if (canMatchHeight) it.height(IntrinsicSize.Max) else it },
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.Top
                         ) {
                             row.slots.forEachIndexed { slotIdx, slot ->
@@ -800,7 +787,9 @@ fun HomeScreen(
                                     canMoveDown = globalIdx in 0 until allWidgetOrder.lastIndex,
                                     canRemove = allWidgetOrder.size > 1,
                                     callbacks = widgetCallbacks,
-                                    modifier = Modifier.weight(slot.weight)
+                                    modifier = Modifier
+                                        .weight(slot.weight)
+                                        .let { if (canMatchHeight) it.fillMaxHeight() else it }
                                 )
                             }
                         }
@@ -820,8 +809,8 @@ fun HomeScreen(
             if (banner != null) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = ObsidianDeck.copy(alpha = 0.96f),
-                    border = BorderStroke(1.dp, KoreCyan.copy(alpha = 0.7f)),
+                    color = KoreConsoleTokens.GlassTop.copy(alpha = 0.90f),
+                    border = BorderStroke(1.dp, osAccent.copy(alpha = 0.7f)),
                     tonalElevation = 8.dp,
                     modifier = Modifier.testTag("home_undo_banner")
                 ) {
@@ -844,7 +833,7 @@ fun HomeScreen(
                             Text(
                                 text = "UNDO",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                color = KoreCyan
+                                color = osAccent
                             )
                         }
                         IconButton(
@@ -909,19 +898,21 @@ private fun EditToolbarPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val shape = RoundedCornerShape(8.dp)
     Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
+        shape = shape,
         color = ObsidianDeck,
         border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
-        modifier = modifier.minimumInteractiveComponentSize()
+        modifier = modifier
+            .clip(shape)
+            .clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),

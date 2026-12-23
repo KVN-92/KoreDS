@@ -49,14 +49,12 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.feature.shell.GridNavEvent
 import com.example.ui.theme.CloudEmerald
-import com.example.ui.theme.HairlineBorder
-import com.example.ui.theme.KoreCyan
+import com.example.ui.theme.LocalKoreOsTheme
 import com.example.ui.theme.ObsidianDeck
-import com.example.ui.theme.SlateCard
-import com.example.ui.theme.SlateElevated
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.components.KoreConsoleTokens
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 
@@ -77,6 +75,7 @@ fun WhatsNewSplashOverlay(
         onDismiss()
     }
 
+    val osAccent = LocalKoreOsTheme.current.accent
     val scrollState = rememberScrollState()
 
     LaunchedEffect(navEvents) {
@@ -105,12 +104,19 @@ fun WhatsNewSplashOverlay(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(ObsidianDeck)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        KoreConsoleTokens.CanvasTop,
+                        KoreConsoleTokens.CanvasBottom
+                    )
+                )
+            )
             .drawBehind {
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            KoreCyan.copy(alpha = 0.22f),
+                            osAccent.copy(alpha = 0.22f),
                             CloudEmerald.copy(alpha = 0.10f),
                             Color.Transparent
                         ),
@@ -141,15 +147,15 @@ fun WhatsNewSplashOverlay(
             ) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = SlateElevated,
-                    border = BorderStroke(1.5.dp, KoreCyan.copy(alpha = 0.55f)),
+                    color = KoreConsoleTokens.GlassTop.copy(alpha = 0.85f),
+                    border = BorderStroke(1.5.dp, osAccent.copy(alpha = 0.55f)),
                     modifier = Modifier.size(52.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.AutoAwesome,
                             contentDescription = null,
-                            tint = CloudEmerald,
+                            tint = osAccent,
                             modifier = Modifier.size(28.dp)
                         )
                     }
@@ -165,7 +171,7 @@ fun WhatsNewSplashOverlay(
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 1.2.sp
                         ),
-                        color = KoreCyan
+                        color = osAccent
                     )
                     Text(
                         text = "Updated to ${content.versionLabel}",
@@ -190,7 +196,7 @@ fun WhatsNewSplashOverlay(
 
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = SlateCard,
+                    color = KoreConsoleTokens.GlassTop.copy(alpha = 0.78f),
                     border = BorderStroke(1.dp, CloudEmerald.copy(alpha = 0.5f))
                 ) {
                     Text(
@@ -214,8 +220,8 @@ fun WhatsNewSplashOverlay(
                 content.items.forEachIndexed { idx, item ->
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = SlateCard,
-                        border = BorderStroke(1.dp, HairlineBorder),
+                        color = KoreConsoleTokens.GlassTop.copy(alpha = 0.76f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -230,7 +236,7 @@ fun WhatsNewSplashOverlay(
                                     .padding(top = 6.dp)
                                     .size(8.dp)
                                     .background(
-                                        color = if (idx % 2 == 0) KoreCyan else CloudEmerald,
+                                        color = if (idx % 2 == 0) osAccent else CloudEmerald,
                                         shape = CircleShape
                                     )
                             )
@@ -276,11 +282,11 @@ fun WhatsNewSplashOverlay(
                     onClick = onDismiss,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = CloudEmerald,
+                        containerColor = osAccent,
                         contentColor = ObsidianDeck
                     ),
                     modifier = Modifier
-                        .height(50.dp)
+                        .height(48.dp)
                         .widthIn(min = 180.dp)
                         .testTag("whats_new_dismiss_button")
                 ) {

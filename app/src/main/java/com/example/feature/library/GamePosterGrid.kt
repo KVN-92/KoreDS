@@ -285,206 +285,166 @@ internal fun ColumnScope.GamePosterGrid(
         }
     }
 
-    Spacer(modifier = Modifier.height(8.dp))
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+    Spacer(modifier = Modifier.height(4.dp))
+    val osAccent = com.example.ui.theme.LocalKoreOsTheme.current.accent
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = com.example.ui.components.KoreConsoleTokens.GlassTop.copy(alpha = 0.72f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 38.dp)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            IconButton(
-                onClick = onCloseConsole,
-                modifier = Modifier.testTag("back_to_consoles_button")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.legend_back)
+                com.example.ui.components.KoreConsoleIconPill(
+                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.legend_back),
+                    onClick = onCloseConsole,
+                    size = 32.dp,
+                    iconSize = 16.dp,
+                    tint = Color.White,
+                    accentColor = osAccent,
+                    modifier = Modifier.testTag("back_to_consoles_button")
                 )
-            }
-            Column {
-                Text(
-                    text = headerTitle,
-                    style = MaterialTheme.typography.headlineMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = headerSubtitle,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Compact Search toggle (matches Home Hub header)
-            KoreCompactSearchToggleButton(
-                isExpanded = isConsoleSearchExpanded,
-                hasActiveQuery = consoleSearchQuery.isNotBlank(),
-                onToggle = {
-                    val next = !(isConsoleSearchExpanded || consoleSearchQuery.isNotBlank())
-                    isConsoleSearchExpanded = next
-                    if (!next) consoleSearchQuery = ""
-                },
-                testTag = "console_search_toggle_button",
-                contentDescription = "Search games in $headerTitle",
-                accentColor = accent
-            )
-
-            // Quick Sort cycle pill (A-Z -> Recent -> Most Played -> Favorites)
-            Surface(
-                onClick = { onSortOrderChanged(sortOrder.next()) },
-                shape = RoundedCornerShape(10.dp),
-                color = ObsidianDeck,
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("console_sort_cycle_button")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Sort,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(16.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = headerTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = sortOrder.shortLabel,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White,
-                        maxLines = 1
+                        text = headerSubtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            // Multi-Select batch mode toggle
-            if (activeConsoleGames.isNotEmpty()) {
-                Surface(
-                    onClick = {
-                        isMultiSelectMode = !isMultiSelectMode
-                        if (!isMultiSelectMode) selectedGameIds = emptySet()
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                KoreCompactSearchToggleButton(
+                    isExpanded = isConsoleSearchExpanded,
+                    hasActiveQuery = consoleSearchQuery.isNotBlank(),
+                    onToggle = {
+                        val next = !(isConsoleSearchExpanded || consoleSearchQuery.isNotBlank())
+                        isConsoleSearchExpanded = next
+                        if (!next) consoleSearchQuery = ""
                     },
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isMultiSelectMode) KoreCyan.copy(alpha = 0.22f) else ObsidianDeck,
-                    border = BorderStroke(
-                        1.dp,
-                        if (isMultiSelectMode) KoreCyan else HairlineBorder
-                    ),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("console_multi_select_toggle_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isMultiSelectMode) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
-                            contentDescription = null,
-                            tint = if (isMultiSelectMode) KoreCyan else Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = if (isMultiSelectMode) "Select (${selectedGameIds.size})" else "Select",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (isMultiSelectMode) KoreCyan else Color.White,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
+                    testTag = "console_search_toggle_button",
+                    contentDescription = "Search games in $headerTitle",
+                    accentColor = osAccent
+                )
 
-            if (!isDualCompanionVisible) {
-                if (activeConsoleGames.size > 1) {
-                    IconButton(
-                        onClick = onSurpriseMe,
-                        modifier = Modifier.testTag("console_surprise_me_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Casino,
-                            contentDescription = "Surprise Me",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
+                com.example.ui.components.KoreConsolePill(
+                    label = sortOrder.shortLabel,
+                    icon = Icons.AutoMirrored.Filled.Sort,
+                    accentColor = osAccent,
+                    height = 30.dp,
+                    onClick = { onSortOrderChanged(sortOrder.next()) },
+                    modifier = Modifier.testTag("console_sort_cycle_button")
+                )
+
+                if (activeConsoleGames.isNotEmpty()) {
+                    com.example.ui.components.KoreConsolePill(
+                        label = if (isMultiSelectMode) "Select (${selectedGameIds.size})" else "Select",
+                        icon = if (isMultiSelectMode) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+                        selected = isMultiSelectMode,
+                        accentColor = osAccent,
+                        height = 30.dp,
+                        onClick = {
+                            isMultiSelectMode = !isMultiSelectMode
+                            if (!isMultiSelectMode) selectedGameIds = emptySet()
+                        },
+                        modifier = Modifier.testTag("console_multi_select_toggle_button")
+                    )
                 }
-                if (system?.isVirtualAndroid == true) {
-                    FilledTonalButton(
-                        onClick = onOpenAndroidPicker,
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
-                        Icon(Icons.Default.Android, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.local_add_android_games),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+
+                if (!isDualCompanionVisible) {
+                    if (activeConsoleGames.size > 1) {
+                        com.example.ui.components.KoreConsoleIconPill(
+                            icon = Icons.Default.Casino,
+                            contentDescription = "Surprise Me",
+                            onClick = onSurpriseMe,
+                            size = 32.dp,
+                            iconSize = 16.dp,
+                            accentColor = osAccent,
+                            modifier = Modifier.testTag("console_surprise_me_button")
                         )
                     }
-                } else if (selectedConsoleSlug != null) {
-                    IconButton(
-                        onClick = onPickCustomCover,
-                        modifier = Modifier.testTag("custom_console_cover_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Image,
-                            contentDescription = stringResource(R.string.game_custom_console_cover)
+                    if (system?.isVirtualAndroid == true) {
+                        com.example.ui.components.KoreConsolePill(
+                            label = stringResource(R.string.local_add_android_games),
+                            icon = Icons.Default.Android,
+                            selected = true,
+                            accentColor = osAccent,
+                            height = 30.dp,
+                            onClick = onOpenAndroidPicker
                         )
-                    }
-                    IconButton(
-                        onClick = onOpenConsoleEmulatorDialog,
-                        modifier = Modifier.testTag("console_emulator_preset_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Tune,
-                            contentDescription = stringResource(R.string.game_change_emulator)
+                    } else if (selectedConsoleSlug != null) {
+                        com.example.ui.components.KoreConsoleIconPill(
+                            icon = Icons.Default.Image,
+                            contentDescription = stringResource(R.string.game_custom_console_cover),
+                            onClick = onPickCustomCover,
+                            size = 32.dp,
+                            iconSize = 16.dp,
+                            accentColor = osAccent,
+                            modifier = Modifier.testTag("custom_console_cover_button")
                         )
-                    }
-                    IconButton(
-                        onClick = onVoiceSearchClick,
-                        modifier = Modifier.testTag("console_voice_search_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Mic,
+                        com.example.ui.components.KoreConsoleIconPill(
+                            icon = Icons.Default.Tune,
+                            contentDescription = stringResource(R.string.game_change_emulator),
+                            onClick = onOpenConsoleEmulatorDialog,
+                            size = 32.dp,
+                            iconSize = 16.dp,
+                            accentColor = osAccent,
+                            modifier = Modifier.testTag("console_emulator_preset_button")
+                        )
+                        com.example.ui.components.KoreConsoleIconPill(
+                            icon = Icons.Default.Mic,
                             contentDescription = stringResource(R.string.voice_search_cd),
-                            tint = if (voiceSearchState is VoiceSearchState.Listening) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
+                            onClick = onVoiceSearchClick,
+                            size = 32.dp,
+                            iconSize = 16.dp,
+                            selected = voiceSearchState is VoiceSearchState.Listening,
+                            accentColor = osAccent,
+                            modifier = Modifier.testTag("console_voice_search_button")
                         )
-                    }
-                    if (scrapeProgress.isScraping) {
-                        IconButton(
-                            onClick = onCancelScrape,
-                            modifier = Modifier.testTag("console_cancel_scrape_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
+                        if (scrapeProgress.isScraping) {
+                            com.example.ui.components.KoreConsoleIconPill(
+                                icon = Icons.Default.Close,
                                 contentDescription = "Cancel Scrape",
-                                tint = MaterialTheme.colorScheme.error
+                                onClick = onCancelScrape,
+                                size = 32.dp,
+                                iconSize = 16.dp,
+                                tint = MaterialTheme.colorScheme.error,
+                                accentColor = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.testTag("console_cancel_scrape_button")
                             )
-                        }
-                    } else {
-                        IconButton(
-                            onClick = onScrapeConsole,
-                            modifier = Modifier.testTag("scrape_console_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ImageSearch,
-                                contentDescription = stringResource(R.string.local_scrape_art)
+                        } else {
+                            com.example.ui.components.KoreConsoleIconPill(
+                                icon = Icons.Default.ImageSearch,
+                                contentDescription = stringResource(R.string.local_scrape_art),
+                                onClick = onScrapeConsole,
+                                size = 32.dp,
+                                iconSize = 16.dp,
+                                accentColor = osAccent,
+                                modifier = Modifier.testTag("scrape_console_button")
                             )
                         }
                     }
@@ -504,7 +464,7 @@ internal fun ColumnScope.GamePosterGrid(
         },
         focusRequester = consoleSearchFocusRequester,
         inputTestTag = "console_search_input",
-        accentColor = accent,
+        accentColor = osAccent,
         showVoiceButton = !isDualCompanionVisible,
         isVoiceListening = voiceSearchState is VoiceSearchState.Listening,
         onVoiceSearchClick = onVoiceSearchClick,
@@ -515,8 +475,8 @@ internal fun ColumnScope.GamePosterGrid(
     AnimatedVisibility(visible = isMultiSelectMode) {
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = ObsidianDeck,
-            border = BorderStroke(1.dp, KoreCyan.copy(alpha = 0.55f)),
+            color = com.example.ui.components.KoreConsoleTokens.GlassTop.copy(alpha = 0.86f),
+            border = BorderStroke(1.dp, osAccent.copy(alpha = 0.50f)),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 4.dp, bottom = 4.dp)
@@ -529,7 +489,10 @@ internal fun ColumnScope.GamePosterGrid(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                TextButton(
+                com.example.ui.components.KoreConsolePill(
+                    label = if (selectedGameIds.size == visibleGames.size && visibleGames.isNotEmpty()) "Clear" else "Select All",
+                    accentColor = osAccent,
+                    height = 30.dp,
                     onClick = {
                         selectedGameIds = if (selectedGameIds.size == visibleGames.size) {
                             emptySet()
@@ -538,63 +501,53 @@ internal fun ColumnScope.GamePosterGrid(
                         }
                     },
                     modifier = Modifier.testTag("batch_select_all_button")
-                ) {
-                    Text(
-                        text = if (selectedGameIds.size == visibleGames.size && visibleGames.isNotEmpty()) "Clear" else "Select All",
-                        color = KoreCyan,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                FilledTonalButton(
+                )
+                com.example.ui.components.KoreConsolePill(
+                    label = "Favorite",
+                    icon = Icons.Default.Star,
+                    accentColor = HardcoreGold,
+                    enabled = selectedGameIds.isNotEmpty(),
+                    height = 30.dp,
                     onClick = {
                         onBatchSetFavorite(selectedGameIds, true)
                         isMultiSelectMode = false
                         selectedGameIds = emptySet()
                     },
+                    modifier = Modifier.testTag("batch_favorite_button")
+                )
+                com.example.ui.components.KoreConsolePill(
+                    label = "Collection",
+                    icon = Icons.Default.CollectionsBookmark,
+                    accentColor = osAccent,
                     enabled = selectedGameIds.isNotEmpty(),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("batch_favorite_button")
-                ) {
-                    Icon(Icons.Default.Star, contentDescription = null, tint = HardcoreGold, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Favorite")
-                }
-                FilledTonalButton(
+                    height = 30.dp,
                     onClick = { showBatchCollectionPicker = true },
+                    modifier = Modifier.testTag("batch_collection_button")
+                )
+                com.example.ui.components.KoreConsolePill(
+                    label = "Hide",
+                    icon = Icons.Default.VisibilityOff,
+                    accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     enabled = selectedGameIds.isNotEmpty(),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("batch_collection_button")
-                ) {
-                    Icon(Icons.Default.CollectionsBookmark, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Collection")
-                }
-                OutlinedButton(
+                    height = 30.dp,
                     onClick = {
                         onBatchSetHidden(selectedGameIds, true)
                         isMultiSelectMode = false
                         selectedGameIds = emptySet()
                     },
-                    enabled = selectedGameIds.isNotEmpty(),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("batch_hide_button")
-                ) {
-                    Icon(Icons.Default.VisibilityOff, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Hide")
-                }
-                TextButton(
+                    modifier = Modifier.testTag("batch_hide_button")
+                )
+                com.example.ui.components.KoreConsolePill(
+                    label = "Done",
+                    selected = true,
+                    accentColor = osAccent,
+                    height = 30.dp,
                     onClick = {
                         isMultiSelectMode = false
                         selectedGameIds = emptySet()
                     },
                     modifier = Modifier.testTag("batch_done_button")
-                ) {
-                    Text("Done", color = Color.White)
-                }
+                )
             }
         }
     }
@@ -882,9 +835,10 @@ internal fun ColumnScope.GamePosterGrid(
                     .testTag("letter_jump_hud")
             ) {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = AmoledBlack.copy(alpha = 0.88f),
-                    border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                    shape = RoundedCornerShape(20.dp),
+                    color = com.example.ui.components.KoreConsoleTokens.ModalTop.copy(alpha = 0.90f),
+                    shadowElevation = 16.dp,
+                    border = BorderStroke(2.dp, osAccent)
                 ) {
                     Box(
                         modifier = Modifier
@@ -894,23 +848,11 @@ internal fun ColumnScope.GamePosterGrid(
                         Text(
                             text = letterHudChar.orEmpty(),
                             style = MaterialTheme.typography.displaySmall,
-                            color = MaterialTheme.colorScheme.primary
+                            color = osAccent
                         )
                     }
                 }
             }
-        }
-
-        if (!isDualCompanionVisible && highlightedGame != null && !isMultiSelectMode) {
-            SingleScreenGameDock(
-                game = highlightedGame,
-                onLaunch = { onLaunchGame(highlightedGame) },
-                onToggleFavorite = { onToggleFavorite(highlightedGame) },
-                onOpenActions = { onOpenQuickActions(highlightedGame) },
-                onScrape = { onScrapeSingleGame(highlightedGame) },
-                onSetEmulator = { onPickSingleGameEmulator(highlightedGame) }
-            )
-            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 
@@ -1003,74 +945,3 @@ private fun buildLetterJumpIndex(games: List<GameEntity>): List<Pair<String, Int
     return seen.entries.map { it.key to it.value }
 }
 
-@Composable
-private fun SingleScreenGameDock(
-    game: GameEntity,
-    onLaunch: () -> Unit,
-    onToggleFavorite: () -> Unit,
-    onOpenActions: () -> Unit,
-    onScrape: () -> Unit,
-    onSetEmulator: () -> Unit
-) {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = game.displayTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "Played ${game.launchCount}x • Tap Play or press X for Actions",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            IconButton(
-                onClick = onToggleFavorite,
-                modifier = Modifier.testTag("single_screen_favorite_button")
-            ) {
-                Icon(
-                    imageVector = if (game.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
-                    contentDescription = "Toggle Favorite",
-                    tint = if (game.isFavorite) HardcoreGold else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            IconButton(
-                onClick = onOpenActions,
-                modifier = Modifier.testTag("single_screen_actions_button")
-            ) {
-                Icon(Icons.Default.MoreVert, contentDescription = "Quick Game Actions")
-            }
-            if (!game.isAndroidApp) {
-                IconButton(onClick = onSetEmulator) {
-                    Icon(Icons.Default.Tune, contentDescription = stringResource(R.string.game_change_emulator))
-                }
-            }
-            Button(
-                onClick = onLaunch,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("single_screen_launch_button")
-            ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Play", maxLines = 1)
-            }
-        }
-    }
-}

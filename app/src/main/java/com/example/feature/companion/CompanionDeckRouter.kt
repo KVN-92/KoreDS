@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -19,37 +20,46 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.plugins.CompanionDeckMode
@@ -77,21 +87,30 @@ import com.example.feature.settings.SettingsViewModel
 import com.example.feature.shell.ShellViewModel
 import com.example.ui.dualscreen.AndroidAppInspectorCompanionView
 import com.example.ui.dualscreen.CloudCompanionView
+import com.example.ui.dualscreen.CompanionCapsuleProgressBar
+import com.example.ui.dualscreen.CompanionGlassTokens
+import com.example.ui.dualscreen.CompanionIconPillButton
+import com.example.ui.dualscreen.CompanionSlimPill
 import com.example.ui.dualscreen.DownloadsCompanionView
 import com.example.ui.dualscreen.HomeCompanionView
 import com.example.ui.dualscreen.RaCompanionView
 import com.example.ui.dualscreen.SettingsCompanionView
 import com.example.ui.dualscreen.TouchOnlyCompanionSurface
+import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.AndroidGreen
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.KoreCyan
+import com.example.ui.theme.LocalKoreOsTheme
 import com.example.ui.theme.LuminousIndigo
 import com.example.ui.theme.ScrapeLavender
 import com.example.ui.theme.SoftcoreSky
 import com.example.util.HapticHelper
 import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Context-aware, zero-redundancy, strictly touch-only Companion Deck host.
@@ -123,6 +142,7 @@ fun CompanionDeckHost(
     simulatedHardwareSecondary: Boolean = false
 ) {
     val context = LocalContext.current
+    val osAccent = LocalKoreOsTheme.current.accent
     val shellState by shellViewModel.uiState.collectAsStateWithLifecycle()
     val libraryState by libraryViewModel.uiState.collectAsStateWithLifecycle()
     val cloudState by cloudViewModel.uiState.collectAsStateWithLifecycle()
@@ -190,20 +210,39 @@ fun CompanionDeckHost(
                 pillTweaks.returnPillOpacity.coerceIn(0.35f, 1f)
             }
             val pillShape = if (alignPillLeft) {
-                androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 999.dp, bottomEnd = 999.dp)
+                RoundedCornerShape(topEnd = 999.dp, bottomEnd = 999.dp)
             } else {
-                androidx.compose.foundation.shape.RoundedCornerShape(topStart = 999.dp, bottomStart = 999.dp)
+                RoundedCornerShape(topStart = 999.dp, bottomStart = 999.dp)
             }
             val (padH, padV, iconDp) = when (pillTweaks.returnPillSize) {
-                ReturnPillSize.MINI -> Triple(9.dp, 10.dp, 16.dp)
-                ReturnPillSize.STANDARD -> Triple(12.dp, 14.dp, 18.dp)
+                ReturnPillSize.MINI -> Triple(8.dp, 9.dp, 15.dp)
+                ReturnPillSize.STANDARD -> Triple(11.dp, 12.dp, 17.dp)
             }
-            androidx.compose.material3.Surface(
+            Surface(
                 shape = pillShape,
-                color = com.example.ui.theme.ObsidianDeck.copy(alpha = pillAlpha),
-                border = androidx.compose.foundation.BorderStroke(1.5.dp, KoreCyan.copy(alpha = pillAlpha)),
-                shadowElevation = 8.dp,
+                color = Color.Transparent,
+                border = BorderStroke(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.20f * pillAlpha),
+                            osAccent.copy(alpha = 0.55f * pillAlpha),
+                            Color.White.copy(alpha = 0.08f * pillAlpha)
+                        )
+                    )
+                ),
+                shadowElevation = 10.dp,
                 modifier = Modifier
+                    .clip(pillShape)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                CompanionGlassTokens.SheetTop.copy(alpha = pillAlpha),
+                                CompanionGlassTokens.SheetBottom.copy(alpha = pillAlpha)
+                            )
+                        ),
+                        pillShape
+                    )
                     .clickable {
                         onSetOverlayMinimizedToPill(false, alignPillLeft)
                         gameCompanionViewModel.setOverlayMinimizedToPill(false)
@@ -211,21 +250,44 @@ fun CompanionDeckHost(
                     .testTag("companion_floating_edge_return_pill")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = padH, vertical = padV),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = androidx.compose.material.icons.Icons.Filled.Visibility,
-                        contentDescription = "Return to Game Companion",
-                        tint = KoreCyan,
-                        modifier = Modifier.size(iconDp)
-                    )
-                    Text(
-                        text = "Kore",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = androidx.compose.ui.graphics.Color.White.copy(alpha = pillAlpha)
-                    )
+                    if (alignPillLeft) {
+                        Box(
+                            modifier = Modifier
+                                .width(2.5.dp)
+                                .height(24.dp)
+                                .background(osAccent.copy(alpha = pillAlpha))
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.padding(horizontal = padH, vertical = padV),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Visibility,
+                            contentDescription = "Return to Game Companion",
+                            tint = osAccent.copy(alpha = pillAlpha),
+                            modifier = Modifier.size(iconDp)
+                        )
+                        Text(
+                            text = "Kore",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.3.sp
+                            ),
+                            color = Color.White.copy(alpha = pillAlpha)
+                        )
+                    }
+                    if (!alignPillLeft) {
+                        Box(
+                            modifier = Modifier
+                                .width(2.5.dp)
+                                .height(24.dp)
+                                .background(osAccent.copy(alpha = pillAlpha))
+                        )
+                    }
                 }
             }
             return
@@ -444,11 +506,12 @@ fun CompanionDeckHost(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(if (isNarrowContainer) 10.dp else 12.dp)
+                        .padding(if (isNarrowContainer) 8.dp else 10.dp)
                 ) {
                     CompanionDeckHeaderStrip(
                         activeMode = activeMode,
                         batteryPercent = settingsState.hardwareTelemetry.batteryPercent,
+                        isCharging = settingsState.hardwareTelemetry.isCharging,
                         showSleepSecondScreenButton = effectiveHardwareSecondary,
                         isSecondaryManuallySleeping = shellState.isSecondaryManuallySleeping,
                         hapticsEnabled = settings.focusHapticsEnabled,
@@ -462,7 +525,7 @@ fun CompanionDeckHost(
                         onCancelScrape = libraryViewModel::cancelActiveScrape
                     )
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(5.dp))
 
                     AnimatedContent(
                         targetState = activeMode,
@@ -542,7 +605,9 @@ fun CompanionDeckHost(
                                         raDetail = raState.highlightedLocalGameDetail,
                                         isLoadingRa = raState.isLoadingLocalGameDetail,
                                         isRaConfigured = settings.showTrophiesPage && settings.isRaConfigured,
-                                        companionScrollDelta = shellViewModel.companionScrollDelta
+                                        companionScrollDelta = shellViewModel.companionScrollDelta,
+                                        consoleOverride = libraryState.consoleOverrides[game.consoleSlug],
+                                        emulatorInventory = libraryState.emulatorInventory
                                     )
                                 }
                             }
@@ -645,10 +710,24 @@ fun CompanionDeckHost(
                 exit = fadeOut(tween(150)),
                 modifier = Modifier.fillMaxSize()
             ) {
+                var shiftStep by remember { mutableIntStateOf(0) }
+                var oledClock by remember { mutableStateOf(SimpleDateFormat("h:mm a", Locale.US).format(Date())) }
+                LaunchedEffect(isOledDimmed) {
+                    if (isOledDimmed) {
+                        while (true) {
+                            oledClock = SimpleDateFormat("h:mm a", Locale.US).format(Date())
+                            shiftStep = (shiftStep + 1) % 6
+                            delay(15_000L)
+                        }
+                    }
+                }
+                val driftX = ((shiftStep % 3) - 1) * 16
+                val driftY = ((shiftStep / 3) * 20) - 10
+                val batPct = settingsState.hardwareTelemetry.batteryPercent
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(AmoledBlack.copy(alpha = 0.94f))
+                        .background(AmoledBlack.copy(alpha = 0.96f))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
@@ -660,11 +739,54 @@ fun CompanionDeckHost(
                         .testTag("companion_oled_dim_scrim"),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "OLED Saver • Tap or move stick to wake",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                    )
+                    Column(
+                        modifier = Modifier.offset(x = driftX.dp, y = driftY.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = oledClock,
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Thin,
+                                fontSize = 38.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = Color.White.copy(alpha = 0.30f)
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.White.copy(alpha = 0.04f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (settingsState.hardwareTelemetry.isCharging) {
+                                        Icons.Default.BatteryChargingFull
+                                    } else {
+                                        Icons.Default.BatteryStd
+                                    },
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.26f),
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = "$batPct%",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = Color.White.copy(alpha = 0.26f)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "OLED Saver • Tap or move stick to wake",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = Color.White.copy(alpha = 0.20f)
+                        )
+                    }
                 }
             }
         }
@@ -675,14 +797,30 @@ fun CompanionDeckHost(
 private fun CompanionDeckHeaderStrip(
     activeMode: CompanionDeckMode,
     batteryPercent: Int,
+    isCharging: Boolean,
     showSleepSecondScreenButton: Boolean,
     isSecondaryManuallySleeping: Boolean,
     hapticsEnabled: Boolean,
     onToggleSecondaryManualSleep: () -> Unit
 ) {
     val context = LocalContext.current
+    var clockText by remember { mutableStateOf(SimpleDateFormat("h:mm a", Locale.US).format(Date())) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            clockText = SimpleDateFormat("h:mm a", Locale.US).format(Date())
+            delay(30_000L)
+        }
+    }
+    val batteryAccent = when {
+        isCharging || batteryPercent > 25 -> CloudEmerald
+        batteryPercent in 16..25 -> HardcoreGold
+        else -> AlertCrimson
+    }
+
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(30.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -699,9 +837,11 @@ private fun CompanionDeckHeaderStrip(
             CompanionDeckMode.EMULATOR_MANAGER -> stringResource(R.string.companion_tab_emulator_manager)
             CompanionDeckMode.GAME_COMPANION -> "Game Companion"
         }
+        val osAccent = LocalKoreOsTheme.current.accent
         val headerAccent = when (activeMode) {
             CompanionDeckMode.HOME,
-            CompanionDeckMode.GAME_COMPANION -> KoreCyan
+            CompanionDeckMode.GAME_COMPANION,
+            CompanionDeckMode.SETTINGS -> osAccent
             CompanionDeckMode.LOCAL_CONSOLE,
             CompanionDeckMode.LOCAL_GAME,
             CompanionDeckMode.EMULATOR_MANAGER -> LuminousIndigo
@@ -710,63 +850,90 @@ private fun CompanionDeckHeaderStrip(
             CompanionDeckMode.CLOUD -> CloudEmerald
             CompanionDeckMode.RETRO_ACHIEVEMENTS -> HardcoreGold
             CompanionDeckMode.DOWNLOADS -> SoftcoreSky
-            CompanionDeckMode.SETTINGS -> ScrapeLavender
         }
-        Text(
-            text = headerTitle,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-            color = headerAccent,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
             modifier = Modifier.weight(1f)
-        )
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(headerAccent)
+            )
+            Text(
+                text = headerTitle.uppercase(Locale.US),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.85.sp
+                ),
+                color = headerAccent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            Text(
+                text = clockText,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = Color.White.copy(alpha = 0.80f),
+                maxLines = 1
+            )
+
+            Surface(
+                shape = CircleShape,
+                color = batteryAccent.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, batteryAccent.copy(alpha = 0.42f))
             ) {
-                Icon(
-                    imageVector = Icons.Default.BatteryStd,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(13.dp)
-                )
-                Text(
-                    text = "$batteryPercent%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isCharging) Icons.Default.BatteryChargingFull else Icons.Default.BatteryStd,
+                        contentDescription = null,
+                        tint = batteryAccent,
+                        modifier = Modifier.size(11.dp)
+                    )
+                    Text(
+                        text = "$batteryPercent%",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = batteryAccent,
+                        maxLines = 1
+                    )
+                }
             }
 
             if (showSleepSecondScreenButton) {
-                IconButton(
+                CompanionIconPillButton(
+                    icon = if (isSecondaryManuallySleeping) Icons.Default.Visibility else Icons.Default.Bedtime,
+                    contentDescription = if (isSecondaryManuallySleeping) "Reclaim 2nd screen" else "Sleep 2nd screen",
+                    tint = Color.White.copy(alpha = 0.78f),
+                    accentColor = headerAccent,
+                    selected = isSecondaryManuallySleeping,
+                    size = 28.dp,
+                    iconSize = 15.dp,
                     onClick = {
                         HapticHelper.performFocusTick(context, hapticsEnabled)
                         onToggleSecondaryManualSleep()
                     },
-                    modifier = Modifier
-                        .focusProperties { canFocus = false }
-                        .testTag("companion_sleep_screen_button")
-                ) {
-                    Icon(
-                        imageVector = if (isSecondaryManuallySleeping) {
-                            Icons.Default.Visibility
-                        } else {
-                            Icons.Default.Bedtime
-                        },
-                        contentDescription = if (isSecondaryManuallySleeping) {
-                            "Reclaim 2nd screen"
-                        } else {
-                            "Sleep 2nd screen"
-                        },
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
+                    modifier = Modifier.testTag("companion_sleep_screen_button")
+                )
             }
         }
     }
@@ -784,39 +951,48 @@ private fun CompanionLiveTransferStrip(
         activeMode != CompanionDeckMode.DOWNLOADS
     ) {
         Spacer(modifier = Modifier.height(4.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        Surface(
+            shape = RoundedCornerShape(9.dp),
+            color = CompanionGlassTokens.PanelTop.copy(alpha = 0.80f),
+            border = BorderStroke(1.dp, ScrapeLavender.copy(alpha = 0.32f)),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Text(
-                text = "Scraping ${scrapeProgress.currentTitle} (${scrapeProgress.completed}/${scrapeProgress.total} • ${scrapeProgress.hits} matched)",
-                style = MaterialTheme.typography.labelSmall,
-                color = ScrapeLavender,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(
-                onClick = onCancelScrape,
-                modifier = Modifier
-                    .focusProperties { canFocus = false }
-                    .testTag("companion_cancel_scrape_button")
+            Column(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "Cancel scrape",
-                    modifier = Modifier.size(14.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Scraping ${scrapeProgress.currentTitle} (${scrapeProgress.completed}/${scrapeProgress.total} • ${scrapeProgress.hits})",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = ScrapeLavender,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CompanionSlimPill(
+                        label = "Cancel",
+                        icon = Icons.Default.Close,
+                        accentColor = ScrapeLavender,
+                        height = 24.dp,
+                        onClick = onCancelScrape,
+                        modifier = Modifier.testTag("companion_cancel_scrape_button")
+                    )
+                }
+                CompanionCapsuleProgressBar(
+                    progress = scrapeProgress.completed.toFloat() / scrapeProgress.total.toFloat(),
+                    accentColor = ScrapeLavender,
+                    height = 4.dp
                 )
-                Text("Cancel", style = MaterialTheme.typography.labelSmall)
             }
         }
-        Spacer(modifier = Modifier.height(2.dp))
-        LinearProgressIndicator(
-            progress = { scrapeProgress.completed.toFloat() / scrapeProgress.total.toFloat() },
-            color = ScrapeLavender,
-            modifier = Modifier.fillMaxWidth()
-        )
     }
 
     val currentDownload = downloads.firstOrNull { it.status == DownloadStatus.DOWNLOADING }
@@ -825,28 +1001,46 @@ private fun CompanionLiveTransferStrip(
         activeMode != CompanionDeckMode.DOWNLOADS
     ) {
         Spacer(modifier = Modifier.height(4.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "RomM: ${currentDownload.title}",
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = "${(currentDownload.progressFraction * 100).toInt()}%",
-                style = MaterialTheme.typography.labelSmall,
-                color = CloudEmerald
-            )
-        }
-        Spacer(modifier = Modifier.height(2.dp))
-        LinearProgressIndicator(
-            progress = { currentDownload.progressFraction },
-            color = CloudEmerald,
+        Surface(
+            shape = RoundedCornerShape(9.dp),
+            color = CompanionGlassTokens.PanelTop.copy(alpha = 0.80f),
+            border = BorderStroke(1.dp, CloudEmerald.copy(alpha = 0.30f)),
             modifier = Modifier.fillMaxWidth()
-        )
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "RomM: ${currentDownload.title}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "${(currentDownload.progressFraction * 100).toInt()}%",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = CloudEmerald
+                    )
+                }
+                CompanionCapsuleProgressBar(
+                    progress = currentDownload.progressFraction,
+                    accentColor = CloudEmerald,
+                    height = 4.dp
+                )
+            }
+        }
     }
 }
+

@@ -752,8 +752,8 @@ private fun ServiceLoginFormBody(
                                 .background(
                                     when {
                                         isSelected -> accentColor.copy(alpha = 0.20f)
-                                        isRowHighlighted -> accentColor.copy(alpha = 0.08f)
-                                        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                                        isRowHighlighted -> accentColor.copy(alpha = 0.10f)
+                                        else -> KoreConsoleTokens.GlassTop.copy(alpha = 0.72f)
                                     }
                                 )
                                 .clickable(role = Role.RadioButton) { onSelectMode(opt.id) }
@@ -769,7 +769,7 @@ private fun ServiceLoginFormBody(
                                     color = when {
                                         isRowHighlighted -> accentColor
                                         isSelected -> accentColor.copy(alpha = 0.72f)
-                                        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                                        else -> Color.White.copy(alpha = 0.12f)
                                     }
                                 ),
                                 modifier = Modifier.matchParentSize()
@@ -845,7 +845,7 @@ private fun ServiceLoginFormBody(
                                 },
                                 border = BorderStroke(
                                     width = if (isPasteHighlighted) 2.dp else 1.dp,
-                                    color = if (isPasteHighlighted) accentColor else MaterialTheme.colorScheme.outline
+                                    color = if (isPasteHighlighted) accentColor else Color.White.copy(alpha = 0.14f)
                                 ),
                                 modifier = Modifier.testTag("${field.testTag}_paste_button")
                             ) {
@@ -864,7 +864,7 @@ private fun ServiceLoginFormBody(
                                 },
                                 border = BorderStroke(
                                     width = if (isEyeHighlighted) 2.dp else 1.dp,
-                                    color = if (isEyeHighlighted) accentColor else MaterialTheme.colorScheme.outline
+                                    color = if (isEyeHighlighted) accentColor else Color.White.copy(alpha = 0.14f)
                                 ),
                                 modifier = Modifier.testTag("${field.testTag}_toggle_visibility_button")
                             ) {
@@ -912,9 +912,10 @@ private fun ServiceLoginFormBody(
                             onFocusRow(rowIdx, 0)
                             onHelperLinkClick()
                         },
+                        shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(
                             width = if (isRowHighlighted) 2.dp else 1.dp,
-                            color = if (isRowHighlighted) accentColor else MaterialTheme.colorScheme.outline
+                            color = if (isRowHighlighted) accentColor else Color.White.copy(alpha = 0.14f)
                         ),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         modifier = Modifier
@@ -935,6 +936,7 @@ private fun ServiceLoginFormBody(
                         Text(
                             text = helperLinkLabel,
                             style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -952,6 +954,7 @@ private fun ServiceLoginFormBody(
                         onSubmit()
                     },
                     enabled = !isLoading,
+                    shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = accentColor,
                         contentColor = AmoledBlack
@@ -1000,9 +1003,10 @@ private fun ServiceLoginFormBody(
                             onFocusRow(rowIdx, 0)
                             onCancelEdit()
                         },
+                        shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(
                             width = if (isRowHighlighted) 2.dp else 1.dp,
-                            color = if (isRowHighlighted) accentColor else MaterialTheme.colorScheme.outline
+                            color = if (isRowHighlighted) accentColor else Color.White.copy(alpha = 0.14f)
                         ),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         modifier = Modifier
@@ -1011,7 +1015,7 @@ private fun ServiceLoginFormBody(
                             .height(metrics.controlHeight)
                             .testTag("${submitTestTag}_cancel_edit")
                     ) {
-                        Text(cancelEditLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(cancelEditLabel, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -1080,13 +1084,13 @@ private fun FramelessControllerInputBox(
             Surface(
                 shape = RoundedCornerShape(11.dp),
                 color = if (active) {
-                    accentColor.copy(alpha = 0.10f)
+                    accentColor.copy(alpha = 0.12f)
                 } else {
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                    KoreConsoleTokens.GlassTop.copy(alpha = 0.78f)
                 },
                 border = BorderStroke(
                     width = if (active) 2.dp else 1.dp,
-                    color = if (active) accentColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                    color = if (active) accentColor else Color.White.copy(alpha = 0.12f)
                 ),
                 modifier = Modifier.fillMaxSize()
             ) {
@@ -1180,10 +1184,10 @@ private fun CompactSecretActionIcon(
     ) {
         Surface(
             shape = RoundedCornerShape(10.dp),
-            color = if (isHighlighted) accentColor.copy(alpha = 0.14f) else Color.Transparent,
+            color = if (isHighlighted) accentColor.copy(alpha = 0.16f) else KoreConsoleTokens.GlassTop.copy(alpha = 0.72f),
             border = BorderStroke(
                 width = if (isHighlighted) 2.dp else 1.dp,
-                color = if (isHighlighted) accentColor else MaterialTheme.colorScheme.outline
+                color = if (isHighlighted) accentColor else Color.White.copy(alpha = 0.12f)
             ),
             modifier = Modifier.matchParentSize()
         ) {

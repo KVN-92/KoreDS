@@ -35,11 +35,9 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -81,11 +79,14 @@ import com.example.feature.shell.GridNavEvent
 import com.example.feature.shell.PageShortcutAction
 import com.example.ui.adaptive.KoreAdaptiveLayout
 import com.example.ui.components.KoreCompactSearchToggleButton
+import com.example.ui.components.KoreConsoleIconPill
+import com.example.ui.components.KoreConsoleSegmentedBar
+import com.example.ui.components.KoreConsoleTokens
 import com.example.ui.components.KoreExpandableSearchField
+import com.example.ui.components.koreConsoleFocusHalo
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
-import com.example.ui.theme.KoreCyan
-import com.example.ui.theme.ObsidianDeck
+import com.example.ui.theme.LocalKoreOsTheme
 import com.example.util.HapticHelper
 import com.example.util.UiSoundEffect
 import com.example.util.UiSoundEngine
@@ -425,57 +426,44 @@ fun AndroidAppsScreen(
             )
             .testTag("android_apps_screen")
     ) {
-        // Slim Top Filter Chips + Compact Search Toggle + Page Indicator + System Launcher Utilities Row
+        // Slim Top Segmented Filter + Compact Search Toggle + System Launcher Utilities Row
+        val osAccent = LocalKoreOsTheme.current.accent
+        val allCount = remember(installedApps, hiddenPackages) {
+            installedApps.count { it.packageName !in hiddenPackages }
+        }
+        val pinnedCount = remember(installedApps, pinnedByPackage) {
+            installedApps.count { it.packageName in pinnedByPackage }
+        }
+        val hiddenCount = remember(installedApps, hiddenPackages) {
+            installedApps.count { it.packageName in hiddenPackages }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            AndroidAppsFilter.entries.forEach { filter ->
-                val count = when (filter) {
-                    AndroidAppsFilter.ALL -> installedApps.count { it.packageName !in hiddenPackages }
-                    AndroidAppsFilter.PINNED -> installedApps.count { it.packageName in pinnedByPackage }
-                    AndroidAppsFilter.HIDDEN -> installedApps.count { it.packageName in hiddenPackages }
-                }
-                FilterChip(
-                    selected = activeFilter == filter,
-                    onClick = {
-                        activeFilter = filter
-                        focusedIndex = 0
-                    },
-                    label = {
-                        Text(
-                            text = "${filter.label} ($count)",
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("android_filter_${filter.name.lowercase()}")
-                )
-            }
+            KoreConsoleSegmentedBar(
+                items = AndroidAppsFilter.entries,
+                selectedItem = activeFilter,
+                labelFor = { it.label },
+                countFor = { filter ->
+                    when (filter) {
+                        AndroidAppsFilter.ALL -> allCount
+                        AndroidAppsFilter.PINNED -> pinnedCount
+                        AndroidAppsFilter.HIDDEN -> hiddenCount
+                    }
+                },
+                testTagFor = { filter -> "android_filter_${filter.name.lowercase()}" },
+                onSelect = { filter ->
+                    activeFilter = filter
+                    focusedIndex = 0
+                },
+                accentColor = osAccent,
+                height = 32.dp,
+                scrollable = true
+            )
 
             Spacer(modifier = Modifier.weight(1f))
-
-            if (totalPages > 1) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = KoreCyan.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, KoreCyan.copy(alpha = 0.5f)),
-                    modifier = Modifier.testTag("android_apps_page_badge")
-                ) {
-                    Text(
-                        text = "${targetPage + 1} / $totalPages",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = KoreCyan,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-            }
 
             KoreCompactSearchToggleButton(
                 isExpanded = isSearchExpanded,
@@ -493,31 +481,26 @@ fun AndroidAppsScreen(
                         onSetTextEditing(true)
                     }
                 },
+                accentColor = osAccent,
                 testTag = "android_apps_search_toggle_button",
                 contentDescription = "Search Android apps"
             )
 
-            OutlinedIconButton(
+            KoreConsoleIconPill(
+                icon = Icons.Default.Settings,
+                contentDescription = "Open Android System Settings",
                 onClick = onOpenSystemSettings,
+                accentColor = osAccent,
                 modifier = Modifier.testTag("android_system_settings_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Settings,
-                    contentDescription = "Open Android System Settings",
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+            )
 
-            OutlinedIconButton(
+            KoreConsoleIconPill(
+                icon = Icons.Default.Home,
+                contentDescription = "Switch Default Home Launcher",
                 onClick = onSwitchDefaultHome,
+                accentColor = osAccent,
                 modifier = Modifier.testTag("android_default_home_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Home,
-                    contentDescription = "Switch Default Home Launcher",
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+            )
         }
 
         KoreExpandableSearchField(
@@ -579,7 +562,7 @@ fun AndroidAppsScreen(
                         Icon(
                             imageVector = Icons.Default.Android,
                             contentDescription = null,
-                            tint = KoreCyan.copy(alpha = 0.7f),
+                            tint = osAccent.copy(alpha = 0.72f),
                             modifier = Modifier.size(38.dp)
                         )
                         Text(
@@ -682,50 +665,39 @@ private fun AndroidApp8x4Tile(
         else -> 11.sp
     }
 
-    val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.035f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "android_8x4_tile_scale"
-    )
+    val osAccent = LocalKoreOsTheme.current.accent
+    val tileShape = RoundedCornerShape(cornerRadius)
+    val restingBorder = when {
+        isPinned -> HardcoreGold.copy(alpha = 0.65f)
+        else -> Color.White.copy(alpha = 0.10f)
+    }
 
-    Surface(
-        shape = RoundedCornerShape(cornerRadius),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(
-            width = if (isFocused) 2.dp else 1.dp,
-            color = when {
-                isFocused -> MaterialTheme.colorScheme.primary
-                isPinned -> HardcoreGold.copy(alpha = 0.65f)
-                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-            }
-        ),
-        shadowElevation = if (isFocused) 6.dp else 0.dp,
+    Box(
         modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(cornerRadius))
-            .clickable(onClick = onSelectAndLaunch)
-            .testTag("android_app_card_${app.packageName}")
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            KoreCyan.copy(alpha = if (isFocused) 0.18f else 0.06f),
-                            ObsidianDeck
-                        )
+            .koreConsoleFocusHalo(
+                focused = isFocused,
+                shape = tileShape,
+                accentColor = osAccent,
+                borderWidth = 2.dp,
+                focusedScale = 1.035f,
+                restingBorderColor = restingBorder,
+                restingBorderWidth = 1.dp,
+                enableShimmer = false
+            )
+            .clip(tileShape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        if (isFocused) osAccent.copy(alpha = 0.22f) else KoreConsoleTokens.GlassTop.copy(alpha = 0.72f),
+                        KoreConsoleTokens.GlassBottom.copy(alpha = 0.86f)
                     )
                 )
-                .padding(horizontal = padH, vertical = padV)
-        ) {
+            )
+            .clickable(onClick = onSelectAndLaunch)
+            .padding(horizontal = padH, vertical = padV)
+            .testTag("android_app_card_${app.packageName}")
+    ) {
             if (isPinned) {
                 Surface(
                     color = HardcoreGold.copy(alpha = 0.20f),
@@ -744,7 +716,7 @@ private fun AndroidApp8x4Tile(
                 }
             } else if (isHidden) {
                 Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color = KoreConsoleTokens.GlassTop.copy(alpha = 0.88f),
                     shape = CircleShape,
                     modifier = Modifier.align(Alignment.TopEnd)
                 ) {
@@ -775,8 +747,8 @@ private fun AndroidApp8x4Tile(
                 } else {
                     Surface(
                         shape = RoundedCornerShape(iconCorner),
-                        color = KoreCyan.copy(alpha = 0.18f),
-                        border = BorderStroke(1.dp, KoreCyan.copy(alpha = 0.55f)),
+                        color = osAccent.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, osAccent.copy(alpha = 0.55f)),
                         modifier = Modifier.size(iconSize)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -809,6 +781,5 @@ private fun AndroidApp8x4Tile(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-        }
     }
 }

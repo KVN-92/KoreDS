@@ -104,6 +104,30 @@ object SettingsGuideCatalog {
         val cat = activeCategory.label.uppercase()
         return when (rowId) {
             // ── GENERAL ──
+            "os_theme_accent" -> SettingGuideEntry(
+                title = "OS Theme Accent",
+                categoryLabel = cat,
+                currentValue = settings.osThemeAccent.label,
+                description = "Selects the global console accent color applied uniformly across focus halos, active tabs, switches, Quick Settings Blade, floating modals, and Companion Deck chrome. Semantic indicators like Hardcore Gold, Online Emerald, and Warning Crimson remain dedicated.",
+                tip = "Press Left/Right with a controller to audition accents live across the entire launcher."
+            )
+
+            "atmospheric_backdrop" -> SettingGuideEntry(
+                title = "Live Atmospheric Backdrop",
+                categoryLabel = cat,
+                currentValue = if (settings.atmosphericBackdropEnabled) "Enabled" else "Solid Obsidian",
+                description = "Softly blurs the currently focused game or console artwork behind KoreDS's translucent Obsidian glass cards. Turning this off switches to a crisp deep Obsidian gradient with a subtle OS-accent glow.",
+                tip = "Disable on lower-powered devices or if you prefer ultra-minimal dark AMOLED contrast."
+            )
+
+            "reduce_motion" -> SettingGuideEntry(
+                title = "Reduce Motion (Static Focus)",
+                categoryLabel = cat,
+                currentValue = if (settings.reduceMotion) "Static Focus" else "Full Console Motion",
+                description = "Replaces spring focus scaling, shimmer sweeps, breathing focus halos, cross-fades, and the cold-launch boot reveal with instant crisp highlights.",
+                tip = "Helpful if you prefer zero motion distraction or want maximum responsiveness."
+            )
+
             "immersive_mode" -> SettingGuideEntry(
                 title = "True Full-Screen Immersive Mode",
                 categoryLabel = cat,
@@ -618,7 +642,81 @@ object SettingsGuideCatalog {
                 tip = "Useful before lending out your handheld or switching servers."
             )
 
-            else -> categoryOverview(activeCategory)
+            "companion_grant_overlay" -> SettingGuideEntry(
+                title = "Grant Overlay Permission",
+                categoryLabel = cat,
+                currentValue = if (permissionState.canDrawOverlays) "Granted" else "Permission Needed",
+                description = "Opens Android's Display Over Other Apps screen so KoreDS can keep your Game Companion visible on the secondary screen while an emulator runs on Screen 1.",
+                tip = "Only needs to be granted once."
+            )
+
+            "companion_reset_all_tweaks" -> SettingGuideEntry(
+                title = "Reset All Companion Tweaks",
+                categoryLabel = cat,
+                currentValue = "Factory Defaults",
+                description = "Restores visual style, timer layout, trophy refresh, notes, guides, and vitals settings across every Game Companion widget back to factory defaults.",
+                tip = "Per-game widget tab lists and saved notes stay intact."
+            )
+
+            "companion_studio_switch_game" -> SettingGuideEntry(
+                title = "Switch Studio Game",
+                categoryLabel = cat,
+                currentValue = "Per-Game Picker",
+                description = "Pick any game in your library to customize its companion tabs, reorder active widgets, or preview its live second-screen deck.",
+                tip = "Use D-pad Up/Down inside the picker and press Confirm to select a game."
+            )
+
+            "companion_studio_preview_actions" -> SettingGuideEntry(
+                title = "Live Preview & Layout Tools",
+                categoryLabel = cat,
+                currentValue = "Preview • Copy • Reset",
+                description = "Launch a full live interactive preview of this game's Companion Deck, copy a finished widget layout from another game, or reset this game back to the fixed Home tab only.",
+                tip = "Use Left/Right to highlight Live Preview, Copy Layout, or Reset."
+            )
+
+            else -> when {
+                rowId.startsWith("companion_widget_active_") -> SettingGuideEntry(
+                    title = "Active Companion Tab",
+                    categoryLabel = cat,
+                    currentValue = "Enabled",
+                    description = "Reorder this active Companion widget tab using Move Up / Move Down, or toggle it off to free up one of your 4 custom per-game slots.",
+                    tip = "Use Left/Right to pick Move Up, Move Down, or Switch, then press Confirm."
+                )
+
+                rowId.startsWith("companion_widget_inactive_") -> SettingGuideEntry(
+                    title = "Add Companion Tab",
+                    categoryLabel = cat,
+                    currentValue = "Available",
+                    description = "Enable this widget tab for the selected game (up to 4 custom tabs alongside the fixed Home tab).",
+                    tip = "Press Confirm or Right to enable this tab."
+                )
+
+                rowId.startsWith("tweak_reset_") -> SettingGuideEntry(
+                    title = "Reset Widget Settings",
+                    categoryLabel = cat,
+                    currentValue = "Category Defaults",
+                    description = "Restores all global tweak options in this widget category back to their default values.",
+                    tip = "Use LB / RB at any time to switch between Game Companion sub-tabs."
+                )
+
+                rowId.startsWith("tweak_") -> SettingGuideEntry(
+                    title = "Companion Widget Tweak",
+                    categoryLabel = cat,
+                    currentValue = "Global Default",
+                    description = "Fine-tune how this Game Companion widget looks and behaves across all games. Use Left/Right to cycle options, toggle switches, or step sliders.",
+                    tip = "Use LB / RB to jump between Studio, Home, Speedrun, Trophies, Notes, Apps, Guides, and Vitals."
+                )
+
+                rowId.startsWith("speedrun_") -> SettingGuideEntry(
+                    title = "Speedrun Split Shortcuts",
+                    categoryLabel = cat,
+                    currentValue = "Controller & Keyboard",
+                    description = "Configure hotkeys, external USB/Bluetooth keyboard splitting, anti-bounce cooldown, and custom Start/Split, Undo, Skip, Pause, or Reset bindings.",
+                    tip = "Press Confirm on Bind / Rebind to capture any controller button, stick direction, 2-input chord, or keyboard key."
+                )
+
+                else -> categoryOverview(activeCategory)
+            }
         }
     }
 }

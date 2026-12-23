@@ -6,13 +6,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
@@ -26,25 +23,20 @@ import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material.icons.filled.SportsEsports
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.di.InlineCardFeedback
@@ -53,7 +45,11 @@ import com.example.core.storage.StorageMaintenanceSnapshot
 import com.example.core.storage.WorkspaceStatusSnapshot
 import com.example.core.util.KoreFormatters
 import com.example.data.remote.ScrapeProgress
+import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.CloudEmerald
+import com.example.ui.theme.SlateElevated
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextSecondary
 import java.io.File
 
 @Composable
@@ -62,18 +58,18 @@ internal fun SettingsInlineFeedbackBanner(
     tag: String
 ) {
     if (feedback == null || feedback.message.isBlank()) return
-    val accent = if (feedback.isError) MaterialTheme.colorScheme.error else CloudEmerald
+    val accent = if (feedback.isError) AlertCrimson else CloudEmerald
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = accent.copy(alpha = 0.12f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.50f)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag(tag)
     ) {
         Text(
             text = feedback.message,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
             color = accent,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
         )
@@ -122,20 +118,15 @@ internal fun StorageSettingsCard(
 
     SettingsCard(
         title = stringResource(R.string.settings_section_storage),
+        subtitle = stringResource(R.string.settings_workspace_desc),
         icon = {
             Icon(
                 Icons.Default.FolderOpen,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
+                tint = SettingsAccent
             )
         }
     ) {
-        Text(
-            text = stringResource(R.string.settings_workspace_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
         // Unified KoreDS Root Folder selector
         SettingsRowContainer(
             rowId = "workspace_root_input",
@@ -161,24 +152,27 @@ internal fun StorageSettingsCard(
         SideEffect {
             navigator?.registerAction("browse_workspace_root", 0, onBrowseWorkspaceRoot)
         }
-        SettingsRowContainer(rowId = "browse_workspace_root") { _, _, _ ->
-            OutlinedButton(
-                onClick = onBrowseWorkspaceRoot,
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("settings_browse_root_button")
-            ) {
-                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.settings_browse_root))
-            }
+        SettingsRowContainer(rowId = "browse_workspace_root") { isFocused, _, _ ->
+            SettingsActionButton(
+                label = stringResource(R.string.settings_browse_root),
+                icon = Icons.Default.FolderOpen,
+                style = SettingsActionButtonStyle.SECONDARY,
+                isSubFocused = isFocused,
+                onClick = {
+                    navigator?.focusRowById("browse_workspace_root")
+                    onBrowseWorkspaceRoot()
+                },
+                modifier = Modifier.testTag("settings_browse_root_button")
+            )
         }
 
         // Live Workspace Readiness Chips
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.testTag("settings_workspace_status_row")
+            modifier = Modifier
+                .padding(horizontal = 4.dp)
+                .testTag("settings_workspace_status_row")
         ) {
             WorkspaceStatusChip(
                 label = "ROMs (${workspaceStatus.esdeRomFoldersCount}/${workspaceStatus.totalSupportedSystems})",
@@ -200,7 +194,7 @@ internal fun StorageSettingsCard(
             )
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+        SettingsDivider()
 
         // Three Dedicated ES-DE Folder Creation Buttons
         SideEffect {
@@ -210,90 +204,68 @@ internal fun StorageSettingsCard(
         }
         SettingsRowContainer(rowId = "create_esde_folders") { isFocused, subIdx, _ ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = stringResource(R.string.settings_esde_create_title),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                SettingsSubsectionHeader(stringResource(R.string.settings_esde_create_title))
                 Text(
                     text = "Creates missing ES-DE system folders (n3ds, nds, gba, dreamcast, megadrive, ps2…) and all 10 ES-DE media subfolders without overwriting existing files.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = TextSecondary
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Button(
-                        onClick = onCreateAllFolders,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .settingsSubActionHighlight(isFocused && subIdx == 0)
-                            .testTag("settings_create_all_esde_button")
-                    ) {
-                        Icon(Icons.Default.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.settings_esde_create_all))
-                    }
-                    FilledTonalButton(
-                        onClick = onCreateRomFolders,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .settingsSubActionHighlight(isFocused && subIdx == 1)
-                            .testTag("settings_create_esde_roms_button")
-                    ) {
-                        Icon(Icons.Default.SportsEsports, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.settings_esde_create_roms))
-                    }
-                    FilledTonalButton(
-                        onClick = onCreateMediaFolders,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .settingsSubActionHighlight(isFocused && subIdx == 2)
-                            .testTag("settings_create_esde_media_button")
-                    ) {
-                        Icon(Icons.Default.PermMedia, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.settings_esde_create_media))
-                    }
+                    SettingsActionButton(
+                        label = stringResource(R.string.settings_esde_create_all),
+                        icon = Icons.Default.CreateNewFolder,
+                        style = SettingsActionButtonStyle.PRIMARY,
+                        isSubFocused = isFocused && subIdx == 0,
+                        onClick = {
+                            navigator?.focusRowById("create_esde_folders")
+                            onCreateAllFolders()
+                        },
+                        modifier = Modifier.testTag("settings_create_all_esde_button")
+                    )
+                    SettingsActionButton(
+                        label = stringResource(R.string.settings_esde_create_roms),
+                        icon = Icons.Default.SportsEsports,
+                        style = SettingsActionButtonStyle.SECONDARY,
+                        isSubFocused = isFocused && subIdx == 1,
+                        onClick = {
+                            navigator?.focusRowById("create_esde_folders")
+                            onCreateRomFolders()
+                        },
+                        modifier = Modifier.testTag("settings_create_esde_roms_button")
+                    )
+                    SettingsActionButton(
+                        label = stringResource(R.string.settings_esde_create_media),
+                        icon = Icons.Default.PermMedia,
+                        style = SettingsActionButtonStyle.SECONDARY,
+                        isSubFocused = isFocused && subIdx == 2,
+                        onClick = {
+                            navigator?.focusRowById("create_esde_folders")
+                            onCreateMediaFolders()
+                        },
+                        modifier = Modifier.testTag("settings_create_esde_media_button")
+                    )
                 }
             }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+        SettingsDivider()
 
         // Primary Custom ROMs Folder Override
-        SettingsRowContainer(rowId = "use_custom_roms") { _, _, _ ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = stringResource(R.string.settings_custom_roms_title),
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Text(
-                        text = if (useCustomRomsInput) {
-                            stringResource(R.string.settings_custom_roms_desc)
-                        } else {
-                            "Default: $defaultRomsPreview"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Switch(
-                    checked = useCustomRomsInput,
-                    onCheckedChange = onToggleCustomRoms,
-                    modifier = Modifier.testTag("settings_custom_roms_switch")
-                )
-            }
-        }
+        SettingsFlatSwitchRow(
+            rowId = "use_custom_roms",
+            title = stringResource(R.string.settings_custom_roms_title),
+            subtitle = if (useCustomRomsInput) {
+                stringResource(R.string.settings_custom_roms_desc)
+            } else {
+                "Default: $defaultRomsPreview"
+            },
+            checked = useCustomRomsInput,
+            onCheckedChange = onToggleCustomRoms,
+            switchTestTag = "settings_custom_roms_switch"
+        )
 
         if (useCustomRomsInput) {
             SettingsRowContainer(
@@ -319,47 +291,30 @@ internal fun StorageSettingsCard(
             SideEffect {
                 navigator?.registerAction("browse_custom_roms", 0, onBrowseCustomRoms)
             }
-            SettingsRowContainer(rowId = "browse_custom_roms") { _, _, _ ->
-                OutlinedButton(
-                    onClick = onBrowseCustomRoms,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("settings_browse_roms_button")
-                ) {
-                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.settings_browse_roms))
-                }
+            SettingsRowContainer(rowId = "browse_custom_roms") { isFocused, _, _ ->
+                SettingsActionButton(
+                    label = stringResource(R.string.settings_browse_roms),
+                    icon = Icons.Default.FolderOpen,
+                    style = SettingsActionButtonStyle.SECONDARY,
+                    isSubFocused = isFocused,
+                    onClick = {
+                        navigator?.focusRowById("browse_custom_roms")
+                        onBrowseCustomRoms()
+                    },
+                    modifier = Modifier.testTag("settings_browse_roms_button")
+                )
             }
         }
 
         // Optional Secondary microSD ROMs Path
-        SettingsRowContainer(rowId = "use_secondary_roms") { _, _, _ ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = "Secondary microSD ROMs Path",
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Text(
-                        text = "Index ROMs split across internal storage and a microSD card (safely skipped if unmounted).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Switch(
-                    checked = useSecondaryRomsInput,
-                    onCheckedChange = onToggleSecondaryRoms,
-                    modifier = Modifier.testTag("settings_secondary_roms_switch")
-                )
-            }
-        }
+        SettingsFlatSwitchRow(
+            rowId = "use_secondary_roms",
+            title = "Secondary microSD ROMs Path",
+            subtitle = "Index ROMs split across internal storage and a microSD card (safely skipped if unmounted).",
+            checked = useSecondaryRomsInput,
+            onCheckedChange = onToggleSecondaryRoms,
+            switchTestTag = "settings_secondary_roms_switch"
+        )
 
         if (useSecondaryRomsInput) {
             SettingsRowContainer(
@@ -396,27 +351,28 @@ internal fun StorageSettingsCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = onBrowseSecondaryRoms,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .settingsSubActionHighlight(isFocused && subIdx == 0 && removableVolumes.isNotEmpty())
-                            .testTag("settings_browse_secondary_roms_button")
-                    ) {
-                        Icon(Icons.Default.SdStorage, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Browse microSD")
-                    }
+                    SettingsActionButton(
+                        label = "Browse microSD",
+                        icon = Icons.Default.SdStorage,
+                        style = SettingsActionButtonStyle.SECONDARY,
+                        isSubFocused = isFocused && subIdx == 0,
+                        onClick = {
+                            navigator?.focusRowById("browse_secondary_roms")
+                            onBrowseSecondaryRoms()
+                        },
+                        modifier = Modifier.testTag("settings_browse_secondary_roms_button")
+                    )
                     removableVolumes.forEachIndexed { idx, volPath ->
                         val candidate = File(volPath, "ROMs").path
-                        FilterChip(
+                        SettingsOptionPill(
+                            label = File(volPath).name + "/ROMs",
                             selected = secondaryRomsInput.equals(candidate, ignoreCase = true),
-                            onClick = { onSecondaryRomsChange(candidate) },
-                            leadingIcon = { Icon(Icons.Default.SdStorage, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            label = { Text(File(volPath).name + "/ROMs") },
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .settingsSubActionHighlight(isFocused && subIdx == idx + 1)
+                            isSubFocused = isFocused && subIdx == idx + 1,
+                            leadingIcon = Icons.Default.SdStorage,
+                            onClick = {
+                                navigator?.focusRowById("browse_secondary_roms")
+                                onSecondaryRomsChange(candidate)
+                            }
                         )
                     }
                 }
@@ -424,36 +380,18 @@ internal fun StorageSettingsCard(
         }
 
         // Custom Scraped Media Folder Override
-        SettingsRowContainer(rowId = "use_custom_media") { _, _, _ ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = stringResource(R.string.settings_custom_media_title),
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Text(
-                        text = if (useCustomMediaInput) {
-                            stringResource(R.string.settings_custom_media_desc)
-                        } else {
-                            "Default: $defaultMediaPreview"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Switch(
-                    checked = useCustomMediaInput,
-                    onCheckedChange = onToggleCustomMedia,
-                    modifier = Modifier.testTag("settings_custom_media_switch")
-                )
-            }
-        }
+        SettingsFlatSwitchRow(
+            rowId = "use_custom_media",
+            title = stringResource(R.string.settings_custom_media_title),
+            subtitle = if (useCustomMediaInput) {
+                stringResource(R.string.settings_custom_media_desc)
+            } else {
+                "Default: $defaultMediaPreview"
+            },
+            checked = useCustomMediaInput,
+            onCheckedChange = onToggleCustomMedia,
+            switchTestTag = "settings_custom_media_switch"
+        )
 
         if (useCustomMediaInput) {
             SettingsRowContainer(
@@ -479,32 +417,37 @@ internal fun StorageSettingsCard(
             SideEffect {
                 navigator?.registerAction("browse_custom_media", 0, onBrowseCustomMedia)
             }
-            SettingsRowContainer(rowId = "browse_custom_media") { _, _, _ ->
-                OutlinedButton(
-                    onClick = onBrowseCustomMedia,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("settings_browse_media_button")
-                ) {
-                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.settings_browse_media))
-                }
+            SettingsRowContainer(rowId = "browse_custom_media") { isFocused, _, _ ->
+                SettingsActionButton(
+                    label = stringResource(R.string.settings_browse_media),
+                    icon = Icons.Default.FolderOpen,
+                    style = SettingsActionButtonStyle.SECONDARY,
+                    isSubFocused = isFocused,
+                    onClick = {
+                        navigator?.focusRowById("browse_custom_media")
+                        onBrowseCustomMedia()
+                    },
+                    modifier = Modifier.testTag("settings_browse_media_button")
+                )
             }
         }
+
+        SettingsDivider()
 
         SideEffect {
             navigator?.registerAction("save_and_scan", 0, onSaveAndScan)
         }
-        SettingsRowContainer(rowId = "save_and_scan") { _, _, _ ->
-            Button(
-                onClick = onSaveAndScan,
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("settings_save_scan_button")
-            ) {
-                Text(stringResource(R.string.settings_save_and_scan))
-            }
+        SettingsRowContainer(rowId = "save_and_scan") { isFocused, _, _ ->
+            SettingsActionButton(
+                label = stringResource(R.string.settings_save_and_scan),
+                style = SettingsActionButtonStyle.PRIMARY,
+                isSubFocused = isFocused,
+                onClick = {
+                    navigator?.focusRowById("save_and_scan")
+                    onSaveAndScan()
+                },
+                modifier = Modifier.testTag("settings_save_scan_button")
+            )
         }
         SettingsInlineFeedbackBanner(
             feedback = inlineFeedback,
@@ -518,34 +461,11 @@ private fun WorkspaceStatusChip(
     label: String,
     ready: Boolean
 ) {
-    val accent = if (ready) CloudEmerald else MaterialTheme.colorScheme.onSurfaceVariant
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = if (ready) {
-            CloudEmerald.copy(alpha = 0.14f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        },
-        border = BorderStroke(1.dp, accent.copy(alpha = if (ready) 0.55f else 0.35f))
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.CheckCircle,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(14.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (ready) CloudEmerald else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
+    SettingsStatusBadge(
+        text = label,
+        accent = if (ready) CloudEmerald else TextMuted,
+        icon = Icons.Default.CheckCircle
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -569,28 +489,31 @@ internal fun ScraperSettingsCard(
 
     SettingsCard(
         title = stringResource(R.string.settings_section_scraper),
+        subtitle = "4-way parallel Libretro scraper • Saves box art & title screens offline inside downloaded_media/<system>/covers & titlescreens (ES-DE standard).",
         icon = {
             Icon(
                 Icons.Default.ImageSearch,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
+                tint = SettingsAccent
             )
         }
     ) {
-        Text(
-            text = "4-way parallel Libretro scraper • Saves box art & title screens offline inside downloaded_media/<system>/covers & titlescreens (ES-DE standard).",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
         if (scrapeProgress.isScraping && scrapeProgress.total > 0) {
             Text(
                 text = "Scraping ${scrapeProgress.currentTitle} (${scrapeProgress.completed}/${scrapeProgress.total} • ${scrapeProgress.hits} matched)",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = SettingsAccent,
+                modifier = Modifier.padding(horizontal = 4.dp)
             )
             LinearProgressIndicator(
                 progress = { scrapeProgress.completed.toFloat() / scrapeProgress.total.toFloat() },
-                modifier = Modifier.fillMaxWidth()
+                color = SettingsAccent,
+                trackColor = SlateElevated,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp)
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(999.dp))
             )
         }
         SettingsRowContainer(rowId = "scraper_actions") { isFocused, subIdx, _ ->
@@ -598,37 +521,39 @@ internal fun ScraperSettingsCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Button(
-                    onClick = onScrapeMissing,
+                SettingsActionButton(
+                    label = stringResource(R.string.settings_scrape_missing),
+                    style = SettingsActionButtonStyle.PRIMARY,
                     enabled = !scrapeProgress.isScraping,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .settingsSubActionHighlight(isFocused && !scrapeProgress.isScraping && subIdx == 0)
-                        .testTag("settings_scrape_missing_button")
-                ) {
-                    Text(stringResource(R.string.settings_scrape_missing))
-                }
-                OutlinedButton(
-                    onClick = onRescrapeAll,
+                    isSubFocused = isFocused && !scrapeProgress.isScraping && subIdx == 0,
+                    onClick = {
+                        navigator?.focusRowById("scraper_actions")
+                        onScrapeMissing()
+                    },
+                    modifier = Modifier.testTag("settings_scrape_missing_button")
+                )
+                SettingsActionButton(
+                    label = stringResource(R.string.settings_rescrape_all),
+                    style = SettingsActionButtonStyle.SECONDARY,
                     enabled = !scrapeProgress.isScraping,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .settingsSubActionHighlight(isFocused && !scrapeProgress.isScraping && subIdx == 1)
-                ) {
-                    Text(stringResource(R.string.settings_rescrape_all))
-                }
-                if (scrapeProgress.isScraping) {
-                    OutlinedButton(
-                        onClick = onCancelScrape,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .settingsSubActionHighlight(isFocused && subIdx == 0)
-                            .testTag("settings_cancel_scrape_button")
-                    ) {
-                        Icon(Icons.Default.Close, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Cancel Scrape")
+                    isSubFocused = isFocused && !scrapeProgress.isScraping && subIdx == 1,
+                    onClick = {
+                        navigator?.focusRowById("scraper_actions")
+                        onRescrapeAll()
                     }
+                )
+                if (scrapeProgress.isScraping) {
+                    SettingsActionButton(
+                        label = "Cancel Scrape",
+                        icon = Icons.Default.Close,
+                        style = SettingsActionButtonStyle.DANGER,
+                        isSubFocused = isFocused && subIdx == 0,
+                        onClick = {
+                            navigator?.focusRowById("scraper_actions")
+                            onCancelScrape()
+                        },
+                        modifier = Modifier.testTag("settings_cancel_scrape_button")
+                    )
                 }
             }
         }
@@ -663,77 +588,71 @@ internal fun BackupAndConfigHubCard(
 
     SettingsCard(
         title = "Backup & Portable Config Hub",
+        subtitle = "Export or restore all non-secret settings, Favorites, Custom Collections, playtime, custom titles, and emulator rules to $workspaceRootPath/koreds_backup.json (API keys & tokens are excluded).",
         icon = {
             Icon(
                 Icons.Default.Backup,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
+                tint = SettingsAccent
             )
         }
     ) {
-        Text(
-            text = "Export or restore all non-secret settings, Favorites, Custom Collections, playtime, custom titles, and emulator rules to $workspaceRootPath/koreds_backup.json (API keys & tokens are excluded).",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
         SettingsRowContainer(rowId = "full_backup_actions") { isFocused, subIdx, _ ->
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Button(
-                    onClick = onExportFullBackup,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .settingsSubActionHighlight(isFocused && subIdx == 0)
-                        .testTag("settings_export_full_backup_button")
-                ) {
-                    Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Export Full Backup")
-                }
-                FilledTonalButton(
-                    onClick = onPrepareFullBackupRestore,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .settingsSubActionHighlight(isFocused && subIdx == 1)
-                        .testTag("settings_restore_full_backup_button")
-                ) {
-                    Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Restore Full Backup")
-                }
+                SettingsActionButton(
+                    label = "Export Full Backup",
+                    icon = Icons.Default.Backup,
+                    style = SettingsActionButtonStyle.PRIMARY,
+                    isSubFocused = isFocused && subIdx == 0,
+                    onClick = {
+                        navigator?.focusRowById("full_backup_actions")
+                        onExportFullBackup()
+                    },
+                    modifier = Modifier.testTag("settings_export_full_backup_button")
+                )
+                SettingsActionButton(
+                    label = "Restore Full Backup",
+                    icon = Icons.Default.Restore,
+                    style = SettingsActionButtonStyle.SECONDARY,
+                    isSubFocused = isFocused && subIdx == 1,
+                    onClick = {
+                        navigator?.focusRowById("full_backup_actions")
+                        onPrepareFullBackupRestore()
+                    },
+                    modifier = Modifier.testTag("settings_restore_full_backup_button")
+                )
             }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+        SettingsDivider()
+        SettingsSubsectionHeader("Emulator Rules Only (emulators.json)")
 
-        Text(
-            text = "Emulator Rules Only (emulators.json)",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary
-        )
         SettingsRowContainer(rowId = "emulator_json_actions") { isFocused, subIdx, _ ->
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
-                    onClick = onExportEmulatorConfig,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .settingsSubActionHighlight(isFocused && subIdx == 0)
-                ) {
-                    Text("Export emulators.json")
-                }
-                OutlinedButton(
-                    onClick = onImportEmulatorConfig,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .settingsSubActionHighlight(isFocused && subIdx == 1)
-                ) {
-                    Text("Import emulators.json")
-                }
+                SettingsActionButton(
+                    label = "Export emulators.json",
+                    style = SettingsActionButtonStyle.SECONDARY,
+                    isSubFocused = isFocused && subIdx == 0,
+                    onClick = {
+                        navigator?.focusRowById("emulator_json_actions")
+                        onExportEmulatorConfig()
+                    }
+                )
+                SettingsActionButton(
+                    label = "Import emulators.json",
+                    style = SettingsActionButtonStyle.SECONDARY,
+                    isSubFocused = isFocused && subIdx == 1,
+                    onClick = {
+                        navigator?.focusRowById("emulator_json_actions")
+                        onImportEmulatorConfig()
+                    }
+                )
             }
         }
         SettingsInlineFeedbackBanner(
@@ -765,49 +684,45 @@ internal fun StorageMaintenanceCard(
 
     SettingsCard(
         title = "Storage Maintenance Cleaner",
+        subtitle = "Safely reclaim space from cached poster thumbnails and old downloaded GitHub update APKs without touching your ROMs or ES-DE artwork.",
         icon = {
             Icon(
                 Icons.Default.CleaningServices,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
+                tint = SettingsAccent
             )
         }
     ) {
-        Text(
-            text = "Safely reclaim space from cached poster thumbnails and old downloaded GitHub update APKs without touching your ROMs or ES-DE artwork.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
         SettingsRowContainer(rowId = "storage_maintenance_actions") { isFocused, subIdx, _ ->
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
-                    onClick = onClearImageCache,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .settingsSubActionHighlight(isFocused && subIdx == 0 && hasOldApks)
-                        .testTag("settings_clear_image_cache_button")
-                ) {
-                    Text("Clear Image Cache (${KoreFormatters.formatBytes(snapshot.imageCacheBytes, zeroPlaceholder = "0 B")})")
-                }
-                OutlinedButton(
-                    onClick = onClearUpdateApks,
+                SettingsActionButton(
+                    label = "Clear Image Cache (${KoreFormatters.formatBytes(snapshot.imageCacheBytes, zeroPlaceholder = "0 B")})",
+                    style = SettingsActionButtonStyle.SECONDARY,
+                    isSubFocused = isFocused && subIdx == 0,
+                    onClick = {
+                        navigator?.focusRowById("storage_maintenance_actions")
+                        onClearImageCache()
+                    },
+                    modifier = Modifier.testTag("settings_clear_image_cache_button")
+                )
+                SettingsActionButton(
+                    label = if (hasOldApks) {
+                        "Delete ${snapshot.updateApksCount} Old APK(s) (${KoreFormatters.formatBytes(snapshot.updateApksBytes, zeroPlaceholder = "0 B")})"
+                    } else {
+                        "No Old Update APKs"
+                    },
+                    style = if (hasOldApks) SettingsActionButtonStyle.DANGER else SettingsActionButtonStyle.SECONDARY,
                     enabled = hasOldApks,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .settingsSubActionHighlight(isFocused && subIdx == 1 && hasOldApks)
-                        .testTag("settings_clear_update_apks_button")
-                ) {
-                    Text(
-                        if (hasOldApks) {
-                            "Delete ${snapshot.updateApksCount} Old APK(s) (${KoreFormatters.formatBytes(snapshot.updateApksBytes, zeroPlaceholder = "0 B")})"
-                        } else {
-                            "No Old Update APKs"
-                        }
-                    )
-                }
+                    isSubFocused = isFocused && subIdx == 1 && hasOldApks,
+                    onClick = {
+                        navigator?.focusRowById("storage_maintenance_actions")
+                        onClearUpdateApks()
+                    },
+                    modifier = Modifier.testTag("settings_clear_update_apks_button")
+                )
             }
         }
         SettingsInlineFeedbackBanner(
@@ -838,22 +753,19 @@ internal fun EmulatorManagerSettingsCard(
 
     SettingsCard(
         title = stringResource(R.string.settings_section_emulators),
+        subtitle = stringResource(R.string.settings_emulators_desc),
         icon = {
             Icon(
                 Icons.Default.SportsEsports,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
+                tint = SettingsAccent
             )
         }
     ) {
-        Text(
-            text = stringResource(R.string.settings_emulators_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = 4.dp)
         ) {
             WorkspaceStatusChip(
                 label = "$installedEmulatorCount Emulators",
@@ -873,28 +785,27 @@ internal fun EmulatorManagerSettingsCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Button(
-                    onClick = onOpenEmulatorManager,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .settingsSubActionHighlight(isFocused && subIdx == 0 && !isScanningEmulators)
-                        .testTag("settings_open_emulator_manager_button")
-                ) {
-                    Text(stringResource(R.string.settings_open_emulator_manager))
-                }
-                OutlinedButton(
-                    onClick = onAutoScanNow,
+                SettingsActionButton(
+                    label = stringResource(R.string.settings_open_emulator_manager),
+                    style = SettingsActionButtonStyle.PRIMARY,
+                    isSubFocused = isFocused && subIdx == 0,
+                    onClick = {
+                        navigator?.focusRowById("emulator_actions")
+                        onOpenEmulatorManager()
+                    },
+                    modifier = Modifier.testTag("settings_open_emulator_manager_button")
+                )
+                SettingsActionButton(
+                    label = if (isScanningEmulators) "Scanning…" else stringResource(R.string.settings_emulator_autoscan_now),
+                    style = SettingsActionButtonStyle.SECONDARY,
                     enabled = !isScanningEmulators,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .settingsSubActionHighlight(isFocused && subIdx == 1 && !isScanningEmulators)
-                        .testTag("settings_emulator_autoscan_button")
-                ) {
-                    Text(
-                        if (isScanningEmulators) "Scanning…"
-                        else stringResource(R.string.settings_emulator_autoscan_now)
-                    )
-                }
+                    isSubFocused = isFocused && subIdx == 1 && !isScanningEmulators,
+                    onClick = {
+                        navigator?.focusRowById("emulator_actions")
+                        onAutoScanNow()
+                    },
+                    modifier = Modifier.testTag("settings_emulator_autoscan_button")
+                )
             }
         }
         SettingsInlineFeedbackBanner(

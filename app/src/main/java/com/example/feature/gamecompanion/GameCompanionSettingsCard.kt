@@ -3,7 +3,6 @@ package com.example.feature.gamecompanion
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,14 +13,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DashboardCustomize
 import androidx.compose.material.icons.filled.PlayArrow
@@ -30,47 +28,63 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.di.InlineCardFeedback
 import com.example.data.local.GameEntity
 import com.example.data.local.UserSettings
+import com.example.feature.settings.LocalSettingsNavigator
+import com.example.feature.settings.SettingsAccent
+import com.example.feature.settings.SettingsActionButton
+import com.example.feature.settings.SettingsActionButtonStyle
 import com.example.feature.settings.SettingsCard
+import com.example.feature.settings.SettingsDivider
+import com.example.feature.settings.SettingsInlineFeedbackBanner
+import com.example.feature.settings.SettingsNavOutcome
+import com.example.feature.settings.SettingsRowBehavior
+import com.example.feature.settings.SettingsRowContainer
+import com.example.feature.settings.SettingsRowSpec
+import com.example.feature.settings.SettingsStatusBadge
+import com.example.feature.settings.SettingsSubsectionHeader
+import com.example.feature.settings.SettingsToggleSwitch
+import com.example.feature.settings.SettingsTopPillsBar
+import com.example.feature.settings.settingsSubActionHighlight
+import com.example.feature.shell.GridNavEvent
 import com.example.model.ConsoleCatalog
 import com.example.system.SystemPermissionState
 import com.example.system.SystemPermissionsManager
 import com.example.ui.components.KoreAlertDialog
+import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.HardcoreGold
-import com.example.ui.theme.KoreCyan
-import com.example.ui.theme.ObsidianDeck
-import com.example.ui.theme.ScrapeLavender
 import com.example.ui.theme.SlateCard
 import com.example.ui.theme.SlateElevated
 import com.example.ui.theme.TextMuted
@@ -79,8 +93,9 @@ import com.example.ui.theme.TextSecondary
 
 /**
  * Categorized Deep Game Companion Studio inside Settings -> Game Companion.
- * Organized with top Widget Switcher Chips:
- * Studio | Home | Speedrun | Trophies | Notes | Apps | Guides | Vitals
+ * Top sub-tab pills (Studio | Home | Speedrun | Trophies | Notes | Apps | Guides | Vitals) are
+ * navigated with L1/R1 (LB/RB) shoulder bumpers instead of D-pad Up, while every control inside
+ * each sub-tab is fully navigable with D-pad/stick + Confirm.
  */
 @Composable
 fun GameCompanionSettingsCard(
@@ -108,9 +123,14 @@ fun GameCompanionSettingsCard(
     onSaveConflictingShortcutAnyway: () -> Unit,
     onDismissShortcutConflict: () -> Unit,
     onClearShortcutBinding: (SpeedrunShortcutAction) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    activeCategory: CompanionSettingsCategory? = null,
+    onSelectCategory: ((CompanionSettingsCategory) -> Unit)? = null,
+    onSetTextEditing: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val navigator = LocalSettingsNavigator.current
+
     val sortedGames = remember(allGames) {
         allGames.filter { !it.isHidden }
             .sortedWith(compareByDescending<GameEntity> { it.lastPlayedAt ?: 0L }.thenBy { it.displayTitle.lowercase() })
@@ -122,9 +142,113 @@ fun GameCompanionSettingsCard(
         companionState.profileFor(selectedGame?.id)
     }
 
-    var activeCategory by remember { mutableStateOf(CompanionSettingsCategory.STUDIO) }
+    var localCategory by remember { mutableStateOf(CompanionSettingsCategory.STUDIO) }
+    val resolvedCategory = activeCategory ?: localCategory
+    val selectCategory: (CompanionSettingsCategory) -> Unit = { cat ->
+        if (onSelectCategory != null) {
+            onSelectCategory(cat)
+        } else {
+            localCategory = cat
+        }
+    }
+
     var showGamePickerDialog by remember { mutableStateOf(false) }
     var showCopyFromDialog by remember { mutableStateOf(false) }
+
+    val activeWidgets = selectedProfile.enabledWidgets
+    val inactiveWidgets = remember(activeWidgets) {
+        GameCompanionWidget.entries.filter { it !in activeWidgets }
+    }
+    val atMaxWidgets = activeWidgets.size >= MAX_CUSTOM_COMPANION_TABS
+
+    val toggleOverlayWithPermissionCheck: (Boolean) -> Unit = { enable ->
+        if (enable && !permissionState.canDrawOverlays) {
+            runCatching {
+                context.startActivity(
+                    permissionsManager.createOverlayPermissionIntent()
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }
+        onSetPersistentOverlay(enable)
+    }
+
+    // Register every interactive row in the active Game Companion sub-tab with the controller navigator
+    val companionRows = buildList {
+        if (resolvedCategory == CompanionSettingsCategory.STUDIO) {
+            add(
+                SettingsRowSpec(
+                    "companion_overlay_setup",
+                    SettingsRowBehavior.Toggle(
+                        currentValue = { settings.persistentSecondaryOverlay },
+                        onSetValue = toggleOverlayWithPermissionCheck
+                    )
+                )
+            )
+            if (!permissionState.canDrawOverlays) {
+                add(SettingsRowSpec("companion_grant_overlay", SettingsRowBehavior.ActionGroup(subActionCount = 1)))
+            }
+            add(
+                SettingsRowSpec(
+                    "companion_playstyle_presets",
+                    SettingsRowBehavior.ActionGroup(subActionCount = CompanionPlaystylePreset.entries.size)
+                )
+            )
+            add(SettingsRowSpec("companion_reset_all_tweaks", SettingsRowBehavior.ActionGroup(subActionCount = 1)))
+            if (selectedGame != null) {
+                add(SettingsRowSpec("companion_studio_switch_game", SettingsRowBehavior.ActionGroup(subActionCount = 1)))
+                val previewSubCount = 1 +
+                    (if (sortedGames.size > 1) 1 else 0) +
+                    (if (activeWidgets.isNotEmpty()) 1 else 0)
+                add(SettingsRowSpec("companion_studio_preview_actions", SettingsRowBehavior.ActionGroup(subActionCount = previewSubCount)))
+                activeWidgets.forEachIndexed { idx, widget ->
+                    val subCount = 1 + (if (idx > 0) 1 else 0) + (if (idx < activeWidgets.lastIndex) 1 else 0)
+                    add(SettingsRowSpec("companion_widget_active_${widget.id}", SettingsRowBehavior.ActionGroup(subActionCount = subCount)))
+                }
+                inactiveWidgets.forEach { widget ->
+                    add(
+                        SettingsRowSpec(
+                            "companion_widget_inactive_${widget.id}",
+                            SettingsRowBehavior.Toggle(
+                                currentValue = { false },
+                                onSetValue = { enable ->
+                                    if (enable && !atMaxWidgets) {
+                                        onToggleWidget(selectedGame.id, widget)
+                                    }
+                                }
+                            )
+                        )
+                    )
+                }
+            }
+        } else {
+            addAll(
+                buildCompanionTweaksRowSpecs(
+                    category = resolvedCategory,
+                    tweaks = companionState.globalTweaks,
+                    onUpdateTweaks = onUpdateGlobalTweaks,
+                    onResetCategory = onResetTweaksCategory
+                )
+            )
+            if (resolvedCategory == CompanionSettingsCategory.SPEEDRUN) {
+                addAll(
+                    buildSpeedrunShortcutsRowSpecs(
+                        shortcutsConfig = companionState.shortcutsConfig,
+                        captureState = companionState.shortcutCapture,
+                        onUpdateConfig = onUpdateShortcutsConfig
+                    )
+                )
+            }
+        }
+    }
+
+    SideEffect {
+        navigator?.updateRows(companionRows)
+    }
+
+    LaunchedEffect(resolvedCategory) {
+        navigator?.resetForCategoryChange()
+    }
 
     Column(
         modifier = modifier
@@ -132,168 +256,111 @@ fun GameCompanionSettingsCard(
             .testTag("settings_game_companion_studio"),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        val navigator = com.example.feature.settings.LocalSettingsNavigator.current
-
-        // Top Widget Switcher Chips: Studio | Home | Speedrun | Trophies | Notes | Apps | Guides | Vitals
-        com.example.feature.settings.SettingsRowContainer(rowId = "companion_widget_category") { isFocused, subIdx, _ ->
-            val cats = CompanionSettingsCategory.entries
-            androidx.compose.runtime.SideEffect {
-                cats.forEachIndexed { idx, cat ->
-                    navigator?.registerAction("companion_widget_category", idx) {
-                        activeCategory = cat
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .testTag("companion_settings_category_chips"),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                cats.forEachIndexed { idx, cat ->
-                    val selected = cat == activeCategory
-                    val isSubFocused = isFocused && subIdx == idx
-                    FilterChip(
-                        selected = selected,
-                        onClick = { activeCategory = cat },
-                        label = {
-                            Text(
-                                text = cat.shortLabel,
-                                fontWeight = if (selected || isSubFocused) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = KoreCyan.copy(alpha = 0.22f),
-                            selectedLabelColor = KoreCyan
-                        ),
-                        border = if (isSubFocused) BorderStroke(2.dp, KoreCyan) else null,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("companion_settings_chip_${cat.id}")
-                    )
-                }
-            }
-        }
+        // Top Sub-Tab Pill Bar — navigated with L1/R1 (LB/RB), never steals D-pad Up focus
+        SettingsTopPillsBar(
+            items = CompanionSettingsCategory.entries,
+            selectedItem = resolvedCategory,
+            labelFor = { it.shortLabel },
+            testTagFor = { "companion_settings_chip_${it.name}" },
+            onSelect = selectCategory,
+            showShoulderBadges = true,
+            modifier = Modifier.testTag("companion_settings_category_chips")
+        )
 
         if (inlineFeedback != null) {
-            Text(
-                text = inlineFeedback.message,
-                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                color = if (inlineFeedback.isError) Color(0xFFFF4D6D) else CloudEmerald,
-                modifier = Modifier.padding(horizontal = 4.dp)
+            SettingsInlineFeedbackBanner(
+                message = inlineFeedback.message,
+                accent = if (inlineFeedback.isError) AlertCrimson else CloudEmerald
             )
         }
 
-        if (activeCategory == CompanionSettingsCategory.STUDIO) {
-            // 1. Activation & Overlay Status (borderless Settings style — full permission management lives in Permissions Hub)
+        if (resolvedCategory == CompanionSettingsCategory.STUDIO) {
+            // 1. Activation & Overlay Status
             SettingsCard(
                 title = "In-Game Companion Activation",
-                icon = { Icon(Icons.Default.DashboardCustomize, contentDescription = null, tint = ScrapeLavender) }
+                icon = { Icon(Icons.Default.DashboardCustomize, contentDescription = null, tint = SettingsAccent) },
+                trailing = {
+                    SettingsStatusBadge(
+                        text = if (permissionState.canDrawOverlays) "OVERLAY READY" else "NEEDS OVERLAY",
+                        accent = if (permissionState.canDrawOverlays) CloudEmerald else HardcoreGold
+                    )
+                }
             ) {
-                com.example.feature.settings.SettingsRowContainer(rowId = "companion_overlay_setup") { isFocused, subIdx, _ ->
-                    androidx.compose.runtime.SideEffect {
-                        navigator?.registerAction("companion_overlay_setup", 0) {
-                            val next = !settings.persistentSecondaryOverlay
-                            if (next && !permissionState.canDrawOverlays) {
-                                runCatching {
-                                    context.startActivity(
-                                        permissionsManager.createOverlayPermissionIntent()
-                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    )
-                                }
-                            }
-                            onSetPersistentOverlay(next)
+                SettingsRowContainer(rowId = "companion_overlay_setup") { _, _, _ ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(role = Role.Switch) {
+                                navigator?.focusRowById("companion_overlay_setup")
+                                toggleOverlayWithPermissionCheck(!settings.persistentSecondaryOverlay)
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Auto-Enable Persistent 2nd-Screen Companion",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "Shows your full-screen Companion automatically on Screen 2 when launching single-screen emulators. Native dual-screen systems (DS/3DS/Wii U) release Screen 2 automatically.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
                         }
-                        navigator?.registerAction("companion_overlay_setup", 1) {
-                            if (!permissionState.canDrawOverlays) {
-                                runCatching {
-                                    context.startActivity(
-                                        permissionsManager.createOverlayPermissionIntent()
-                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    )
-                                }
-                            }
-                        }
+                        SettingsToggleSwitch(
+                            checked = settings.persistentSecondaryOverlay,
+                            onCheckedChange = { enable ->
+                                navigator?.focusRowById("companion_overlay_setup")
+                                toggleOverlayWithPermissionCheck(enable)
+                            },
+                            modifier = Modifier.testTag("companion_studio_overlay_switch")
+                        )
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                }
+
+                if (!permissionState.canDrawOverlays) {
+                    SettingsRowContainer(rowId = "companion_grant_overlay") { isFocused, _, _ ->
+                        val openOverlayGrant = {
+                            runCatching {
+                                context.startActivity(
+                                    permissionsManager.createOverlayPermissionIntent()
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }
+                        SideEffect {
+                            navigator?.registerAction("companion_grant_overlay", 0) { openOverlayGrant() }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Auto-Enable Persistent 2nd-Screen Companion",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = TextPrimary
-                                )
-                                Text(
-                                    text = "Shows your full-screen Companion automatically on Screen 2 when launching single-screen emulators. Native dual-screen systems (DS/3DS/Wii U) release Screen 2 automatically.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Switch(
-                                checked = settings.persistentSecondaryOverlay,
-                                onCheckedChange = { enable ->
-                                    if (enable && !permissionState.canDrawOverlays) {
-                                        runCatching {
-                                            context.startActivity(
-                                                permissionsManager.createOverlayPermissionIntent()
-                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            )
-                                        }
-                                    }
-                                    onSetPersistentOverlay(enable)
-                                },
-                                colors = SwitchDefaults.colors(checkedThumbColor = ObsidianDeck, checkedTrackColor = KoreCyan),
-                                modifier = Modifier.testTag("companion_studio_overlay_switch")
+                            Icon(
+                                imageVector = Icons.Default.Security,
+                                contentDescription = null,
+                                tint = HardcoreGold,
+                                modifier = Modifier.size(18.dp)
                             )
-                        }
-
-                        if (!permissionState.canDrawOverlays) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Security,
-                                        contentDescription = null,
-                                        tint = HardcoreGold,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = "Needs Display Over Other Apps (also managed in General → Permissions).",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = HardcoreGold
-                                    )
-                                }
-                                Button(
-                                    onClick = {
-                                        runCatching {
-                                            context.startActivity(
-                                                permissionsManager.createOverlayPermissionIntent()
-                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            )
-                                        }
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = HardcoreGold, contentColor = ObsidianDeck),
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("companion_studio_grant_overlay_button")
-                                ) {
-                                    Text("Grant Permission", fontWeight = FontWeight.Bold)
-                                }
-                            }
+                            Text(
+                                text = "Needs Display Over Other Apps (also managed in General → Permissions).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = HardcoreGold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            SettingsActionButton(
+                                label = "Grant Permission",
+                                style = SettingsActionButtonStyle.PRIMARY,
+                                accentColor = HardcoreGold,
+                                isSubFocused = isFocused,
+                                onClick = {
+                                    navigator?.focusRowById("companion_grant_overlay")
+                                    openOverlayGrant()
+                                },
+                                modifier = Modifier.testTag("companion_studio_grant_overlay_button")
+                            )
                         }
                     }
                 }
@@ -302,11 +369,12 @@ fun GameCompanionSettingsCard(
             // 2. One-Tap Playstyle Presets
             SettingsCard(
                 title = "One-Tap Playstyle Presets",
-                icon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = HardcoreGold) }
+                subtitle = "Instantly configure visual style, timer layout, trophy refresh, notes, and vitals across all widgets.",
+                icon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = SettingsAccent) }
             ) {
-                com.example.feature.settings.SettingsRowContainer(rowId = "companion_playstyle_presets") { isFocused, subIdx, _ ->
+                SettingsRowContainer(rowId = "companion_playstyle_presets") { isFocused, subIdx, _ ->
                     val presets = CompanionPlaystylePreset.entries
-                    androidx.compose.runtime.SideEffect {
+                    SideEffect {
                         presets.forEachIndexed { idx, preset ->
                             navigator?.registerAction("companion_playstyle_presets", idx) {
                                 onApplyPlaystylePreset(preset)
@@ -314,11 +382,6 @@ fun GameCompanionSettingsCard(
                         }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Instantly configure visual style, timer layout, trophy refresh, notes, and vitals across all widgets:",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
-                        )
                         presets.chunked(2).forEachIndexed { rowIdx, pair ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -328,16 +391,19 @@ fun GameCompanionSettingsCard(
                                     val flatIdx = rowIdx * 2 + colIdx
                                     val isSubFocused = isFocused && subIdx == flatIdx
                                     Surface(
-                                        onClick = { onApplyPlaystylePreset(preset) },
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = if (isSubFocused) KoreCyan.copy(alpha = 0.16f) else SlateElevated,
+                                        onClick = {
+                                            navigator?.focusRowById("companion_playstyle_presets")
+                                            onApplyPlaystylePreset(preset)
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (isSubFocused) SettingsAccent.copy(alpha = 0.18f) else SlateElevated.copy(alpha = 0.72f),
                                         border = BorderStroke(
                                             width = if (isSubFocused) 2.dp else 1.dp,
-                                            color = if (isSubFocused) KoreCyan else HairlineBorder
+                                            color = if (isSubFocused) SettingsAccent else HairlineBorder
                                         ),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .heightIn(min = 72.dp)
+                                            .heightIn(min = 68.dp)
                                             .testTag("companion_preset_${preset.id.lowercase()}")
                                     ) {
                                         Column(
@@ -347,7 +413,7 @@ fun GameCompanionSettingsCard(
                                             Text(
                                                 text = preset.label,
                                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = KoreCyan
+                                                color = if (isSubFocused) TextPrimary else SettingsAccent
                                             )
                                             Text(
                                                 text = preset.subtitle,
@@ -363,176 +429,302 @@ fun GameCompanionSettingsCard(
                         }
                     }
                 }
-                OutlinedButton(
-                    onClick = { onResetTweaksCategory(CompanionSettingsCategory.STUDIO) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("companion_reset_all_tweaks_button")
-                ) {
-                    Icon(Icons.Default.RestartAlt, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Reset All Companion Tweaks to Defaults", color = TextSecondary)
+
+                SettingsRowContainer(rowId = "companion_reset_all_tweaks") { isFocused, _, _ ->
+                    SideEffect {
+                        navigator?.registerAction("companion_reset_all_tweaks", 0) {
+                            onResetTweaksCategory(CompanionSettingsCategory.STUDIO)
+                        }
+                    }
+                    SettingsActionButton(
+                        label = "Reset All Companion Tweaks to Defaults",
+                        icon = Icons.Default.RestartAlt,
+                        style = SettingsActionButtonStyle.SECONDARY,
+                        isSubFocused = isFocused,
+                        onClick = {
+                            navigator?.focusRowById("companion_reset_all_tweaks")
+                            onResetTweaksCategory(CompanionSettingsCategory.STUDIO)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("companion_reset_all_tweaks_button")
+                    )
                 }
             }
 
             // 3. Per-Game Layout Editor & Live Interactive Preview
             SettingsCard(
                 title = "Per-Game Tab Layout & Live Preview",
-                icon = { Icon(Icons.Default.SportsEsports, contentDescription = null, tint = KoreCyan) }
+                icon = { Icon(Icons.Default.SportsEsports, contentDescription = null, tint = SettingsAccent) }
             ) {
                 if (selectedGame == null) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = SlateCard,
-                        border = BorderStroke(1.dp, HairlineBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "Scan your ROM folders or pin an Android game to customize per-game Companion tabs and launch Live Interactive Preview.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TextSecondary,
-                            modifier = Modifier.padding(14.dp)
-                        )
-                    }
+                    Text(
+                        text = "Scan your ROM folders or pin an Android game to customize per-game Companion tabs and launch Live Interactive Preview.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
                 } else {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = SlateElevated,
-                        border = BorderStroke(1.dp, KoreCyan.copy(alpha = 0.35f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("EDITING GAME", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = KoreCyan)
-                                    Text(
-                                        text = selectedGame.displayTitle,
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = TextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    val consoleLabel = ConsoleCatalog.getBySlug(selectedGame.consoleSlug)?.shortBadge
-                                        ?: selectedGame.consoleSlug.uppercase()
-                                    Text(
-                                        text = "$consoleLabel • Home + ${selectedProfile.enabledWidgets.size} / $MAX_CUSTOM_COMPANION_TABS custom tabs",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondary
-                                    )
-                                }
-                                OutlinedButton(
-                                    onClick = { showGamePickerDialog = true },
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("companion_studio_pick_game_button")
-                                ) {
-                                    Text("Switch Game")
+                    SettingsRowContainer(rowId = "companion_studio_switch_game") { isFocused, _, _ ->
+                        SideEffect {
+                            navigator?.registerAction("companion_studio_switch_game", 0) {
+                                showGamePickerDialog = true
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "EDITING GAME",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = SettingsAccent
+                                )
+                                Text(
+                                    text = selectedGame.displayTitle,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val consoleLabel = ConsoleCatalog.getBySlug(selectedGame.consoleSlug)?.shortBadge
+                                    ?: selectedGame.consoleSlug.uppercase()
+                                Text(
+                                    text = "$consoleLabel • Home + ${activeWidgets.size} / $MAX_CUSTOM_COMPANION_TABS custom tabs",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                            }
+                            SettingsActionButton(
+                                label = "Switch Game",
+                                style = SettingsActionButtonStyle.SECONDARY,
+                                isSubFocused = isFocused,
+                                onClick = {
+                                    navigator?.focusRowById("companion_studio_switch_game")
+                                    showGamePickerDialog = true
+                                },
+                                modifier = Modifier.testTag("companion_studio_pick_game_button")
+                            )
+                        }
+                    }
+
+                    SettingsRowContainer(rowId = "companion_studio_preview_actions") { isFocused, subIdx, _ ->
+                        val hasCopy = sortedGames.size > 1
+                        val hasReset = activeWidgets.isNotEmpty()
+                        val copySubIdx = if (hasCopy) 1 else -1
+                        val resetSubIdx = when {
+                            hasCopy && hasReset -> 2
+                            !hasCopy && hasReset -> 1
+                            else -> -1
+                        }
+                        SideEffect {
+                            navigator?.registerAction("companion_studio_preview_actions", 0) {
+                                onOpenLivePreview(selectedGame)
+                            }
+                            if (copySubIdx >= 0) {
+                                navigator?.registerAction("companion_studio_preview_actions", copySubIdx) {
+                                    showCopyFromDialog = true
                                 }
                             }
-
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = { onOpenLivePreview(selectedGame) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = KoreCyan, contentColor = ObsidianDeck),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("companion_studio_live_preview_button")
-                                ) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Live Preview", fontWeight = FontWeight.Bold, maxLines = 1)
+                            if (resetSubIdx >= 0) {
+                                navigator?.registerAction("companion_studio_preview_actions", resetSubIdx) {
+                                    onResetGameToHomeOnly(selectedGame.id)
                                 }
-                                OutlinedButton(
-                                    onClick = { showCopyFromDialog = true },
-                                    enabled = sortedGames.size > 1,
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SettingsActionButton(
+                                label = "Live Preview",
+                                icon = Icons.Default.PlayArrow,
+                                style = SettingsActionButtonStyle.PRIMARY,
+                                isSubFocused = isFocused && subIdx == 0,
+                                onClick = {
+                                    navigator?.focusRowById("companion_studio_preview_actions")
+                                    onOpenLivePreview(selectedGame)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("companion_studio_live_preview_button")
+                            )
+                            SettingsActionButton(
+                                label = "Copy Layout",
+                                icon = Icons.Default.ContentCopy,
+                                style = SettingsActionButtonStyle.SECONDARY,
+                                enabled = hasCopy,
+                                isSubFocused = isFocused && copySubIdx >= 0 && subIdx == copySubIdx,
+                                onClick = {
+                                    navigator?.focusRowById("companion_studio_preview_actions")
+                                    showCopyFromDialog = true
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("companion_studio_copy_layout_button")
+                            )
+                            if (hasReset) {
+                                IconButton(
+                                    onClick = {
+                                        navigator?.focusRowById("companion_studio_preview_actions")
+                                        onResetGameToHomeOnly(selectedGame.id)
+                                    },
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("companion_studio_copy_layout_button")
+                                        .settingsSubActionHighlight(isFocused && subIdx == resetSubIdx)
+                                        .testTag("companion_studio_reset_home_button")
                                 ) {
-                                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Copy Layout", maxLines = 1)
-                                }
-                                if (selectedProfile.enabledWidgets.isNotEmpty()) {
-                                    IconButton(
-                                        onClick = { onResetGameToHomeOnly(selectedGame.id) },
-                                        modifier = Modifier.testTag("companion_studio_reset_home_button")
-                                    ) {
-                                        Icon(Icons.Default.RestartAlt, contentDescription = "Reset game to Home only", tint = TextSecondary)
-                                    }
+                                    Icon(Icons.Default.RestartAlt, contentDescription = "Reset game to Home only", tint = TextSecondary)
                                 }
                             }
                         }
                     }
 
-                    val activeWidgets = selectedProfile.enabledWidgets
-                    val atMax = activeWidgets.size >= MAX_CUSTOM_COMPANION_TABS
+                    if (activeWidgets.isNotEmpty()) {
+                        SettingsDivider()
+                        SettingsSubsectionHeader("Active Tabs (${activeWidgets.size} / $MAX_CUSTOM_COMPANION_TABS)")
+                    }
+
                     activeWidgets.forEachIndexed { idx, widget ->
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = SlateElevated,
-                            border = BorderStroke(1.dp, KoreCyan.copy(alpha = 0.28f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                        val rowId = "companion_widget_active_${widget.id}"
+                        val canUp = idx > 0
+                        val canDown = idx < activeWidgets.lastIndex
+                        val upSubIdx = if (canUp) 0 else -1
+                        val downSubIdx = if (canDown) (if (canUp) 1 else 0) else -1
+                        val toggleSubIdx = (if (canUp) 1 else 0) + (if (canDown) 1 else 0)
+
+                        SettingsRowContainer(rowId = rowId) { isFocused, subIdx, _ ->
+                            SideEffect {
+                                if (upSubIdx >= 0) {
+                                    navigator?.registerAction(rowId, upSubIdx) {
+                                        onMoveWidget(selectedGame.id, idx, idx - 1)
+                                    }
+                                }
+                                if (downSubIdx >= 0) {
+                                    navigator?.registerAction(rowId, downSubIdx) {
+                                        onMoveWidget(selectedGame.id, idx, idx + 1)
+                                    }
+                                }
+                                navigator?.registerAction(rowId, toggleSubIdx) {
+                                    onToggleWidget(selectedGame.id, widget)
+                                }
+                            }
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(companionWidgetIcon(widget), contentDescription = widget.label, tint = KoreCyan, modifier = Modifier.size(20.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("${idx + 1}. ${widget.label}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = TextPrimary)
-                                    Text(widget.subtitle, style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Icon(
+                                    companionWidgetIcon(widget),
+                                    contentDescription = widget.label,
+                                    tint = SettingsAccent,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        "${idx + 1}. ${widget.label}",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = TextPrimary
+                                    )
+                                    Text(
+                                        widget.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                                IconButton(onClick = { onMoveWidget(selectedGame.id, idx, idx - 1) }, enabled = idx > 0) {
-                                    Icon(Icons.Default.ArrowUpward, contentDescription = "Move up", tint = if (idx > 0) TextPrimary else TextMuted.copy(alpha = 0.35f), modifier = Modifier.size(18.dp))
+                                IconButton(
+                                    onClick = {
+                                        navigator?.focusRowById(rowId)
+                                        onMoveWidget(selectedGame.id, idx, idx - 1)
+                                    },
+                                    enabled = canUp,
+                                    modifier = Modifier.settingsSubActionHighlight(isFocused && upSubIdx >= 0 && subIdx == upSubIdx)
+                                ) {
+                                    Icon(
+                                        Icons.Default.ArrowUpward,
+                                        contentDescription = "Move up",
+                                        tint = if (canUp) TextPrimary else TextMuted.copy(alpha = 0.35f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
-                                IconButton(onClick = { onMoveWidget(selectedGame.id, idx, idx + 1) }, enabled = idx < activeWidgets.lastIndex) {
-                                    Icon(Icons.Default.ArrowDownward, contentDescription = "Move down", tint = if (idx < activeWidgets.lastIndex) TextPrimary else TextMuted.copy(alpha = 0.35f), modifier = Modifier.size(18.dp))
+                                IconButton(
+                                    onClick = {
+                                        navigator?.focusRowById(rowId)
+                                        onMoveWidget(selectedGame.id, idx, idx + 1)
+                                    },
+                                    enabled = canDown,
+                                    modifier = Modifier.settingsSubActionHighlight(isFocused && downSubIdx >= 0 && subIdx == downSubIdx)
+                                ) {
+                                    Icon(
+                                        Icons.Default.ArrowDownward,
+                                        contentDescription = "Move down",
+                                        tint = if (canDown) TextPrimary else TextMuted.copy(alpha = 0.35f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
-                                Switch(
+                                SettingsToggleSwitch(
                                     checked = true,
-                                    onCheckedChange = { onToggleWidget(selectedGame.id, widget) },
-                                    colors = SwitchDefaults.colors(checkedThumbColor = ObsidianDeck, checkedTrackColor = KoreCyan),
-                                    modifier = Modifier.testTag("studio_toggle_${widget.id.lowercase()}")
+                                    onCheckedChange = {
+                                        navigator?.focusRowById(rowId)
+                                        onToggleWidget(selectedGame.id, widget)
+                                    },
+                                    modifier = Modifier
+                                        .settingsSubActionHighlight(isFocused && subIdx == toggleSubIdx, RoundedCornerShape(16.dp))
+                                        .testTag("studio_toggle_${widget.id.lowercase()}")
                                 )
                             }
                         }
                     }
 
-                    GameCompanionWidget.entries.filter { it !in activeWidgets }.forEach { widget ->
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = SlateCard,
-                            border = BorderStroke(1.dp, HairlineBorder),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                    if (inactiveWidgets.isNotEmpty()) {
+                        SettingsDivider()
+                        SettingsSubsectionHeader("Available Tabs")
+                    }
+
+                    inactiveWidgets.forEach { widget ->
+                        val rowId = "companion_widget_inactive_${widget.id}"
+                        SettingsRowContainer(rowId = rowId) { _, _, _ ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    .clickable(enabled = !atMaxWidgets, role = Role.Switch) {
+                                        navigator?.focusRowById(rowId)
+                                        onToggleWidget(selectedGame.id, widget)
+                                    },
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(companionWidgetIcon(widget), contentDescription = widget.label, tint = if (atMax) TextMuted else TextSecondary, modifier = Modifier.size(20.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(widget.label, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium), color = if (atMax) TextMuted else TextPrimary)
-                                    Text(widget.subtitle, style = MaterialTheme.typography.bodySmall, color = TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Icon(
+                                    companionWidgetIcon(widget),
+                                    contentDescription = widget.label,
+                                    tint = if (atMaxWidgets) TextMuted else TextSecondary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        widget.label,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (atMaxWidgets) TextMuted else TextPrimary
+                                    )
+                                    Text(
+                                        widget.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                                Switch(
+                                SettingsToggleSwitch(
                                     checked = false,
-                                    enabled = !atMax,
-                                    onCheckedChange = { onToggleWidget(selectedGame.id, widget) },
-                                    colors = SwitchDefaults.colors(checkedThumbColor = ObsidianDeck, checkedTrackColor = KoreCyan),
+                                    enabled = !atMaxWidgets,
+                                    onCheckedChange = {
+                                        navigator?.focusRowById(rowId)
+                                        onToggleWidget(selectedGame.id, widget)
+                                    },
                                     modifier = Modifier.testTag("studio_toggle_${widget.id.lowercase()}")
                                 )
                             }
@@ -543,25 +735,22 @@ fun GameCompanionSettingsCard(
         } else {
             // Dedicated Deep Widget Tweaks Category Card
             SettingsCard(
-                title = "${activeCategory.label} Settings",
-                icon = { Icon(Icons.Default.Tune, contentDescription = activeCategory.label, tint = KoreCyan) }
+                title = "${resolvedCategory.label} Settings",
+                subtitle = "These defaults apply globally across all games. You can also override per game inside any live widget.",
+                icon = { Icon(Icons.Default.Tune, contentDescription = resolvedCategory.label, tint = SettingsAccent) }
             ) {
-                Text(
-                    text = "These defaults apply globally across all games. You can also tap the Tweaks icon inside any live widget to override settings for a single game.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
-                )
                 CompanionWidgetTweaksPanel(
-                    category = activeCategory,
+                    category = resolvedCategory,
                     tweaks = companionState.globalTweaks,
-                    accentColor = KoreCyan,
+                    accentColor = SettingsAccent,
                     onUpdateTweaks = onUpdateGlobalTweaks,
-                    onResetCategory = onResetTweaksCategory
+                    onResetCategory = onResetTweaksCategory,
+                    onSetTextEditing = onSetTextEditing
                 )
             }
 
             // Inside Speedrun category: embed the exclusive Split Shortcuts & External Keyboard customizer!
-            if (activeCategory == CompanionSettingsCategory.SPEEDRUN) {
+            if (resolvedCategory == CompanionSettingsCategory.SPEEDRUN) {
                 SpeedrunShortcutsSettingsCard(
                     shortcutsConfig = companionState.shortcutsConfig,
                     captureState = companionState.shortcutCapture,
@@ -583,6 +772,7 @@ fun GameCompanionSettingsCard(
             title = "Select Game to Customize",
             games = sortedGames,
             profilesByGameId = companionState.profilesByGameId,
+            onSetTextEditing = onSetTextEditing,
             onSelectGame = { game ->
                 onSelectStudioGame(game.id)
                 showGamePickerDialog = false
@@ -600,6 +790,7 @@ fun GameCompanionSettingsCard(
             title = "Copy Layout Into ${selectedGame.displayTitle}",
             games = candidates,
             profilesByGameId = companionState.profilesByGameId,
+            onSetTextEditing = onSetTextEditing,
             onSelectGame = { source ->
                 onCopyLayout(source.id, selectedGame.id, source.displayTitle)
                 showCopyFromDialog = false
@@ -614,9 +805,15 @@ private fun GamePickerDialog(
     title: String,
     games: List<GameEntity>,
     profilesByGameId: Map<String, GameCompanionProfile>,
+    onSetTextEditing: (Boolean) -> Unit,
     onSelectGame: (GameEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val navigator = LocalSettingsNavigator.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val searchFocusRequester = remember { FocusRequester() }
+    val listState = rememberLazyListState()
+
     var query by remember { mutableStateOf("") }
     val filtered = remember(games, query) {
         val q = query.trim().lowercase()
@@ -624,27 +821,96 @@ private fun GamePickerDialog(
         else games.filter { it.displayTitle.lowercase().contains(q) || it.consoleSlug.lowercase().contains(q) }
     }
 
+    // Focus index: -1 = Search field, 0..filtered.lastIndex = games, filtered.size = Close button
+    var focusedIdx by remember(filtered.size) {
+        mutableIntStateOf(if (filtered.isNotEmpty()) 0 else -1)
+    }
+    val currentFiltered by rememberUpdatedState(filtered)
+    val currentOnSelect by rememberUpdatedState(onSelectGame)
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+
+    LaunchedEffect(focusedIdx, filtered.size) {
+        if (focusedIdx in filtered.indices) {
+            runCatching { listState.animateScrollToItem(focusedIdx) }
+        }
+    }
+
+    DisposableEffect(navigator) {
+        val prev = navigator?.modalEventInterceptor
+        navigator?.modalEventInterceptor = { event ->
+            val items = currentFiltered
+            val closeIdx = items.size
+            when (event) {
+                GridNavEvent.MOVE_UP, GridNavEvent.PAGE_UP -> {
+                    val step = if (event == GridNavEvent.PAGE_UP) 4 else 1
+                    val next = (focusedIdx - step).coerceAtLeast(-1)
+                    if (next != focusedIdx) {
+                        focusedIdx = next
+                        SettingsNavOutcome.MOVED_FOCUS
+                    } else SettingsNavOutcome.BOUNDARY
+                }
+                GridNavEvent.MOVE_DOWN, GridNavEvent.PAGE_DOWN -> {
+                    val step = if (event == GridNavEvent.PAGE_DOWN) 4 else 1
+                    val next = (focusedIdx + step).coerceAtMost(closeIdx)
+                    if (next != focusedIdx) {
+                        focusedIdx = next
+                        SettingsNavOutcome.MOVED_FOCUS
+                    } else SettingsNavOutcome.BOUNDARY
+                }
+                GridNavEvent.CONFIRM -> {
+                    when {
+                        focusedIdx == -1 -> {
+                            onSetTextEditing(true)
+                            runCatching { searchFocusRequester.requestFocus() }
+                            keyboardController?.show()
+                            SettingsNavOutcome.ACTIVATED
+                        }
+                        focusedIdx in items.indices -> {
+                            currentOnSelect(items[focusedIdx])
+                            SettingsNavOutcome.ACTIVATED
+                        }
+                        else -> {
+                            currentOnDismiss()
+                            SettingsNavOutcome.ACTIVATED
+                        }
+                    }
+                }
+                GridNavEvent.MOVE_LEFT, GridNavEvent.MOVE_RIGHT -> SettingsNavOutcome.BOUNDARY
+            }
+        }
+        onDispose {
+            onSetTextEditing(false)
+            navigator?.modalEventInterceptor = prev
+        }
+    }
+
     KoreAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = { Text(title, fontWeight = FontWeight.Bold) },
         text = {
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
                     placeholder = { Text("Filter games...") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = SettingsAccent) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(searchFocusRequester)
+                        .onFocusChanged { onSetTextEditing(it.isFocused) }
+                        .settingsSubActionHighlight(focusedIdx == -1)
                 )
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 260.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(filtered, key = { it.id }) { game ->
+                    itemsIndexed(filtered, key = { _, it -> it.id }) { idx, game ->
                         val prof = profilesByGameId[game.id]
+                        val isRowFocused = idx == focusedIdx
                         val tabSummary = if (prof == null || prof.enabledWidgets.isEmpty()) {
                             "Home only"
                         } else {
@@ -652,18 +918,30 @@ private fun GamePickerDialog(
                         }
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = SlateCard,
-                            border = BorderStroke(1.dp, HairlineBorder),
+                            color = if (isRowFocused) SettingsAccent.copy(alpha = 0.16f) else SlateCard,
+                            border = BorderStroke(
+                                width = if (isRowFocused) 2.dp else 1.dp,
+                                color = if (isRowFocused) SettingsAccent else HairlineBorder
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onSelectGame(game) }
+                                .clickable {
+                                    focusedIdx = idx
+                                    onSelectGame(game)
+                                }
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                                Text(game.displayTitle, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    game.displayTitle,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 Text(
                                     text = "${game.consoleSlug.uppercase()} • $tabSummary",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (prof != null && prof.enabledWidgets.isNotEmpty()) KoreCyan else TextMuted,
+                                    color = if (prof != null && prof.enabledWidgets.isNotEmpty()) SettingsAccent else TextMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -674,9 +952,12 @@ private fun GamePickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Close")
-            }
+            SettingsActionButton(
+                label = "Close",
+                style = SettingsActionButtonStyle.SECONDARY,
+                isSubFocused = focusedIdx == filtered.size,
+                onClick = onDismiss
+            )
         }
     )
 }

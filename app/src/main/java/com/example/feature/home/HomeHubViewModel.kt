@@ -275,7 +275,7 @@ class HomeHubViewModel(
         val previous = _uiState.value.config
         updateAndPersist { cfg ->
             HomeHubPreset.BALANCED_HUB.applyPreservingUserData(cfg)
-                .copy(useTransparentCards = false)
+                .copy(useTransparentCards = true)
         }
         showUndoBanner("Reset Home layout", previous)
     }

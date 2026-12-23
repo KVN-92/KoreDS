@@ -71,6 +71,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -86,7 +87,7 @@ import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.KoreAmber
-import com.example.ui.theme.KoreCyan
+import com.example.ui.theme.LocalKoreOsTheme
 import com.example.ui.theme.LuminousIndigo
 import com.example.ui.theme.ObsidianDeck
 import com.example.ui.theme.ScrapeLavender
@@ -121,7 +122,7 @@ internal fun GameShelfWidgetBody(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -129,14 +130,14 @@ internal fun GameShelfWidgetBody(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = accent,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
                 Text(
                     text = title,
@@ -169,8 +170,8 @@ internal fun GameShelfWidgetBody(
         } else {
             LazyRow(
                 state = listState,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(end = 6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(end = 4.dp)
             ) {
                 itemsIndexed(games, key = { _, g -> "${widgetId}_${g.id}" }) { index, game ->
                     val isTileFocused = focusedIndex == index
@@ -202,7 +203,9 @@ fun HomeMinimalPosterTile(
     isFocused: Boolean,
     showLastPlayed: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    tileWidth: Dp = 90.dp,
+    aspectRatio: Float = 0.74f
 ) {
     val context = LocalContext.current
     val scale by animateFloatAsState(
@@ -216,12 +219,12 @@ fun HomeMinimalPosterTile(
     val artSource = remember(game.boxartUrl, game.titleScreenUrl) {
         game.boxartUrl?.takeIf { it.isNotBlank() } ?: game.titleScreenUrl?.takeIf { it.isNotBlank() }
     }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(10.dp)
 
     Box(
         modifier = modifier
-            .width(106.dp)
-            .aspectRatio(0.74f)
+            .width(tileWidth)
+            .aspectRatio(aspectRatio)
             .scale(scale)
             .clip(shape)
             .background(ObsidianDeck)
@@ -236,6 +239,7 @@ fun HomeMinimalPosterTile(
     ) {
         if (game.isAndroidApp) {
             val iconBitmap = rememberAndroidAppIcon(game.filePath)
+            val appIconSize = if (aspectRatio >= 0.95f) 44.dp else 50.dp
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -250,7 +254,7 @@ fun HomeMinimalPosterTile(
                     Image(
                         bitmap = iconBitmap,
                         contentDescription = game.displayTitle,
-                        modifier = Modifier.size(56.dp),
+                        modifier = Modifier.size(appIconSize),
                         contentScale = ContentScale.Fit
                     )
                 } else {
@@ -258,7 +262,7 @@ fun HomeMinimalPosterTile(
                         imageVector = Icons.Default.Android,
                         contentDescription = game.displayTitle,
                         tint = AndroidGreen,
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(40.dp)
                     )
                 }
             }
@@ -287,7 +291,7 @@ fun HomeMinimalPosterTile(
                     imageVector = Icons.Default.SportsEsports,
                     contentDescription = game.displayTitle,
                     tint = consoleAccent.copy(alpha = 0.85f),
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(30.dp)
                 )
             }
         }
@@ -306,7 +310,7 @@ fun HomeMinimalPosterTile(
                             listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f))
                         )
                     )
-                    .padding(horizontal = 7.dp, vertical = 6.dp)
+                    .padding(horizontal = 6.dp, vertical = 5.dp)
                     .testTag("home_poster_focus_overlay")
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -361,7 +365,7 @@ internal fun FavoriteAppsWidgetBody(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -369,13 +373,13 @@ internal fun FavoriteAppsWidgetBody(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Apps,
                     contentDescription = null,
                     tint = AndroidGreen,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
                 Text(
                     text = "Favorite Apps",
@@ -383,25 +387,22 @@ internal fun FavoriteAppsWidgetBody(
                     color = Color.White
                 )
             }
-            Surface(
+            HomeCompactPill(
                 onClick = onAddAppClick,
-                shape = RoundedCornerShape(999.dp),
                 color = AndroidGreen.copy(alpha = 0.16f),
                 border = BorderStroke(1.dp, AndroidGreen.copy(alpha = 0.55f)),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("home_favorite_apps_add_button")
+                modifier = Modifier.testTag("home_favorite_apps_add_button")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
                         contentDescription = null,
                         tint = AndroidGreen,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                     Text(
                         text = "Add App",
@@ -423,8 +424,8 @@ internal fun FavoriteAppsWidgetBody(
         } else {
             LazyRow(
                 state = listState,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(end = 6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(end = 4.dp)
             ) {
                 itemsIndexed(pinnedApps, key = { _, app -> "${widgetId}_${app.id}" }) { index, app ->
                     HomeMinimalPosterTile(
@@ -432,6 +433,8 @@ internal fun FavoriteAppsWidgetBody(
                         accent = AndroidGreen,
                         isFocused = focusedIndex == index,
                         showLastPlayed = false,
+                        tileWidth = 78.dp,
+                        aspectRatio = 1f,
                         onClick = {
                             onFocusItem(index, app)
                             onLaunchGame(app)
@@ -459,7 +462,7 @@ internal fun DeviceVitalsWidgetBody(
     val batteryColor = when {
         telemetry.batteryPercent in 1..12 && !telemetry.isCharging -> AlertCrimson
         telemetry.batteryPercent in 13..20 && !telemetry.isCharging -> KoreAmber
-        telemetry.isCharging -> KoreCyan
+        telemetry.isCharging -> CloudEmerald
         else -> CloudEmerald
     }
     val tempColor = when {
@@ -474,7 +477,7 @@ internal fun DeviceVitalsWidgetBody(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("home_widget_vitals"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -484,7 +487,7 @@ internal fun DeviceVitalsWidgetBody(
                 imageVector = Icons.Default.Memory,
                 contentDescription = null,
                 tint = CloudEmerald,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(16.dp)
             )
             Text(
                 text = "Device Vitals",
@@ -495,7 +498,7 @@ internal fun DeviceVitalsWidgetBody(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             VitalsStatPill(
                 icon = when {
@@ -522,7 +525,7 @@ internal fun DeviceVitalsWidgetBody(
         }
 
         if (size != HomeWidgetSize.SMALL) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 VitalsProgressBarRow(
                     icon = Icons.Default.Memory,
                     label = "RAM",
@@ -539,7 +542,7 @@ internal fun DeviceVitalsWidgetBody(
                         "Checking…"
                     },
                     fraction = telemetry.storageUsedFraction,
-                    accent = KoreCyan
+                    accent = LocalKoreOsTheme.current.accent
                 )
             }
         }
@@ -555,21 +558,21 @@ private fun VitalsStatPill(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         color = accent.copy(alpha = 0.14f),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
         modifier = modifier
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
                 tint = accent,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(16.dp)
             )
             Column {
                 Text(
@@ -597,7 +600,7 @@ private fun VitalsProgressBarRow(
     fraction: Float,
     accent: Color
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -625,15 +628,10 @@ private fun VitalsProgressBarRow(
                 color = Color.White
             )
         }
-        LinearProgressIndicator(
-            progress = { fraction.coerceIn(0f, 1f) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(999.dp)),
-            color = accent,
-            trackColor = HairlineBorder.copy(alpha = 0.6f),
-            strokeCap = StrokeCap.Round
+        com.example.ui.components.KoreConsoleProgressBar(
+            progress = fraction.coerceIn(0f, 1f),
+            accentColor = accent,
+            height = 6.dp
         )
     }
 }
@@ -673,7 +671,7 @@ internal fun RetroAchievementsWidgetBody(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("home_widget_ra"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -688,7 +686,7 @@ internal fun RetroAchievementsWidgetBody(
                     imageVector = Icons.Default.EmojiEvents,
                     contentDescription = null,
                     tint = HardcoreGold,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
                 Text(
                     text = "RetroAchievements",
@@ -709,18 +707,18 @@ internal fun RetroAchievementsWidgetBody(
         if (profile != null) {
             Row(
                 verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = "${profile.hardcorePoints}",
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                     color = HardcoreGold
                 )
                 Text(
                     text = "HC pts · ${profile.username}",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextSecondary,
-                    modifier = Modifier.padding(bottom = 3.dp),
+                    modifier = Modifier.padding(bottom = 2.dp),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -730,7 +728,7 @@ internal fun RetroAchievementsWidgetBody(
             if (latestGame != null && latestGame.numPossible > 0) {
                 val unlocked = maxOf(latestGame.unlockedHardcore, latestGame.unlockedSoftcore)
                 val fraction = (unlocked.toFloat() / latestGame.numPossible.toFloat()).coerceIn(0f, 1f)
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -749,15 +747,10 @@ internal fun RetroAchievementsWidgetBody(
                             color = HardcoreGold
                         )
                     }
-                    LinearProgressIndicator(
-                        progress = { fraction },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(999.dp)),
-                        color = HardcoreGold,
-                        trackColor = HairlineBorder.copy(alpha = 0.6f),
-                        strokeCap = StrokeCap.Round
+                    com.example.ui.components.KoreConsoleProgressBar(
+                        progress = fraction,
+                        accentColor = HardcoreGold,
+                        height = 6.dp
                     )
                 }
             } else {
@@ -796,7 +789,7 @@ internal fun QuickActionsWidgetBody(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("home_widget_quick_actions"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -806,7 +799,7 @@ internal fun QuickActionsWidgetBody(
                 imageVector = Icons.Default.Casino,
                 contentDescription = null,
                 tint = ScrapeLavender,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(16.dp)
             )
             Text(
                 text = "Quick Actions",
@@ -817,12 +810,12 @@ internal fun QuickActionsWidgetBody(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             QuickActionMiniTile(
                 label = "Surprise Me",
                 icon = Icons.Default.Casino,
-                accent = KoreCyan,
+                accent = com.example.ui.theme.LocalKoreOsTheme.current.accent,
                 enabled = hasGames,
                 onClick = callbacks.onTriggerSurpriseMe,
                 modifier = Modifier
@@ -842,7 +835,7 @@ internal fun QuickActionsWidgetBody(
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             QuickActionMiniTile(
                 label = if (isScanning) "Scanning…" else "Scan ROMs",
@@ -877,24 +870,26 @@ private fun QuickActionMiniTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val shape = RoundedCornerShape(10.dp)
     Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(12.dp),
+        shape = shape,
         color = accent.copy(alpha = if (enabled) 0.14f else 0.05f),
         border = BorderStroke(1.dp, accent.copy(alpha = if (enabled) 0.45f else 0.18f)),
-        modifier = modifier.heightIn(min = 48.dp)
+        modifier = modifier
+            .heightIn(min = 34.dp)
+            .clip(shape)
+            .clickable(enabled = enabled, onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
                 tint = if (enabled) accent else TextMuted,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(15.dp)
             )
             Text(
                 text = label,
@@ -919,7 +914,7 @@ internal fun QuickNotesWidgetBody(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("home_widget_notes"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -934,7 +929,7 @@ internal fun QuickNotesWidgetBody(
                     imageVector = Icons.Default.EditNote,
                     contentDescription = null,
                     tint = KoreAmber,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
                 Text(
                     text = "Notes & Checklist",
@@ -968,13 +963,13 @@ internal fun QuickNotesWidgetBody(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .heightIn(min = 30.dp)
+                            .clip(RoundedCornerShape(6.dp))
                             .clickable { onToggleItem(item.id) }
-                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                            .padding(horizontal = 4.dp, vertical = 3.dp)
                             .testTag("home_notes_check_${item.id}"),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
                             imageVector = if (item.isDone) {
@@ -984,7 +979,7 @@ internal fun QuickNotesWidgetBody(
                             },
                             contentDescription = if (item.isDone) "Checked" else "Unchecked",
                             tint = if (item.isDone) CloudEmerald else KoreAmber,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = item.text,
@@ -1022,10 +1017,10 @@ internal fun CompactWidgetEmptyPrompt(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(ObsidianDeck.copy(alpha = 0.72f))
-            .border(BorderStroke(1.dp, HairlineBorder.copy(alpha = 0.65f)), RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .border(BorderStroke(1.dp, HairlineBorder.copy(alpha = 0.65f)), RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -1037,22 +1032,20 @@ internal fun CompactWidgetEmptyPrompt(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 10.dp)
+                .padding(end = 8.dp)
         )
-        Surface(
+        HomeCompactPill(
             onClick = onAction,
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(8.dp),
             color = accent.copy(alpha = 0.18f),
             border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .testTag(testTag)
+            modifier = Modifier.testTag(testTag)
         ) {
             Text(
                 text = actionLabel,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = accent,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
             )
         }
     }

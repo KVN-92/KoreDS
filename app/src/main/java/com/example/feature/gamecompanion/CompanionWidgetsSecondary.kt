@@ -4,11 +4,13 @@ import android.app.ActivityManager
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,11 +24,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -45,13 +48,8 @@ import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,42 +62,95 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.local.GameEntity
 import com.example.data.scanner.InstalledAppInfo
+import com.example.feature.androidapps.rememberAndroidAppIcon
 import com.example.model.ConsoleCatalog
 import com.example.system.HardwareTelemetryReader
 import com.example.system.HardwareTelemetrySnapshot
 import com.example.ui.components.KoreAlertDialog
+import com.example.ui.dualscreen.CompanionGlassCard
+import com.example.ui.dualscreen.CompanionGlassTokens
+import com.example.ui.dualscreen.CompanionIconPillButton
+import com.example.ui.dualscreen.CompanionMetricTile
+import com.example.ui.dualscreen.CompanionSectionLabel
+import com.example.ui.dualscreen.CompanionSegmentedBar
+import com.example.ui.dualscreen.CompanionSlimPill
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.CloudEmerald
-import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.KoreCyan
 import com.example.ui.theme.ObsidianDeck
-import com.example.ui.theme.SlateCard
-import com.example.ui.theme.SlateElevated
+import com.example.ui.theme.ScrapeLavender
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 import java.util.Locale
 
+@Composable
+private fun QuickAppIconBadge(
+    packageName: String,
+    label: String,
+    accentColor: Color,
+    size: Dp,
+    cornerRadius: Dp = 10.dp
+) {
+    val iconBitmap = rememberAndroidAppIcon(packageName)
+    if (iconBitmap != null) {
+        Surface(
+            shape = RoundedCornerShape(cornerRadius),
+            color = CompanionGlassTokens.PanelTop.copy(alpha = 0.7f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+            modifier = Modifier.size(size)
+        ) {
+            Image(
+                bitmap = iconBitmap,
+                contentDescription = label,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(if (size >= 30.dp) 3.dp else 2.dp)
+                    .clip(RoundedCornerShape((cornerRadius - 2.dp).coerceAtLeast(4.dp)))
+            )
+        }
+    } else {
+        Surface(
+            shape = RoundedCornerShape(cornerRadius),
+            color = accentColor.copy(alpha = 0.16f),
+            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.42f)),
+            modifier = Modifier.size(size)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Default.Android,
+                    contentDescription = label,
+                    tint = accentColor,
+                    modifier = Modifier.size(size * 0.56f)
+                )
+            }
+        }
+    }
+}
+
 /**
  * Widget 3: Quick Apps (2nd-Screen Launcher)
- * Supports 2/3/4 column grids, Icon+Label / Icon Only / Compact List tile styles,
- * pinned app reordering, recent launches strip, and corner Tweaks button.
+ * Renders REAL Android app icons in sleek frosted Obsidian tiles, compact Recent icon strip,
+ * and slim 32.dp header bar.
  */
 @Composable
 fun CompanionQuickAppsWidget(
@@ -118,7 +169,6 @@ fun CompanionQuickAppsWidget(
 ) {
     var showAppPicker by remember { mutableStateOf(false) }
     var isReordering by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
 
     val appsByPkg = remember(installedApps) { installedApps.associateBy { it.packageName } }
     val resolveApp: (String) -> InstalledAppInfo = remember(appsByPkg) {
@@ -135,85 +185,114 @@ fun CompanionQuickAppsWidget(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
             .testTag("companion_widget_quick_apps"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
+        // Slim 32.dp header
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(32.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Text(
-                text = if (showAppPicker) "Pick Installed App" else "Quick Apps (${pinnedInfos.size})",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = TextPrimary,
+                text = if (showAppPicker) "Pick Installed App" else "QUICK APPS (${pinnedInfos.size})",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.75.sp
+                ),
+                color = accentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (!showAppPicker && pinnedInfos.size > 1) {
-                    IconButton(onClick = { isReordering = !isReordering }) {
-                        Icon(
-                            imageVector = Icons.Default.SwapVert,
-                            contentDescription = "Reorder pinned apps",
-                            tint = if (isReordering) accentColor else TextSecondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-                Button(
-                    onClick = {
-                        showAppPicker = !showAppPicker
-                        isReordering = false
-                        if (!showAppPicker) {
-                            searchQuery = ""
-                            onRequestImeFocus(false)
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (showAppPicker) SlateElevated else accentColor,
-                        contentColor = if (showAppPicker) TextPrimary else ObsidianDeck
-                    ),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("companion_quick_apps_toggle_picker_button")
-                ) {
-                    Icon(
-                        imageVector = if (showAppPicker) Icons.Default.Close else Icons.Default.Add,
-                        contentDescription = if (showAppPicker) "Done" else "Add app",
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(if (showAppPicker) "Done" else "Add")
-                }
-                IconButton(
-                    onClick = onOpenTweaks,
-                    modifier = Modifier.testTag("quick_apps_tweaks_button")
-                ) {
-                    Icon(Icons.Default.Tune, contentDescription = "Quick Apps tweaks", tint = TextSecondary, modifier = Modifier.size(20.dp))
-                }
+            if (!showAppPicker && pinnedInfos.size > 1) {
+                CompanionIconPillButton(
+                    icon = Icons.Default.SwapVert,
+                    contentDescription = "Reorder pinned apps",
+                    selected = isReordering,
+                    accentColor = accentColor,
+                    size = 30.dp,
+                    iconSize = 16.dp,
+                    onClick = { isReordering = !isReordering }
+                )
             }
+            CompanionSlimPill(
+                label = if (showAppPicker) "Done" else "Add",
+                icon = if (showAppPicker) Icons.Default.Close else Icons.Default.Add,
+                containerColor = if (showAppPicker) CompanionGlassTokens.PanelTop else accentColor,
+                contentColor = if (showAppPicker) TextPrimary else ObsidianDeck,
+                accentColor = accentColor,
+                height = 30.dp,
+                onClick = {
+                    showAppPicker = !showAppPicker
+                    isReordering = false
+                    if (!showAppPicker) onRequestImeFocus(false)
+                },
+                modifier = Modifier.testTag("companion_quick_apps_toggle_picker_button")
+            )
+            CompanionIconPillButton(
+                icon = Icons.Default.Tune,
+                contentDescription = "Quick Apps tweaks",
+                tint = TextSecondary,
+                accentColor = accentColor,
+                size = 30.dp,
+                iconSize = 16.dp,
+                onClick = onOpenTweaks,
+                modifier = Modifier.testTag("quick_apps_tweaks_button")
+            )
         }
 
+        // Compact 30.dp Recent Strip with REAL 18.dp app icons
         if (!showAppPicker && tweaks.showRecentStrip && recentInfos.isNotEmpty()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(30.dp)
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("RECENT", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = TextMuted)
+                Text(
+                    text = "RECENT",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.6.sp
+                    ),
+                    color = TextMuted
+                )
                 recentInfos.forEach { app ->
                     Surface(
-                        onClick = { onLaunchAppOnSecondScreen(app.packageName) },
-                        shape = RoundedCornerShape(999.dp),
-                        color = SlateElevated,
-                        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.4f)),
-                        modifier = Modifier.heightIn(min = 48.dp)
+                        shape = CircleShape,
+                        color = CompanionGlassTokens.PanelTop.copy(alpha = 0.80f),
+                        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .height(28.dp)
+                            .clip(CircleShape)
+                            .clickable { onLaunchAppOnSecondScreen(app.packageName) }
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
-                            Text(app.label, style = MaterialTheme.typography.labelMedium, color = TextPrimary, maxLines = 1)
+                        Row(
+                            modifier = Modifier.padding(start = 5.dp, end = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            QuickAppIconBadge(
+                                packageName = app.packageName,
+                                label = app.label,
+                                accentColor = accentColor,
+                                size = 18.dp,
+                                cornerRadius = 5.dp
+                            )
+                            Text(
+                                text = app.label,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
+                                color = TextPrimary,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
@@ -236,23 +315,32 @@ fun CompanionQuickAppsWidget(
                 modifier = Modifier.weight(1f)
             )
         } else if (pinnedInfos.isEmpty()) {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Apps, contentDescription = null, tint = TextMuted, modifier = Modifier.size(34.dp))
-                    Text("No apps pinned to this game yet.", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                    Text("Tap Add to pin Chrome, Discord, YouTube, or a guide app onto Screen 2.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            CompanionGlassCard(
+                accentColor = accentColor,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Default.Apps, contentDescription = null, tint = TextMuted, modifier = Modifier.size(30.dp))
+                        Text("No apps pinned yet.", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = TextPrimary)
+                        Text("Tap Add to pin Chrome, Discord, or YouTube onto Screen 2.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    }
                 }
             }
         } else if (isReordering || tweaks.tileStyle == QuickAppsTileStyle.COMPACT_LIST) {
             LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 itemsIndexed(pinnedInfos, key = { _, a -> a.packageName }) { idx, app ->
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = SlateCard,
-                        border = BorderStroke(1.dp, HairlineBorder),
+                        shape = RoundedCornerShape(10.dp),
+                        color = CompanionGlassTokens.PanelTop.copy(alpha = 0.84f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable(enabled = !isReordering) { onLaunchAppOnSecondScreen(app.packageName) }
@@ -261,30 +349,54 @@ fun CompanionQuickAppsWidget(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = 9.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Default.OpenInNew, contentDescription = null, tint = accentColor, modifier = Modifier.size(20.dp))
+                            QuickAppIconBadge(
+                                packageName = app.packageName,
+                                label = app.label,
+                                accentColor = accentColor,
+                                size = 28.dp,
+                                cornerRadius = 7.dp
+                            )
                             Text(
                                 text = app.label,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 color = TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
                             if (isReordering) {
-                                IconButton(onClick = { onMoveApp(idx, idx - 1) }, enabled = idx > 0) {
-                                    Icon(Icons.Default.ArrowUpward, contentDescription = "Move up", tint = if (idx > 0) TextPrimary else TextMuted)
-                                }
-                                IconButton(onClick = { onMoveApp(idx, idx + 1) }, enabled = idx < pinnedInfos.lastIndex) {
-                                    Icon(Icons.Default.ArrowDownward, contentDescription = "Move down", tint = if (idx < pinnedInfos.lastIndex) TextPrimary else TextMuted)
-                                }
+                                CompanionIconPillButton(
+                                    icon = Icons.Default.ArrowUpward,
+                                    contentDescription = "Move up",
+                                    enabled = idx > 0,
+                                    tint = TextPrimary,
+                                    size = 26.dp,
+                                    iconSize = 14.dp,
+                                    onClick = { onMoveApp(idx, idx - 1) }
+                                )
+                                CompanionIconPillButton(
+                                    icon = Icons.Default.ArrowDownward,
+                                    contentDescription = "Move down",
+                                    enabled = idx < pinnedInfos.lastIndex,
+                                    tint = TextPrimary,
+                                    size = 26.dp,
+                                    iconSize = 14.dp,
+                                    onClick = { onMoveApp(idx, idx + 1) }
+                                )
                             }
-                            IconButton(onClick = { onRemoveApp(app.packageName) }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Unpin ${app.label}", tint = TextMuted, modifier = Modifier.size(18.dp))
-                            }
+                            CompanionIconPillButton(
+                                icon = Icons.Default.Delete,
+                                contentDescription = "Unpin ${app.label}",
+                                tint = TextMuted,
+                                accentColor = AlertCrimson,
+                                size = 26.dp,
+                                iconSize = 14.dp,
+                                onClick = { onRemoveApp(app.packageName) }
+                            )
                         }
                     }
                 }
@@ -292,47 +404,67 @@ fun CompanionQuickAppsWidget(
         } else {
             val cols = tweaks.gridColumns.coerceIn(2, 4)
             LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 items(pinnedInfos.chunked(cols)) { rowApps ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         rowApps.forEach { app ->
+                            val tileShape = RoundedCornerShape(13.dp)
                             Surface(
-                                onClick = { onLaunchAppOnSecondScreen(app.packageName) },
-                                shape = RoundedCornerShape(12.dp),
-                                color = SlateCard,
-                                border = BorderStroke(1.dp, HairlineBorder),
+                                shape = tileShape,
+                                color = Color.Transparent,
+                                border = BorderStroke(
+                                    1.dp,
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = 0.14f),
+                                            accentColor.copy(alpha = 0.24f),
+                                            Color.White.copy(alpha = 0.05f)
+                                        )
+                                    )
+                                ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 72.dp)
+                                    .heightIn(min = 74.dp)
+                                    .clip(tileShape)
+                                    .clickable { onLaunchAppOnSecondScreen(app.packageName) }
                                     .testTag("companion_pinned_app_${app.packageName}")
                             ) {
-                                Column(
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(10.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
+                                        .padding(vertical = 9.dp, horizontal = 6.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.OpenInNew,
-                                        contentDescription = "Launch ${app.label}",
-                                        tint = accentColor,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                    if (tweaks.tileStyle == QuickAppsTileStyle.ICON_AND_LABEL) {
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        Text(
-                                            text = app.label,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = TextPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        QuickAppIconBadge(
+                                            packageName = app.packageName,
+                                            label = app.label,
+                                            accentColor = accentColor,
+                                            size = 38.dp,
+                                            cornerRadius = 10.dp
                                         )
+                                        if (tweaks.tileStyle == QuickAppsTileStyle.ICON_AND_LABEL) {
+                                            Text(
+                                                text = app.label,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = TextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -348,9 +480,7 @@ fun CompanionQuickAppsWidget(
 }
 
 /**
- * Widget 4: Walkthrough Search & Pinned Guide Bookmarks
- * Supports auto-appending console name, per-game pinned guide URLs, custom quick chips,
- * recent search history with Clear, and corner Tweaks button.
+ * Widget 4: Zero-Scroll Walkthrough Search & Pinned Guide Bookmarks
  */
 @Composable
 fun CompanionWalkthroughWidget(
@@ -385,124 +515,125 @@ fun CompanionWalkthroughWidget(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
             .testTag("companion_widget_walkthrough"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        // Engine switcher bar + Bookmark + Tweaks
+        // Slim 32.dp Engine Switcher Bar + Bookmark + Tweaks
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(32.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                WalkthroughSearchEngine.entries.forEach { engine ->
-                    val selected = engine == activeEngine
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onSelectEngine(engine) },
-                        label = { Text(engine.shortLabel, maxLines = 1) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = accentColor.copy(alpha = 0.22f),
-                            selectedLabelColor = accentColor
-                        ),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("companion_engine_${engine.id.lowercase()}")
-                    )
-                }
-            }
-            IconButton(
+            CompanionSegmentedBar(
+                items = WalkthroughSearchEngine.entries,
+                selectedItem = activeEngine,
+                labelFor = { it.shortLabel },
+                testTagFor = { "companion_engine_${it.id.lowercase()}" },
+                onSelect = onSelectEngine,
+                accentColor = accentColor,
+                height = 32.dp,
+                scrollable = true,
+                modifier = Modifier.weight(1f)
+            )
+            CompanionIconPillButton(
+                icon = Icons.Default.Bookmark,
+                contentDescription = "Pin guide bookmark",
+                tint = HardcoreGold,
+                accentColor = HardcoreGold,
+                size = 30.dp,
+                iconSize = 15.dp,
                 onClick = { showAddBookmarkDialog = true },
                 modifier = Modifier.testTag("companion_guides_add_bookmark_button")
-            ) {
-                Icon(Icons.Default.Bookmark, contentDescription = "Pin guide bookmark", tint = HardcoreGold, modifier = Modifier.size(20.dp))
-            }
-            IconButton(
+            )
+            CompanionIconPillButton(
+                icon = Icons.Default.Tune,
+                contentDescription = "Guides tweaks",
+                tint = TextSecondary,
+                accentColor = accentColor,
+                size = 30.dp,
+                iconSize = 15.dp,
                 onClick = onOpenTweaks,
                 modifier = Modifier.testTag("guides_tweaks_button")
-            ) {
-                Icon(Icons.Default.Tune, contentDescription = "Guides tweaks", tint = TextSecondary, modifier = Modifier.size(20.dp))
-            }
+            )
         }
 
-        // Scoped search field
+        // Compact Scoped Search Row
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             OutlinedTextField(
                 value = customTopic,
                 onValueChange = { customTopic = it },
-                placeholder = { Text("Search \"$baseGamePrefix\" + topic...") },
+                placeholder = { Text("Search \"$baseGamePrefix\" + topic…", style = MaterialTheme.typography.bodySmall) },
                 singleLine = true,
+                shape = RoundedCornerShape(10.dp),
+                textStyle = MaterialTheme.typography.bodySmall.copy(color = TextPrimary),
                 modifier = Modifier
                     .weight(1f)
                     .onFocusChanged { onRequestImeFocus(it.isFocused) }
                     .testTag("companion_walkthrough_input")
             )
-            Button(
+            CompanionSlimPill(
+                label = "Go",
+                icon = Icons.Default.Search,
+                containerColor = accentColor,
+                contentColor = ObsidianDeck,
+                accentColor = accentColor,
+                height = 42.dp,
                 onClick = {
                     val query = if (customTopic.isBlank()) "$baseGamePrefix walkthrough" else "$baseGamePrefix ${customTopic.trim()}"
                     onRequestImeFocus(false)
                     if (tweaks.saveSearchHistory) onRecordSearch(query)
                     onLaunchUrlOnSecondScreen(activeEngine.buildSearchUrl(query))
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = ObsidianDeck),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("companion_walkthrough_search_button")
-            ) {
-                Icon(Icons.Default.Search, contentDescription = "Search walkthrough", modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Go")
-            }
+                modifier = Modifier.testTag("companion_walkthrough_search_button")
+            )
         }
 
-        // Pinned per-game guide bookmarks
+        // Horizontal Gold-Accented Bookmarks Strip
         if (bookmarks.isNotEmpty()) {
-            Text(
-                text = "PINNED GUIDE BOOKMARKS",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = HardcoreGold
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Default.Bookmark, contentDescription = null, tint = HardcoreGold, modifier = Modifier.size(13.dp))
                 bookmarks.forEach { bm ->
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = SlateCard,
-                        border = BorderStroke(1.dp, HardcoreGold.copy(alpha = 0.45f)),
+                        shape = CircleShape,
+                        color = HardcoreGold.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, HardcoreGold.copy(alpha = 0.48f)),
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .height(28.dp)
+                            .clip(CircleShape)
                             .clickable { onLaunchUrlOnSecondScreen(bm.url) }
                     ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(start = 9.dp, end = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f)
+                            Text(
+                                text = bm.title,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
+                                color = HardcoreGold,
+                                maxLines = 1
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onDeleteBookmark(bm.id) },
+                                contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Default.Bookmark, contentDescription = null, tint = HardcoreGold, modifier = Modifier.size(18.dp))
-                                Column {
-                                    Text(bm.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(bm.url, style = MaterialTheme.typography.labelSmall, color = TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                            IconButton(onClick = { onDeleteBookmark(bm.id) }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete bookmark", tint = TextMuted, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.Close, contentDescription = "Delete bookmark", tint = TextSecondary, modifier = Modifier.size(12.dp))
                             }
                         }
                     }
@@ -510,72 +641,71 @@ fun CompanionWalkthroughWidget(
             }
         }
 
-        // One-tap custom guide chips
-        Text(
-            text = "ONE-TAP GUIDE SHORTCUTS (${activeEngine.label.uppercase()})",
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = TextSecondary
+        // Tight 2-Column One-Tap Guide Chips
+        CompanionSectionLabel(
+            text = "Quick Shortcuts (${activeEngine.label})",
+            accent = TextSecondary
         )
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             tweaks.customQuickChips.chunked(2).forEach { pair ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     pair.forEach { chip ->
-                        OutlinedButton(
+                        CompanionSlimPill(
+                            label = chip,
+                            icon = Icons.Default.OpenInNew,
+                            accentColor = accentColor,
+                            contentColor = TextPrimary,
+                            height = 34.dp,
                             onClick = {
                                 val q = "$baseGamePrefix $chip"
                                 if (tweaks.saveSearchHistory) onRecordSearch(q)
                                 onLaunchUrlOnSecondScreen(activeEngine.buildSearchUrl(q))
                             },
-                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 48.dp)
                                 .testTag("companion_walkthrough_chip_${chip.lowercase().replace(" ", "_")}")
-                        ) {
-                            Icon(Icons.Default.OpenInNew, contentDescription = null, tint = accentColor, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(chip, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+                        )
                     }
                     if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }
 
-        // Recent Search History
+        // Compact Recent Searches Strip
         if (tweaks.saveSearchHistory && recentQueries.isNotEmpty()) {
+            Spacer(modifier = Modifier.weight(1f))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("RECENT SEARCHES", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = TextMuted)
-                TextButton(onClick = onClearSearchHistory, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("Clear", color = TextSecondary)
-                }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                recentQueries.forEach { q ->
-                    Surface(
-                        onClick = { onLaunchUrlOnSecondScreen(activeEngine.buildSearchUrl(q)) },
-                        shape = RoundedCornerShape(999.dp),
-                        color = SlateElevated,
-                        border = BorderStroke(1.dp, HairlineBorder),
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
-                            Text(q, style = MaterialTheme.typography.labelSmall, color = TextPrimary, maxLines = 1)
-                        }
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    recentQueries.forEach { q ->
+                        CompanionSlimPill(
+                            label = q,
+                            accentColor = TextSecondary,
+                            contentColor = TextSecondary,
+                            height = 26.dp,
+                            onClick = { onLaunchUrlOnSecondScreen(activeEngine.buildSearchUrl(q)) }
+                        )
                     }
                 }
+                CompanionSlimPill(
+                    label = "Clear",
+                    accentColor = AlertCrimson,
+                    contentColor = TextSecondary,
+                    height = 26.dp,
+                    onClick = onClearSearchHistory
+                )
             }
         }
     }
@@ -628,9 +758,8 @@ fun CompanionWalkthroughWidget(
 }
 
 /**
- * Widget 5: System Vitals HUD
- * Supports °C/°F toggle, configurable poll rate (1s/2s/5s), live rolling Canvas sparkline charts,
- * thermal & low-battery warning thresholds, 6 individual tile toggles, OLED Dim toggle, and Tweaks.
+ * Widget 5: Zero-Scroll 1-Screen System Vitals Telemetry HUD
+ * 3-column compact frosted metric grid + gradient-filled area sparklines + slim Sleep pill.
  */
 @Composable
 fun CompanionVitalsWidget(
@@ -647,6 +776,7 @@ fun CompanionVitalsWidget(
     val context = LocalContext.current
     var telemetry by remember { mutableStateOf(HardwareTelemetrySnapshot()) }
     var ramLabel by remember { mutableStateOf("-- / -- GB") }
+    var latestRamPct by remember { mutableStateOf(0f) }
     var tempHistory by remember { mutableStateOf(emptyList<Float>()) }
     var ramHistory by remember { mutableStateOf(emptyList<Float>()) }
 
@@ -657,8 +787,9 @@ fun CompanionVitalsWidget(
             val (label, ramRatio) = readRamUsageLabelAndRatio(context)
             telemetry = snap
             ramLabel = label
+            latestRamPct = ramRatio * 100f
             tempHistory = (tempHistory + snap.batteryTempCelsius).takeLast(24)
-            ramHistory = (ramHistory + (ramRatio * 100f)).takeLast(24)
+            ramHistory = (ramHistory + latestRamPct).takeLast(24)
             delay(intervalMs)
         }
     }
@@ -674,103 +805,102 @@ fun CompanionVitalsWidget(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
             .testTag("companion_widget_vitals"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        // Slim 28.dp header
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(28.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
+            CompanionSectionLabel(
                 text = "System Vitals • ${tweaks.pollIntervalSec}s Poll",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = accentColor
+                accent = accentColor,
+                modifier = Modifier.weight(1f)
             )
-            IconButton(
+            CompanionIconPillButton(
+                icon = Icons.Default.Tune,
+                contentDescription = "Vitals tweaks",
+                tint = TextSecondary,
+                accentColor = accentColor,
+                size = 28.dp,
+                iconSize = 15.dp,
                 onClick = onOpenTweaks,
                 modifier = Modifier.testTag("vitals_tweaks_button")
+            )
+        }
+
+        // Tight 3-column Metric Grid
+        val tiles = buildList {
+            if (tweaks.showSessionTile) add(
+                Triple("Session", CompanionProfileRules.formatSessionClock(sessionElapsedMs), accentColor to Icons.Default.AccessTime)
+            )
+            if (tweaks.showPlaytimeTile) add(
+                Triple("Playtime", CompanionProfileRules.formatLifetimePlaytime(game.totalPlayTimeMs + sessionElapsedMs), HardcoreGold to Icons.Default.EmojiEvents)
+            )
+            if (tweaks.showBatteryTile) add(
+                Triple(
+                    if (telemetry.isCharging) "Charging" else if (isLowBattery) "Low Bat!" else "Battery",
+                    "${telemetry.batteryPercent}%",
+                    (if (isLowBattery) AlertCrimson else CloudEmerald) to (if (telemetry.isCharging) Icons.Default.BatteryChargingFull else Icons.Default.BatteryStd)
+                )
+            )
+            if (tweaks.showThermalTile) add(
+                Triple(
+                    if (isThermalWarning) "Warm!" else "Temp",
+                    tempDisplay,
+                    (if (isThermalWarning) AlertCrimson else accentColor) to Icons.Default.Thermostat
+                )
+            )
+            if (tweaks.showRamTile) add(
+                Triple("RAM", ramLabel, ScrapeLavender to Icons.Default.Memory)
+            )
+            if (tweaks.showStorageTile) {
+                val freeGb = telemetry.storageFreeBytes / (1024.0 * 1024.0 * 1024.0)
+                add(
+                    Triple(
+                        "Free Disk",
+                        if (telemetry.storageTotalBytes > 0L) String.format(Locale.US, "%.1f GB", freeGb) else "-- GB",
+                        CloudEmerald to Icons.Default.Storage
+                    )
+                )
+            }
+        }
+        tiles.chunked(3).forEach { rowTiles ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(Icons.Default.Tune, contentDescription = "Vitals tweaks", tint = TextSecondary, modifier = Modifier.size(20.dp))
-            }
-        }
-
-        if (tweaks.showSessionTile || tweaks.showPlaytimeTile) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (tweaks.showSessionTile) {
-                    VitalsMetricCard(
-                        label = "Session Clock",
-                        value = CompanionProfileRules.formatSessionClock(sessionElapsedMs),
-                        accent = accentColor,
-                        icon = Icons.Default.AccessTime,
+                rowTiles.forEach { (label, value, style) ->
+                    CompanionMetricTile(
+                        label = label,
+                        value = value,
+                        accent = style.first,
+                        icon = style.second,
                         modifier = Modifier.weight(1f)
                     )
                 }
-                if (tweaks.showPlaytimeTile) {
-                    VitalsMetricCard(
-                        label = "Total Playtime",
-                        value = CompanionProfileRules.formatLifetimePlaytime(game.totalPlayTimeMs + sessionElapsedMs),
-                        accent = HardcoreGold,
-                        icon = Icons.Default.EmojiEvents,
-                        modifier = Modifier.weight(1f)
-                    )
+                repeat(3 - rowTiles.size) {
+                    Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }
 
-        if (tweaks.showBatteryTile || tweaks.showThermalTile) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (tweaks.showBatteryTile) {
-                    VitalsMetricCard(
-                        label = if (telemetry.isCharging) "Battery (Charging)" else if (isLowBattery) "Battery (Low!)" else "Battery",
-                        value = "${telemetry.batteryPercent}%",
-                        accent = if (isLowBattery) AlertCrimson else CloudEmerald,
-                        icon = if (telemetry.isCharging) Icons.Default.BatteryChargingFull else Icons.Default.BatteryStd,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                if (tweaks.showThermalTile) {
-                    VitalsMetricCard(
-                        label = if (isThermalWarning) "Temp (Warm!)" else "Battery Temp",
-                        value = tempDisplay,
-                        accent = if (isThermalWarning) AlertCrimson else accentColor,
-                        icon = Icons.Default.Thermostat,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        if (tweaks.showRamTile || tweaks.showStorageTile) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (tweaks.showRamTile) {
-                    VitalsMetricCard(
-                        label = "Memory (RAM)",
-                        value = ramLabel,
-                        accent = Color(0xFFC084FC),
-                        icon = Icons.Default.Memory,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                if (tweaks.showStorageTile) {
-                    val freeGb = telemetry.storageFreeBytes / (1024.0 * 1024.0 * 1024.0)
-                    VitalsMetricCard(
-                        label = "Storage Free",
-                        value = if (telemetry.storageTotalBytes > 0L) String.format(Locale.US, "%.1f GB", freeGb) else "-- GB",
-                        accent = CloudEmerald,
-                        icon = Icons.Default.Storage,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        if (tweaks.showSparklines && (tempHistory.size >= 2 || ramHistory.size >= 2)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Gradient-Filled Area Sparklines filling remaining height cleanly
+        if (tweaks.showSparklines) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
                 VitalsSparklineCard(
                     title = "Thermal Trend",
+                    readingLabel = tempDisplay,
                     samples = tempHistory,
                     lineColor = if (isThermalWarning) AlertCrimson else accentColor,
                     minVal = 20f,
@@ -778,103 +908,137 @@ fun CompanionVitalsWidget(
                     modifier = Modifier.weight(1f)
                 )
                 VitalsSparklineCard(
-                    title = "RAM Load %",
+                    title = "RAM Load",
+                    readingLabel = "${latestRamPct.toInt()}%",
                     samples = ramHistory,
-                    lineColor = Color(0xFFC084FC),
+                    lineColor = ScrapeLavender,
                     minVal = 0f,
                     maxVal = 100f,
                     modifier = Modifier.weight(1f)
                 )
             }
+        } else {
+            Spacer(modifier = Modifier.weight(1f))
         }
 
-        Button(
+        // Slim 38.dp Sleep 2nd Screen Pill
+        CompanionSlimPill(
+            label = if (isOledDimmed) "Wake 2nd Screen" else "Sleep 2nd Screen (OLED Dim)",
+            icon = Icons.Default.Bedtime,
+            accentColor = accentColor,
+            contentColor = TextPrimary,
+            height = 38.dp,
             onClick = onToggleOledDim,
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = SlateElevated, contentColor = TextPrimary),
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 52.dp)
                 .testTag("companion_vitals_oled_dim_button")
-        ) {
-            Icon(Icons.Default.Bedtime, contentDescription = "Sleep 2nd Screen OLED Dim", tint = accentColor, modifier = Modifier.size(20.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = if (isOledDimmed) "Wake 2nd Screen" else "Sleep 2nd Screen (OLED Dim)",
-                fontWeight = FontWeight.Bold
-            )
-        }
+        )
     }
 }
 
 @Composable
 private fun VitalsSparklineCard(
     title: String,
+    readingLabel: String,
     samples: List<Float>,
     lineColor: Color,
     minVal: Float,
     maxVal: Float,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = SlateCard,
-        border = BorderStroke(1.dp, HairlineBorder),
-        modifier = modifier
+    CompanionGlassCard(
+        accentColor = lineColor,
+        borderAccentAlpha = 0.28f,
+        contentPadding = PaddingValues(9.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier.fillMaxSize()
     ) {
-        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(title, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = TextSecondary)
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title.uppercase(),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp
+                ),
+                color = TextSecondary,
+                maxLines = 1
+            )
+            Surface(
+                shape = CircleShape,
+                color = lineColor.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, lineColor.copy(alpha = 0.42f))
             ) {
-                if (samples.size < 2) return@Canvas
-                val span = (maxVal - minVal).coerceAtLeast(1f)
-                val stepX = size.width / (samples.size - 1).coerceAtLeast(1)
-                val path = Path()
-                samples.forEachIndexed { idx, v ->
-                    val x = idx * stepX
-                    val norm = ((v - minVal) / span).coerceIn(0f, 1f)
-                    val y = size.height - (norm * size.height)
-                    if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                drawPath(path = path, color = lineColor, style = Stroke(width = 3f, cap = StrokeCap.Round))
-                val lastNorm = ((samples.last() - minVal) / span).coerceIn(0f, 1f)
-                drawCircle(
+                Text(
+                    text = readingLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
                     color = lineColor,
-                    radius = 5f,
-                    center = Offset(size.width, size.height - (lastNorm * size.height))
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun VitalsMetricCard(
-    label: String,
-    value: String,
-    accent: Color,
-    icon: ImageVector,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = SlateCard,
-        border = BorderStroke(1.dp, HairlineBorder),
-        modifier = modifier
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .heightIn(min = 38.dp)
         ) {
-            Icon(imageVector = icon, contentDescription = label, tint = accent, modifier = Modifier.size(18.dp))
-            Column {
-                Text(label, style = MaterialTheme.typography.labelSmall, color = TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(value, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = accent, maxLines = 1)
+            if (samples.size < 2) return@Canvas
+            val span = (maxVal - minVal).coerceAtLeast(1f)
+            val stepX = size.width / (samples.size - 1).coerceAtLeast(1)
+            val linePath = Path()
+            val fillPath = Path()
+            samples.forEachIndexed { idx, v ->
+                val x = idx * stepX
+                val norm = ((v - minVal) / span).coerceIn(0f, 1f)
+                val y = size.height - (norm * size.height)
+                if (idx == 0) {
+                    linePath.moveTo(x, y)
+                    fillPath.moveTo(x, size.height)
+                    fillPath.lineTo(x, y)
+                } else {
+                    linePath.lineTo(x, y)
+                    fillPath.lineTo(x, y)
+                }
             }
+            fillPath.lineTo(size.width, size.height)
+            fillPath.close()
+
+            drawPath(
+                path = fillPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        lineColor.copy(alpha = 0.34f),
+                        lineColor.copy(alpha = 0.02f)
+                    )
+                )
+            )
+            drawPath(
+                path = linePath,
+                color = lineColor,
+                style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+            )
+            val lastNorm = ((samples.last() - minVal) / span).coerceIn(0f, 1f)
+            val lastY = size.height - (lastNorm * size.height)
+            drawCircle(
+                color = lineColor.copy(alpha = 0.35f),
+                radius = 6.dp.toPx(),
+                center = Offset(size.width, lastY)
+            )
+            drawCircle(
+                color = Color.White,
+                radius = 3.dp.toPx(),
+                center = Offset(size.width, lastY)
+            )
         }
     }
 }
@@ -887,7 +1051,7 @@ private fun readRamUsageLabelAndRatio(context: Context): Pair<String, Float> {
     if (info.totalMem <= 0L) return ("-- / -- GB" to 0f)
     val usedBytes = (info.totalMem - info.availMem).coerceAtLeast(0L)
     val gb = 1024.0 * 1024.0 * 1024.0
-    val label = String.format(Locale.US, "%.1f / %.1f GB", usedBytes / gb, info.totalMem / gb)
+    val label = String.format(Locale.US, "%.1f/%.0fG", usedBytes / gb, info.totalMem / gb)
     val ratio = (usedBytes.toFloat() / info.totalMem.toFloat()).coerceIn(0f, 1f)
     return label to ratio
 }
