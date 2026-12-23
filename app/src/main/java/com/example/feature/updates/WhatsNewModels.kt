@@ -97,6 +97,8 @@ object WhatsNewEvaluator {
         for (rawLine in rawMarkdown.lineSequence()) {
             val trimmed = rawLine.trim()
             if (trimmed.isBlank()) continue
+            if (trimmed.startsWith("### Build & Install Notes", ignoreCase = true)) break
+            if (trimmed.startsWith(">")) continue
             if (trimmed.startsWith("#") || trimmed.startsWith("---") || trimmed.startsWith("```")) continue
             if (trimmed.startsWith("Full Changelog:", ignoreCase = true)) continue
 
@@ -141,20 +143,28 @@ object WhatsNewEvaluator {
 object BundledChangelogCatalog {
     fun latestItems(): List<WhatsNewChangeItem> = listOf(
         WhatsNewChangeItem(
-            title = "Streamlined One-Tap GitHub Updates",
-            detail = "Scan for updates directly in Settings, watch the Download button fill live with progress, and tap Install right in place when finished."
+            title = "Per-Page Colored Themes",
+            detail = "Every top-level page now carries its own accent color across both screens, with a Settings toggle to lock to one global accent anytime."
         ),
         WhatsNewChangeItem(
-            title = "Post-Update What's New Screen",
-            detail = "Every time KoreDS updates, a clean full-screen summary highlights what changed with full touch and controller support."
+            title = "Redesigned Top Bar & Quick Settings Blade",
+            detail = "Centered L2/R2 page switcher, bare top-right status icons with a percentage-fill battery, and a flush right-edge Obsidian Glass Quick Settings blade."
         ),
         WhatsNewChangeItem(
-            title = "Full-Screen Per-Game In-Game Companion",
-            detail = "Enjoy a zero-chrome second-screen companion while playing with two-finger page swiping, a 2-second drop-down page banner, Speedrun Timer, Notes, Walkthrough Search, Quick Apps, Trophies, and System Vitals."
+            title = "Accurate Hardware Vitals",
+            detail = "SoC temperature readings now sit alongside live CPU peak GHz, GPU MHz, RAM GB, and Power W across Home, In-Game Companion, and Quick Settings."
         ),
         WhatsNewChangeItem(
-            title = "Controller-Only Bottom Shortcuts & Cleaner Settings",
-            detail = "Bottom shortcut prompts now appear only when navigating with a gamepad, the active top-bar page stands out brighter, and Settings expands into a single full-width layout."
+            title = "L2/R2 Page Switch & AYN/Nintendo Auto A/B Swap",
+            detail = "L2/R2 switch top-level pages while L1/R1 handle sub-tabs and filters. Picking Nintendo or AYN automatically swaps physical A/B confirm and cancel signals."
+        ),
+        WhatsNewChangeItem(
+            title = "Vertical 6×3 Android Apps A–Z Grid",
+            detail = "Browse Android apps vertically in a crisp 6×3 viewport with alphabetical section dividers and a far-right # A–Z jump rail for D-pad and touch."
+        ),
+        WhatsNewChangeItem(
+            title = "SAF-Only Pickers & Controller Reliability",
+            detail = "Replaced raw directory text fields with clean Android folder pickers and resolved focus recovery, trigger latch, and companion modal input bugs."
         )
     )
 }

@@ -107,5 +107,23 @@ class WhatsNewUpdatesUnitTest {
         assertEquals("v1.1.0", fallback.versionLabel)
         assertEquals(BundledChangelogCatalog.latestItems().size, fallback.items.size)
         assertTrue(fallback.items.isNotEmpty())
+
+        // GitHub warning callouts and Build & Install Notes are excluded
+        val githubBody = """
+            ## KoreDS `v1.0-pre.13` — Pre-Release Summary
+
+            > ⚠️ **Action Needed**: Informational callout that should be ignored.
+
+            ### What Changed in This Update
+            - **Per-Page Themes**: Each tab uses its own color accent.
+
+            ### Build & Install Notes
+            - **APK Asset**: `KoreDS-v1.0-pre.13-release.apk` (Build `65001301`)
+            - **Signing**: Persistent key
+        """.trimIndent()
+        val parsedGithub = WhatsNewEvaluator.parseMarkdownChangelog(githubBody)
+        assertEquals(1, parsedGithub.size)
+        assertEquals("Per-Page Themes", parsedGithub[0].title)
+        assertEquals("Each tab uses its own color accent.", parsedGithub[0].detail)
     }
 }

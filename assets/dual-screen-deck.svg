@@ -1,0 +1,272 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 470" width="1200" height="470" role="img" aria-label="KoreDS Dual-Screen Architecture — Top Screen, Quick Settings Blade, and Bottom Companion Deck">
+  <defs>
+    <linearGradient id="canvasBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#000000"/>
+      <stop offset="100%" stop-color="#070B14"/>
+    </linearGradient>
+    <radialGradient id="topGlow" cx="38%" cy="15%" r="55%">
+      <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#00E5FF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bottomGlow" cx="44%" cy="80%" r="48%">
+      <stop offset="0%" stop-color="#818CF8" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#818CF8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bladeEdge" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.28"/>
+      <stop offset="22%" stop-color="#00E5FF" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#00E5FF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="cardGlass" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.025"/>
+    </linearGradient>
+    <linearGradient id="bladeGlass" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#111827" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#05080F" stop-opacity="0.98"/>
+    </linearGradient>
+    <filter id="cyanHalo" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="3.5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <clipPath id="frameClip">
+      <rect x="0" y="0" width="1200" height="470" rx="26"/>
+    </clipPath>
+    <clipPath id="topScreenClip">
+      <rect x="70" y="34" width="760" height="232" rx="18"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#frameClip)">
+    <rect width="1200" height="470" rx="26" fill="url(#canvasBg)"/>
+    <rect width="1200" height="470" fill="url(#topGlow)"/>
+    <rect width="1200" height="470" fill="url(#bottomGlow)"/>
+    <rect x="1" y="1" width="1198" height="468" rx="25" fill="none" stroke="#1E293B" stroke-width="1.5"/>
+
+    <!-- Section Label -->
+    <text x="70" y="23" fill="#64748B" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="11" font-weight="700" letter-spacing="1.4">TOP SCREEN  •  6.0" PRIMARY DISPLAY (CONTROLLER-FIRST)</text>
+    <text x="868" y="23" fill="#64748B" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="11" font-weight="700" letter-spacing="1.4">QUICK SETTINGS BLADE  •  RIGHT-EDGE DOCK</text>
+
+    <!-- Primary Top Screen Container -->
+    <rect x="70" y="34" width="760" height="232" rx="18" fill="#03050A" stroke="#334155" stroke-width="1.5"/>
+
+    <g clip-path="url(#topScreenClip)">
+      <!-- 3-Zone Top Bar -->
+      <rect x="70" y="34" width="760" height="42" fill="#070B14" fill-opacity="0.88"/>
+      <line x1="70" y1="76" x2="830" y2="76" stroke="#FFFFFF" stroke-opacity="0.06"/>
+
+      <!-- Far Top-Left: Search & Add Widget -->
+      <rect x="88" y="45" width="22" height="20" rx="6" fill="#FFFFFF" fill-opacity="0.07" stroke="#FFFFFF" stroke-opacity="0.14"/>
+      <circle cx="98" cy="54" r="4" fill="none" stroke="#E2E8F0" stroke-width="1.4"/>
+      <line x1="101" y1="57" x2="104" y2="60" stroke="#E2E8F0" stroke-width="1.4" stroke-linecap="round"/>
+      <rect x="116" y="45" width="22" height="20" rx="6" fill="#FFFFFF" fill-opacity="0.07" stroke="#FFFFFF" stroke-opacity="0.14"/>
+      <line x1="127" y1="51" x2="127" y2="59" stroke="#E2E8F0" stroke-width="1.5" stroke-linecap="round"/>
+      <line x1="123" y1="55" x2="131" y2="55" stroke="#E2E8F0" stroke-width="1.5" stroke-linecap="round"/>
+
+      <!-- Centered: [L2] Pages Bar [R2] -->
+      <rect x="292" y="47" width="24" height="16" rx="4" fill="#FFFFFF" fill-opacity="0.10" stroke="#FFFFFF" stroke-opacity="0.22"/>
+      <text x="304" y="59" text-anchor="middle" fill="#CBD5E1" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9.5" font-weight="700">L2</text>
+
+      <!-- Active Tab + Glowing Underline -->
+      <circle cx="338" cy="55" r="4.5" fill="#00E5FF"/>
+      <text x="348" y="59" fill="#FFFFFF" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="700">Home</text>
+      <rect x="332" y="69" width="52" height="2.5" rx="1.25" fill="#00E5FF" filter="url(#cyanHalo)"/>
+
+      <!-- Inactive Icon-Only Tabs -->
+      <circle cx="406" cy="55" r="4.5" fill="none" stroke="#818CF8" stroke-width="1.6"/>
+      <circle cx="434" cy="55" r="4.5" fill="none" stroke="#10B981" stroke-width="1.6"/>
+      <circle cx="462" cy="55" r="4.5" fill="none" stroke="#38BDF8" stroke-width="1.6"/>
+      <circle cx="490" cy="55" r="4.5" fill="none" stroke="#FFB800" stroke-width="1.6"/>
+      <circle cx="518" cy="55" r="4.5" fill="none" stroke="#FF7849" stroke-width="1.6"/>
+      <circle cx="546" cy="55" r="4.5" fill="none" stroke="#C084FC" stroke-width="1.6"/>
+
+      <rect x="568" y="47" width="24" height="16" rx="4" fill="#FFFFFF" fill-opacity="0.10" stroke="#FFFFFF" stroke-opacity="0.22"/>
+      <text x="580" y="59" text-anchor="middle" fill="#CBD5E1" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9.5" font-weight="700">R2</text>
+
+      <!-- Far Top-Right: Bare Wi-Fi / BT / Clock / Percentage-Fill Battery (No Pill!) -->
+      <g fill="#E2E8F0">
+        <!-- Wi-Fi icon -->
+        <path d="M684 58 A9 9 0 0 1 698 58" fill="none" stroke="#E2E8F0" stroke-width="1.5" stroke-linecap="round"/>
+        <path d="M687.5 60.5 A5 5 0 0 1 694.5 60.5" fill="none" stroke="#E2E8F0" stroke-width="1.5" stroke-linecap="round"/>
+        <circle cx="691" cy="63" r="1.2"/>
+        <!-- BT icon -->
+        <path d="M710 49 L714 53 L710 57 L714 61 L710 65 M710 49 L710 65 M707.5 52.5 L713.5 58.5 M707.5 60.5 L713.5 54.5" fill="none" stroke="#38BDF8" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+        <!-- Clock -->
+        <text x="725" y="59" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="700">12:45</text>
+        <!-- Bare Battery Outline + 84% Fill -->
+        <rect x="766" y="49" width="22" height="11" rx="2.5" fill="none" stroke="#E2E8F0" stroke-width="1.4"/>
+        <rect x="789" y="52.2" width="2" height="4.6" rx="0.8" fill="#E2E8F0"/>
+        <rect x="768" y="51" width="15" height="7" rx="1.2" fill="#10B981"/>
+        <text x="795" y="59" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.5" font-weight="700" fill="#E2E8F0">84%</text>
+      </g>
+
+      <!-- Main Grid Content: Bento / Posters -->
+      <!-- Focused Card with Halo -->
+      <rect x="92" y="92" width="218" height="122" rx="12" fill="url(#cardGlass)" stroke="#00E5FF" stroke-width="2" filter="url(#cyanHalo)"/>
+      <text x="108" y="114" fill="#00E5FF" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.8">CONTINUE PLAYING</text>
+      <text x="108" y="140" fill="#FFFFFF" font-family="ui-sans-serif, system-ui, sans-serif" font-size="17" font-weight="700">Metroid Dread</text>
+      <text x="108" y="159" fill="#94A3B8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11">Nintendo Switch  •  14h 22m played</text>
+      <rect x="108" y="176" width="84" height="24" rx="7" fill="#00E5FF" fill-opacity="0.18" stroke="#00E5FF" stroke-opacity="0.6"/>
+      <text x="150" y="192" text-anchor="middle" fill="#E0F2FE" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="700">Resume</text>
+
+      <!-- Weather & Clock Card -->
+      <rect x="326" y="92" width="174" height="56" rx="12" fill="url(#cardGlass)" stroke="#FFFFFF" stroke-opacity="0.10"/>
+      <text x="342" y="114" fill="#38BDF8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="700">WEATHER</text>
+      <text x="342" y="135" fill="#F8FAFC" font-family="ui-sans-serif, system-ui, sans-serif" font-size="16" font-weight="700">72°F  Clear</text>
+
+      <!-- Device Vitals Card -->
+      <rect x="326" y="158" width="174" height="56" rx="12" fill="url(#cardGlass)" stroke="#FFFFFF" stroke-opacity="0.10"/>
+      <text x="342" y="179" fill="#10B981" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="700">DEVICE VITALS</text>
+      <text x="342" y="200" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="600">41°C · 2.8GHz · 4.2W</text>
+
+      <!-- Quick Action / Trophies Card (dimmed slightly under blade preview) -->
+      <rect x="516" y="92" width="128" height="122" rx="12" fill="url(#cardGlass)" stroke="#FFFFFF" stroke-opacity="0.10"/>
+      <text x="532" y="114" fill="#FFB800" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="700">TROPHIES</text>
+      <circle cx="580" cy="156" r="24" fill="none" stroke="#1E293B" stroke-width="5"/>
+      <path d="M580 132 A24 24 0 1 1 559 169" fill="none" stroke="#FFB800" stroke-width="5" stroke-linecap="round"/>
+      <text x="580" y="161" text-anchor="middle" fill="#FFFFFF" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="700">74%</text>
+
+      <!-- Docked Mini Quick Blade Strip Preview inside Top Screen -->
+      <rect x="658" y="76" width="172" height="156" fill="#070B14" fill-opacity="0.72"/>
+      <rect x="658" y="76" width="16" height="156" fill="url(#bladeEdge)"/>
+      <line x1="658" y1="76" x2="658" y2="232" stroke="#00E5FF" stroke-width="1.8" filter="url(#cyanHalo)"/>
+      <text x="674" y="102" fill="#94A3B8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="700">BLADE DOCKED →</text>
+      <rect x="674" y="114" width="136" height="22" rx="6" fill="#FFFFFF" fill-opacity="0.06"/>
+      <rect x="674" y="144" width="64" height="32" rx="8" fill="#00E5FF" fill-opacity="0.14" stroke="#00E5FF" stroke-opacity="0.35"/>
+      <rect x="746" y="144" width="64" height="32" rx="8" fill="#FFFFFF" fill-opacity="0.05"/>
+      <rect x="674" y="184" width="64" height="32" rx="8" fill="#FFFFFF" fill-opacity="0.05"/>
+      <rect x="746" y="184" width="64" height="32" rx="8" fill="#10B981" fill-opacity="0.14" stroke="#10B981" stroke-opacity="0.35"/>
+
+      <!-- Bottom Controller Prompt Bar (Controller Mode Only) -->
+      <rect x="70" y="232" width="760" height="34" fill="#060911"/>
+      <line x1="70" y1="232" x2="830" y2="232" stroke="#FFFFFF" stroke-opacity="0.07"/>
+      <g transform="translate(178, 249)" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10.5" font-weight="600" fill="#CBD5E1">
+        <circle cx="0" cy="-3" r="7" fill="#00E5FF" fill-opacity="0.22" stroke="#00E5FF" stroke-width="1"/>
+        <text x="0" y="0.5" text-anchor="middle" fill="#FFFFFF" font-size="8.5" font-weight="800">A</text>
+        <text x="12" y="0.5">Select</text>
+
+        <circle cx="72" cy="-3" r="7" fill="#FFFFFF" fill-opacity="0.10" stroke="#94A3B8" stroke-width="1"/>
+        <text x="72" y="0.5" text-anchor="middle" fill="#FFFFFF" font-size="8.5" font-weight="800">B</text>
+        <text x="84" y="0.5">Back</text>
+
+        <circle cx="136" cy="-3" r="7" fill="#FFB800" fill-opacity="0.18" stroke="#FFB800" stroke-width="1"/>
+        <text x="136" y="0.5" text-anchor="middle" fill="#FDE68A" font-size="8.5" font-weight="800">Y</text>
+        <text x="148" y="0.5">Search</text>
+
+        <circle cx="212" cy="-3" r="7" fill="#818CF8" fill-opacity="0.18" stroke="#818CF8" stroke-width="1"/>
+        <text x="212" y="0.5" text-anchor="middle" fill="#E0E7FF" font-size="8.5" font-weight="800">X</text>
+        <text x="224" y="0.5">Action / Swap</text>
+
+        <rect x="316" y="-10" width="44" height="14" rx="7" fill="#FFFFFF" fill-opacity="0.10" stroke="#94A3B8" stroke-width="1"/>
+        <text x="338" y="0.5" text-anchor="middle" fill="#FFFFFF" font-size="8" font-weight="700">START</text>
+        <text x="366" y="0.5">Quick Blade</text>
+
+        <rect x="448" y="-10" width="46" height="14" rx="7" fill="#FFFFFF" fill-opacity="0.10" stroke="#94A3B8" stroke-width="1"/>
+        <text x="471" y="0.5" text-anchor="middle" fill="#FFFFFF" font-size="8" font-weight="700">SELECT</text>
+        <text x="500" y="0.5">Randomizer</text>
+      </g>
+    </g>
+
+    <!-- Connector Arrow: Blade Dock -> Expanded Quick Settings Blade -->
+    <path d="M830 148 L866 148" stroke="#00E5FF" stroke-width="1.8" stroke-dasharray="4 4"/>
+    <polygon points="868,148 860,143 860,153" fill="#00E5FF"/>
+
+    <!-- Expanded Right-Edge Quick Settings Blade Callout Panel -->
+    <g transform="translate(868, 34)">
+      <path d="M24 0 H262 V402 H24 A24 24 0 0 1 0 378 V24 A24 24 0 0 1 24 0 Z" fill="url(#bladeGlass)"/>
+      <!-- Left-edge luminous bloom only (zero 4-sided box) -->
+      <path d="M24 0 H40 V402 H24 A24 24 0 0 1 0 378 V24 A24 24 0 0 1 24 0 Z" fill="url(#bladeEdge)"/>
+      <path d="M24 0 A24 24 0 0 0 0 24 V378 A24 24 0 0 0 24 402" fill="none" stroke="#00E5FF" stroke-width="2" filter="url(#cyanHalo)"/>
+
+      <!-- Header: Bare Status -->
+      <text x="22" y="34" fill="#FFFFFF" font-family="ui-sans-serif, system-ui, sans-serif" font-size="14" font-weight="700">Quick Settings</text>
+      <circle cx="192" cy="29" r="3.5" fill="#38BDF8"/>
+      <rect x="204" y="24" width="18" height="10" rx="2" fill="none" stroke="#E2E8F0" stroke-width="1.2"/>
+      <rect x="206" y="26" width="12" height="6" rx="1" fill="#10B981"/>
+      <text x="226" y="33" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10.5" font-weight="700">84%</text>
+
+      <!-- Live Vitals Strip -->
+      <rect x="20" y="50" width="222" height="32" rx="10" fill="#FFFFFF" fill-opacity="0.05" stroke="#FFFFFF" stroke-opacity="0.08"/>
+      <text x="131" y="70" text-anchor="middle" fill="#7DD3FC" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10.5" font-weight="700">41°C  ·  2.8GHz  ·  680MHz  ·  4.2W</text>
+
+      <!-- Inset Sliders with Vertical Thumb Nub -->
+      <text x="22" y="106" fill="#94A3B8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="700" letter-spacing="0.6">BRIGHTNESS</text>
+      <rect x="20" y="114" width="222" height="22" rx="8" fill="#0A0F1A" stroke="#FFFFFF" stroke-opacity="0.10"/>
+      <rect x="22" y="116" width="154" height="18" rx="6" fill="#00E5FF" fill-opacity="0.28"/>
+      <rect x="172" y="118" width="4" height="14" rx="2" fill="#FFFFFF" filter="url(#cyanHalo)"/>
+
+      <text x="22" y="156" fill="#94A3B8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="700" letter-spacing="0.6">MEDIA VOLUME</text>
+      <rect x="20" y="164" width="222" height="22" rx="8" fill="#0A0F1A" stroke="#FFFFFF" stroke-opacity="0.10"/>
+      <rect x="22" y="166" width="118" height="18" rx="6" fill="#818CF8" fill-opacity="0.32"/>
+      <rect x="136" y="168" width="4" height="14" rx="2" fill="#FFFFFF"/>
+
+      <!-- 6 Layered Toggle Tiles with 3px Left Active Bar -->
+      <g font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="600">
+        <!-- Row 1 -->
+        <rect x="20" y="204" width="106" height="44" rx="10" fill="#00E5FF" fill-opacity="0.12" stroke="#FFFFFF" stroke-opacity="0.10"/>
+        <rect x="20" y="212" width="3" height="28" rx="1.5" fill="#00E5FF"/>
+        <text x="34" y="230" fill="#F8FAFC">Wi-Fi</text>
+
+        <rect x="136" y="204" width="106" height="44" rx="10" fill="#38BDF8" fill-opacity="0.12" stroke="#FFFFFF" stroke-opacity="0.10"/>
+        <rect x="136" y="212" width="3" height="28" rx="1.5" fill="#38BDF8"/>
+        <text x="150" y="230" fill="#F8FAFC">Bluetooth</text>
+
+        <!-- Row 2 -->
+        <rect x="20" y="256" width="106" height="44" rx="10" fill="#C084FC" fill-opacity="0.12" stroke="#FFFFFF" stroke-opacity="0.10"/>
+        <rect x="20" y="264" width="3" height="28" rx="1.5" fill="#C084FC"/>
+        <text x="34" y="282" fill="#F8FAFC">Companion</text>
+
+        <rect x="136" y="256" width="106" height="44" rx="10" fill="#FFFFFF" fill-opacity="0.045" stroke="#FFFFFF" stroke-opacity="0.08"/>
+        <text x="150" y="282" fill="#CBD5E1">Gaming DND</text>
+
+        <!-- Row 3 -->
+        <rect x="20" y="308" width="106" height="44" rx="10" fill="#FFFFFF" fill-opacity="0.045" stroke="#FFFFFF" stroke-opacity="0.08"/>
+        <text x="34" y="334" fill="#CBD5E1">Swap Screens</text>
+
+        <rect x="136" y="308" width="106" height="44" rx="10" fill="#FFFFFF" fill-opacity="0.045" stroke="#FFFFFF" stroke-opacity="0.08"/>
+        <text x="150" y="334" fill="#CBD5E1">Sleep 2nd</text>
+      </g>
+
+      <!-- Footer Keycaps -->
+      <line x1="20" y1="366" x2="242" y2="366" stroke="#FFFFFF" stroke-opacity="0.07"/>
+      <text x="131" y="387" text-anchor="middle" fill="#94A3B8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10.5" font-weight="600">A Toggle   •   B Close   •   START Dismiss</text>
+    </g>
+
+    <!-- Hinge Connector: Top Screen <-> Bottom Companion Deck -->
+    <rect x="318" y="266" width="264" height="24" rx="12" fill="#0B111E" stroke="#334155" stroke-width="1"/>
+    <text x="450" y="282" text-anchor="middle" fill="#7DD3FC" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="700" letter-spacing="0.8">HINGE  •  AUTO-RELEASE FOR DS / 3DS / WII U</text>
+
+    <!-- Bottom Screen Section Label -->
+    <text x="180" y="305" fill="#64748B" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="11" font-weight="700" letter-spacing="1.4">BOTTOM SCREEN  •  3.92" TOUCH-ONLY COMPANION DECK</text>
+
+    <!-- Bottom Screen Container -->
+    <rect x="180" y="314" width="540" height="124" rx="18" fill="#03050A" stroke="#334155" stroke-width="1.5"/>
+
+    <!-- Contextual Deck Cards -->
+    <rect x="198" y="328" width="160" height="96" rx="12" fill="url(#cardGlass)" stroke="#818CF8" stroke-opacity="0.45"/>
+    <text x="212" y="348" fill="#818CF8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="700">CONTEXTUAL DECK</text>
+    <text x="212" y="368" fill="#F8FAFC" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="700">Game Info &amp; Art</text>
+    <text x="212" y="385" fill="#94A3B8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10">Synopsis • Trophies •</text>
+    <text x="212" y="399" fill="#94A3B8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10">Settings Live Guide</text>
+    <rect x="212" y="407" width="84" height="10" rx="5" fill="#818CF8" fill-opacity="0.30"/>
+
+    <rect x="370" y="328" width="160" height="96" rx="12" fill="url(#cardGlass)" stroke="#10B981" stroke-opacity="0.45"/>
+    <text x="384" y="348" fill="#10B981" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="700">IN-GAME COMPANION</text>
+    <text x="384" y="368" fill="#F8FAFC" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="700">LiveSplit &amp; Notes</text>
+    <text x="384" y="385" fill="#94A3B8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10">00:42:18.47  (-1.2s)</text>
+    <text x="384" y="399" fill="#94A3B8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10">2-finger swipe pages</text>
+    <rect x="384" y="407" width="102" height="10" rx="5" fill="#10B981" fill-opacity="0.30"/>
+
+    <rect x="542" y="328" width="160" height="96" rx="12" fill="url(#cardGlass)" stroke="#FFB800" stroke-opacity="0.45"/>
+    <text x="556" y="348" fill="#FFB800" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="700">SYSTEM VITALS</text>
+    <text x="556" y="368" fill="#F8FAFC" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="700">Live Sparklines</text>
+    <polyline points="558,408 580,398 602,402 624,386 646,392 668,380 688,384" fill="none" stroke="#FFB800" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="556" y="418" fill="#94A3B8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9.5">SoC • CPU • GPU • RAM • W</text>
+
+    <!-- Single-Screen Fold-In Footnote -->
+    <text x="450" y="454" text-anchor="middle" fill="#64748B" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.5">Single-Screen Phones, Handhelds &amp; Tablets: Companion widgets and detail panes fold cleanly into the adaptive main layout.</text>
+  </g>
+</svg>

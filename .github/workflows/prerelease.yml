@@ -284,13 +284,29 @@ jobs:
               else:
                   other.append(msg)
 
-          curated_unreleased = ""
-          if not prev_tag and os.path.exists("CHANGELOG.md"):
+          curated_changelog = ""
+          if os.path.exists("CHANGELOG.md"):
               with open("CHANGELOG.md", "r", encoding="utf-8") as fh:
                   changelog_text = fh.read()
-              m = re.search(r"## \[Unreleased\](.*?)(?:\n## |\Z)", changelog_text, re.S)
-              if m and m.group(1).strip():
-                  curated_unreleased = m.group(1).strip()
+              tag_match = re.search(
+                  rf"^## \[{re.escape(tag)}\][^\n]*\n(.*?)(?=^## |\Z)",
+                  changelog_text,
+                  re.M | re.S,
+              )
+              if tag_match:
+                  candidate = re.sub(r"<!--.*?-->", "", tag_match.group(1), flags=re.S).strip()
+                  if candidate:
+                      curated_changelog = candidate
+              if not curated_changelog:
+                  unreleased_match = re.search(
+                      r"^## \[Unreleased\][^\n]*\n(.*?)(?=^## |\Z)",
+                      changelog_text,
+                      re.M | re.S,
+                  )
+                  if unreleased_match:
+                      candidate = re.sub(r"<!--.*?-->", "", unreleased_match.group(1), flags=re.S).strip()
+                      if candidate:
+                          curated_changelog = candidate
 
           lines = [
               f"## KoreDS `{tag}` — Pre-Release Summary",
@@ -309,31 +325,31 @@ jobs:
               lines.append(custom)
               lines.append("")
 
-          if curated_unreleased:
-              lines.append(curated_unreleased)
+          if curated_changelog:
+              lines.append(curated_changelog)
               lines.append("")
+          elif not custom:
+              if features:
+                  lines.append("#### Highlights & Features")
+                  for item in features[:12]:
+                      lines.append(f"- {item}")
+                  lines.append("")
 
-          if features:
-              lines.append("#### Highlights & Features")
-              for item in features[:12]:
-                  lines.append(f"- {item}")
-              lines.append("")
+              if fixes:
+                  lines.append("#### Fixes & Stability")
+                  for item in fixes[:12]:
+                      lines.append(f"- {item}")
+                  lines.append("")
 
-          if fixes:
-              lines.append("#### Fixes & Stability")
-              for item in fixes[:12]:
-                  lines.append(f"- {item}")
-              lines.append("")
+              if other:
+                  lines.append("#### Updates & Maintenance")
+                  for item in other[:10]:
+                      lines.append(f"- {item}")
+                  lines.append("")
 
-          if other:
-              lines.append("#### Updates & Maintenance")
-              for item in other[:10]:
-                  lines.append(f"- {item}")
-              lines.append("")
-
-          if not (custom or curated_unreleased or features or fixes or other):
-              lines.append("- Pre-release test build generated from `main`.")
-              lines.append("")
+              if not (features or fixes or other):
+                  lines.append("- Pre-release test build generated from `main`.")
+                  lines.append("")
 
           lines.append("### Build & Install Notes")
           lines.append(f"- **APK Asset**: `{apk_file}` (Build `{version_code}`)")
