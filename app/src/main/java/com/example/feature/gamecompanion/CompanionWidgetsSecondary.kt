@@ -1,7 +1,5 @@
 package com.example.feature.gamecompanion
 
-import android.app.ActivityManager
-import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -36,6 +34,7 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -43,6 +42,7 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Thermostat
@@ -784,23 +784,42 @@ fun CompanionVitalsWidget(
         val intervalMs = (tweaks.pollIntervalSec.coerceIn(1, 10)) * 1_000L
         while (true) {
             val snap = HardwareTelemetryReader.readSnapshot(context, effectiveRomsPath)
-            val (label, ramRatio) = readRamUsageLabelAndRatio(context)
             telemetry = snap
-            ramLabel = label
-            latestRamPct = ramRatio * 100f
-            tempHistory = (tempHistory + snap.batteryTempCelsius).takeLast(24)
+            ramLabel = if (snap.ramTotalGb > 0f) {
+                String.format(Locale.US, "%.1f/%.0fG", snap.ramUsedGb, snap.ramTotalGb)
+            } else {
+                "—"
+            }
+            latestRamPct = snap.ramUsedFraction * 100f
+            snap.effectiveTempCelsius?.let { t ->
+                tempHistory = (tempHistory + t).takeLast(24)
+            }
             ramHistory = (ramHistory + latestRamPct).takeLast(24)
             delay(intervalMs)
         }
     }
 
-    val isThermalWarning = telemetry.batteryTempCelsius >= tweaks.thermalWarningCelsius
-    val isLowBattery = telemetry.batteryPercent in 1..tweaks.lowBatteryWarningPercent
-    val tempDisplay = if (tweaks.useFahrenheit) {
-        String.format(Locale.US, "%.1f°F", telemetry.batteryTempCelsius * 9f / 5f + 32f)
+    val tempVal = telemetry.effectiveTempCelsius
+    val warnThreshold = if (telemetry.isSocTemp) {
+        maxOf(tweaks.thermalWarningCelsius.toFloat(), 75f)
     } else {
-        String.format(Locale.US, "%.1f°C", telemetry.batteryTempCelsius)
+        tweaks.thermalWarningCelsius.toFloat()
     }
+    val isThermalWarning = tempVal != null && tempVal >= warnThreshold
+    val isLowBattery = telemetry.batteryPercent in 1..tweaks.lowBatteryWarningPercent
+    val tempDisplay = tempVal?.let { celsius ->
+        if (tweaks.useFahrenheit) {
+            String.format(Locale.US, "%.1f°F", celsius * 9f / 5f + 32f)
+        } else {
+            String.format(Locale.US, "%.1f°C", celsius)
+        }
+    } ?: "—"
+    val cpuDisplay = telemetry.cpuMaxGhz?.let { String.format(Locale.US, "%.2f GHz", it) } ?: "—"
+    val gpuDisplay = telemetry.gpuMhz?.let { "$it MHz" } ?: "—"
+    val pwrDisplay = telemetry.powerWatts?.let { watts ->
+        if (watts > 0.05f) String.format(Locale.US, "+%.1f W", watts)
+        else String.format(Locale.US, "%.1f W", watts)
+    } ?: "—"
 
     Column(
         modifier = modifier
@@ -851,7 +870,11 @@ fun CompanionVitalsWidget(
             )
             if (tweaks.showThermalTile) add(
                 Triple(
-                    if (isThermalWarning) "Warm!" else "Temp",
+                    when {
+                        isThermalWarning -> "Warm!"
+                        telemetry.isSocTemp -> "SoC Temp"
+                        else -> "Temp"
+                    },
                     tempDisplay,
                     (if (isThermalWarning) AlertCrimson else accentColor) to Icons.Default.Thermostat
                 )
@@ -869,6 +892,9 @@ fun CompanionVitalsWidget(
                     )
                 )
             }
+            add(Triple("CPU", cpuDisplay, accentColor to Icons.Default.Speed))
+            add(Triple("GPU", gpuDisplay, com.example.ui.theme.SoftcoreSky to Icons.Default.Memory))
+            add(Triple("Power", pwrDisplay, HardcoreGold to Icons.Default.Bolt))
         }
         tiles.chunked(3).forEach { rowTiles ->
             Row(
@@ -899,12 +925,12 @@ fun CompanionVitalsWidget(
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 VitalsSparklineCard(
-                    title = "Thermal Trend",
+                    title = if (telemetry.isSocTemp) "SoC Trend" else "Thermal Trend",
                     readingLabel = tempDisplay,
                     samples = tempHistory,
                     lineColor = if (isThermalWarning) AlertCrimson else accentColor,
-                    minVal = 20f,
-                    maxVal = 55f,
+                    minVal = if (telemetry.isSocTemp) 25f else 20f,
+                    maxVal = if (telemetry.isSocTemp) 95f else 55f,
                     modifier = Modifier.weight(1f)
                 )
                 VitalsSparklineCard(
@@ -1043,15 +1069,3 @@ private fun VitalsSparklineCard(
     }
 }
 
-private fun readRamUsageLabelAndRatio(context: Context): Pair<String, Float> {
-    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        ?: return ("-- / -- GB" to 0f)
-    val info = ActivityManager.MemoryInfo()
-    am.getMemoryInfo(info)
-    if (info.totalMem <= 0L) return ("-- / -- GB" to 0f)
-    val usedBytes = (info.totalMem - info.availMem).coerceAtLeast(0L)
-    val gb = 1024.0 * 1024.0 * 1024.0
-    val label = String.format(Locale.US, "%.1f/%.0fG", usedBytes / gb, info.totalMem / gb)
-    val ratio = (usedBytes.toFloat() / info.totalMem.toFloat()).coerceIn(0f, 1f)
-    return label to ratio
-}

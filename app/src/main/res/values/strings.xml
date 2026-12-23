@@ -16,7 +16,7 @@
     <string name="companion_tab_android_inspector">ANDROID APP INSPECTOR</string>
     <string name="companion_tab_downloads">TRANSFERS &amp; BACKGROUND JOBS</string>
     <string name="settings_show_cloud_title">Show Cloud (RomM) Page</string>
-    <string name="settings_show_cloud_desc">Display the RomM Cloud Server tab on the LB / RB top bar (active downloads continue on Downloads)</string>
+    <string name="settings_show_cloud_desc">Display the RomM Cloud Server tab on the L2 / R2 top bar (active downloads continue on Downloads)</string>
     <string name="settings_show_trophies_title">Show Trophies (RetroAchievements) Page</string>
     <string name="settings_show_trophies_desc">Display the RetroAchievements tab and enable background trophy checks on the 2nd screen</string>
     <string name="service_page_hide_hint">Don\'t use this service? You can hide this page anytime in Settings → General.</string>
@@ -33,7 +33,7 @@
     <string name="local_scrape_art">Scrape Art</string>
     <string name="local_add_android_games">Curate Android Games</string>
     <string name="local_empty_title">Ready to Index Your Handheld Library</string>
-    <string name="local_empty_body">Create a unified KoreDS root folder using ES-DE standards (ROMs, downloaded_media, console_covers, updates) so everything stays visible, portable, and easy to manage.</string>
+    <string name="local_empty_body">Choose a unified KoreDS root folder using ES-DE standards for your ROMs, artwork, console covers, and updates so everything stays organized and portable.</string>
     <string name="local_grant_storage">Grant All-Files Storage Access</string>
     <string name="local_configure_folder">Configure Storage</string>
     <string name="local_create_folder_structure">Create KoreDS Root</string>
@@ -69,17 +69,17 @@
     <!-- Settings -->
     <string name="settings_section_storage">KoreDS Root Workspace &amp; Storage</string>
     <string name="settings_workspace_root_label">KoreDS Root Folder (Internal or SD Card)</string>
-    <string name="settings_workspace_desc">Stores ROMs, ES-DE downloaded_media, console_covers, and APK updates in one visible folder—delete it anytime to clean up everything.</string>
+    <string name="settings_workspace_desc">Stores your ROMs, ES-DE artwork, console covers, and APK updates in one organized folder you pick.</string>
     <string name="settings_esde_create_title">Create Missing ES-DE Folders</string>
     <string name="settings_esde_create_all">Create All Folders</string>
     <string name="settings_esde_create_roms">Create ROM Folders</string>
     <string name="settings_esde_create_media">Create Media Folders</string>
     <string name="settings_custom_roms_title">Use Custom ROMs Folder</string>
-    <string name="settings_custom_roms_desc">Point to an existing ROMs folder on internal storage or an SD card instead of KoreDS/ROMs</string>
-    <string name="settings_root_path_label">Custom ROMs Directory Path</string>
+    <string name="settings_custom_roms_desc">Pick an existing ROMs folder on internal storage or an SD card instead of the default workspace folder</string>
+    <string name="settings_root_path_label">Custom ROMs Folder</string>
     <string name="settings_custom_media_title">Use Custom Scraped Media Folder</string>
-    <string name="settings_custom_media_desc">Point to an existing ES-DE downloaded_media folder on internal storage or an SD card</string>
-    <string name="settings_media_path_label">Custom ES-DE Media Directory Path</string>
+    <string name="settings_custom_media_desc">Pick an existing ES-DE media folder on internal storage or an SD card</string>
+    <string name="settings_media_path_label">Custom ES-DE Media Folder</string>
     <string name="settings_browse_root">Browse Root</string>
     <string name="settings_browse_roms">Browse ROMs</string>
     <string name="settings_browse_media">Browse Media</string>
@@ -92,6 +92,7 @@
     <string name="settings_density_spacious">Spacious</string>
     <string name="settings_button_layout_title">Controller Face Button Layout</string>
     <string name="settings_button_nintendo">Nintendo (A East Confirm • B South Back)</string>
+    <string name="settings_button_ayn">AYN (A East Confirm • B South Back)</string>
     <string name="settings_button_xbox">Xbox (A South Confirm • B East Back)</string>
     <string name="settings_haptics_title">D-Pad Focus Haptic Ticks</string>
     <string name="settings_section_scraper">Libretro Free Artwork Scraper</string>

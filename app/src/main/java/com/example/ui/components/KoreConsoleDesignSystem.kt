@@ -789,3 +789,84 @@ fun KoreConsoleBootOverlay(
         }
     }
 }
+
+/**
+ * Bare horizontal percentage-fill battery icon with terminal nub and hollow empty portion
+ * matching the exact battery percentage (zero surrounding pill wrapper).
+ */
+@Composable
+fun KorePercentageBatteryIcon(
+    percent: Int,
+    isCharging: Boolean,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    width: Dp = 24.dp,
+    height: Dp = 13.dp
+) {
+    val fraction = (percent.coerceIn(0, 100) / 100f)
+    androidx.compose.foundation.Canvas(modifier = modifier.size(width = width, height = height)) {
+        val strokePx = 1.4.dp.toPx()
+        val nubWidth = 2.dp.toPx()
+        val nubGap = 1.dp.toPx()
+        val bodyWidth = (size.width - nubWidth - nubGap).coerceAtLeast(6f)
+        val bodyHeight = size.height
+        val corner = 2.8.dp.toPx()
+
+        // Outer battery shell outline
+        drawRoundRect(
+            color = tint.copy(alpha = 0.85f),
+            topLeft = Offset(strokePx * 0.5f, strokePx * 0.5f),
+            size = androidx.compose.ui.geometry.Size(
+                (bodyWidth - strokePx).coerceAtLeast(2f),
+                (bodyHeight - strokePx).coerceAtLeast(2f)
+            ),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner, corner),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokePx)
+        )
+
+        // Right terminal cap nub
+        val nubHeight = bodyHeight * 0.44f
+        drawRoundRect(
+            color = tint.copy(alpha = 0.85f),
+            topLeft = Offset(bodyWidth + nubGap, (bodyHeight - nubHeight) * 0.5f),
+            size = androidx.compose.ui.geometry.Size(nubWidth, nubHeight),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx(), 1.dp.toPx())
+        )
+
+        // Inner percentage fill (empty portion stays hollow/transparent)
+        val inset = strokePx + 1.4.dp.toPx()
+        val maxFillW = (bodyWidth - inset * 2f).coerceAtLeast(0f)
+        val fillH = (bodyHeight - inset * 2f).coerceAtLeast(0f)
+        val fillW = maxFillW * fraction
+        if (fillW > 0.6f && fillH > 0.6f) {
+            val fillCorner = (corner - inset * 0.5f).coerceAtLeast(1.dp.toPx())
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(inset, inset),
+                size = androidx.compose.ui.geometry.Size(fillW, fillH),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(fillCorner, fillCorner)
+            )
+        }
+
+        // Subtle high-contrast lightning bolt when charging
+        if (isCharging) {
+            val cx = bodyWidth * 0.5f
+            val cy = bodyHeight * 0.5f
+            val bolt = androidx.compose.ui.graphics.Path().apply {
+                moveTo(cx + 0.8.dp.toPx(), cy - 4.0.dp.toPx())
+                lineTo(cx - 2.2.dp.toPx(), cy + 0.4.dp.toPx())
+                lineTo(cx + 0.1.dp.toPx(), cy + 0.4.dp.toPx())
+                lineTo(cx - 0.8.dp.toPx(), cy + 4.0.dp.toPx())
+                lineTo(cx + 2.2.dp.toPx(), cy - 0.4.dp.toPx())
+                lineTo(cx - 0.1.dp.toPx(), cy - 0.4.dp.toPx())
+                close()
+            }
+            drawPath(bolt, color = Color(0xFF06080D))
+            drawPath(
+                bolt,
+                color = Color.White,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.6.dp.toPx())
+            )
+        }
+    }
+}

@@ -336,8 +336,10 @@ fun CloudLibraryScreen(
         var isSearchExpanded by remember(selectedPlatform?.id) { mutableStateOf(false) }
         val searchFocusRequester = remember { FocusRequester() }
 
+        var lastHandledSearchTick by remember { mutableIntStateOf(focusSearchRequestTick) }
         LaunchedEffect(focusSearchRequestTick) {
-            if (focusSearchRequestTick > 0) {
+            if (focusSearchRequestTick > lastHandledSearchTick) {
+                lastHandledSearchTick = focusSearchRequestTick
                 isSearchExpanded = true
                 onSetTextEditing(true)
             }
@@ -510,7 +512,7 @@ fun CloudLibraryScreen(
                         )
                         Text(
                             text = if (selectedPlatform != null) {
-                                "${cloudRoms.size} Cloud ROMs • /${selectedPlatform.mappedLocalSlug}/"
+                                "${cloudRoms.size} Cloud ROMs"
                             } else {
                                 rommServerUrl
                             },
@@ -869,7 +871,8 @@ private fun RommPlatformCard(
             }
             Column {
                 Text(
-                    text = "/${platform.mappedLocalSlug}/",
+                    text = ConsoleCatalog.getBySlug(platform.mappedLocalSlug)?.shortBadge
+                        ?: platform.mappedLocalSlug.uppercase(Locale.US),
                     style = MaterialTheme.typography.labelSmall,
                     color = accent,
                     maxLines = 1,
@@ -1015,7 +1018,7 @@ private fun RommGameCard(
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = "${formatBytes(rom.fileSizeBytes)} • /${rom.mappedLocalSlug}/",
+                    text = "${formatBytes(rom.fileSizeBytes)} • ${system?.shortBadge ?: rom.mappedLocalSlug.uppercase(Locale.US)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextSecondary,
                     maxLines = 1,

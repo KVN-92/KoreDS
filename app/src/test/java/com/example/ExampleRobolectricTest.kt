@@ -367,8 +367,8 @@ class ExampleRobolectricTest {
             }.getOrDefault(false)
         }
 
-        // 4. R2 is disabled in Settings (does NOT jump categories while inside General content)
-        dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_R2)
+        // 4. R1 is disabled in Settings General (does NOT jump categories or pages; L2/R2 switches top-level pages)
+        dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_R1)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_immersive_mode_switch").assertIsDisplayed()
 
@@ -490,8 +490,8 @@ class ExampleRobolectricTest {
             composeRule.onNodeWithTag("settings_tab_emulators").performClick()
             composeRule.waitForIdle()
 
-            // Default Nintendo layout: KEYCODE_BUTTON_B = Confirm, KEYCODE_BUTTON_A = Back
-            dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_B)
+            // Default Nintendo layout now auto-enables swapPhysicalAbSignals: KEYCODE_BUTTON_A = Confirm, KEYCODE_BUTTON_B = Back
+            dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_A)
             composeRule.waitUntil(timeoutMillis = 3000) {
                 composeRule.onAllNodes(hasTestTag("emulator_manager_screen")).fetchSemanticsNodes().isNotEmpty()
             }
@@ -507,27 +507,27 @@ class ExampleRobolectricTest {
             composeRule.waitForIdle()
 
             // Press Confirm in DETAIL_PANE -> opens UnifiedEmulatorPickerDialog!
-            dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_B)
+            dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_A)
             composeRule.waitUntil(timeoutMillis = 3000) {
                 composeRule.onAllNodes(hasTestTag("unified_emulator_picker_dialog")).fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.onNodeWithTag("unified_emulator_picker_dialog").assertIsDisplayed()
 
-            // Press R2 inside picker to switch tab to Standalone, then Confirm to assign & close picker
-            dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_R2)
+            // Press R1 inside picker to switch tab to Standalone, then Confirm to assign & close picker
+            dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_R1)
             composeRule.waitForIdle()
-            dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_B)
+            dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_A)
             composeRule.waitUntil(timeoutMillis = 3000) {
                 composeRule.onAllNodes(hasTestTag("unified_emulator_picker_dialog")).fetchSemanticsNodes().isEmpty()
             }
 
-            // First Back (Nintendo KEYCODE_BUTTON_A) unwinds DETAIL_PANE -> CONSOLE_LIST while staying in Emulator Manager
-            dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_A)
+            // First Back (Nintendo auto-swapped KEYCODE_BUTTON_B) unwinds DETAIL_PANE -> CONSOLE_LIST while staying in Emulator Manager
+            dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_B)
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("emulator_manager_screen").assertIsDisplayed()
 
             // Second Back exits Emulator Manager cleanly back to Settings -> Emulators
-            dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_A)
+            dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_B)
             composeRule.waitUntil(timeoutMillis = 3000) {
                 composeRule.onAllNodes(hasTestTag("emulator_manager_screen")).fetchSemanticsNodes().isEmpty()
             }
@@ -553,8 +553,10 @@ class ExampleRobolectricTest {
         }
         composeRule.onNodeWithTag("quick_settings_blade").assertIsDisplayed()
 
-        // While Quick Settings Blade is open, R1 must stay trapped and NOT switch tabs away from Home
+        // While Quick Settings Blade is open, R1 and R2 must stay trapped and NOT switch tabs away from Home
         dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_R1)
+        composeRule.waitForIdle()
+        dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_R2)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("quick_settings_blade").assertIsDisplayed()
         composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
@@ -712,7 +714,8 @@ class ExampleRobolectricTest {
 
         assertTrue("Search button should sit vertically aligned with pages bar", abs(searchCenterY - pageBarCenterY) <= 8f)
         assertTrue("Edit button should sit vertically aligned with pages bar", abs(editCenterY - pageBarCenterY) <= 8f)
-        assertTrue("Search button should sit to the right of pages cluster start", searchBtnBounds.left > pageBarBounds.left)
+        assertTrue("Search button should sit to the LEFT of centered pages bar", searchBtnBounds.left < pageBarBounds.left)
+        assertTrue("Edit button should sit to the LEFT of centered pages bar", editBtnBounds.right <= pageBarBounds.left + 1f)
         assertTrue("Edit button should sit to the right of search button", editBtnBounds.left >= searchBtnBounds.right - 1f)
 
         composeRule.onNodeWithTag("home_search_toggle_button").performClick()
@@ -738,7 +741,8 @@ class ExampleRobolectricTest {
         val pageBarCenterY = (pageBarBounds.top + pageBarBounds.bottom) / 2f
         assertTrue("Search button should align with pages bar", abs((searchBtnBounds.top + searchBtnBounds.bottom) / 2f - pageBarCenterY) <= 8f)
         assertTrue("Edit button should align with pages bar", abs((editBtnBounds.top + editBtnBounds.bottom) / 2f - pageBarCenterY) <= 8f)
-        assertTrue("Search button should sit right of pages bar start", searchBtnBounds.left > pageBarBounds.left)
+        assertTrue("Search button should sit LEFT of centered pages bar", searchBtnBounds.left < pageBarBounds.left)
+        assertTrue("Edit button should sit LEFT of centered pages bar", editBtnBounds.right <= pageBarBounds.left + 1f)
 
         composeRule.onNodeWithTag("tab_downloads").performClick()
         composeRule.waitForIdle()
@@ -846,10 +850,10 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("companion_settings_chip_STUDIO").assertIsSelected()
 
-        // Pressing Back returns to the Settings category rail, where L1 switches top-level KoreDS pages again
+        // Pressing Back returns to the Settings category rail, where L2 switches top-level KoreDS pages away from Settings
         dispatchKeyPress(KeyEvent.KEYCODE_BACK)
         composeRule.waitForIdle()
-        dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_L1)
+        dispatchKeyPress(KeyEvent.KEYCODE_BUTTON_L2)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_category_rail").assertDoesNotExist()
     }
@@ -931,6 +935,16 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.waitForIdle()
 
+        // Per-Page Colored Themes defaults ON -> click toggles OFF
+        composeRule.onNodeWithTag("settings_per_page_themes_switch").performScrollTo().assertIsOn()
+        composeRule.onNodeWithTag("settings_per_page_themes_switch").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            runCatching {
+                composeRule.onNodeWithTag("settings_per_page_themes_switch").assertIsOff()
+                true
+            }.getOrDefault(false)
+        }
+
         composeRule.onNodeWithTag("os_accent_lavender").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
             runCatching {
@@ -955,6 +969,46 @@ class ExampleRobolectricTest {
         composeRule.waitUntil(timeoutMillis = 3000) {
             runCatching {
                 composeRule.onNodeWithTag("settings_reduce_motion_switch").assertIsOn()
+                true
+            }.getOrDefault(false)
+        }
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w960dp-h540dp-land")
+    fun androidAppsRail_safOnlyStorage_andAynXboxAutoSwapAb() {
+        composeRule.waitForIdle()
+
+        // 1. Android Apps displays vertical 6x3 grid + # A-Z rail when apps are present
+        composeRule.onNodeWithTag("tab_android").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("android_apps_screen").assertIsDisplayed()
+        if (composeRule.onAllNodes(hasTestTag("android_apps_grid")).fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onNodeWithTag("android_apps_alpha_rail").assertIsDisplayed()
+        }
+
+        // 2. Settings -> Storage has SAF folder picker button and NO raw path text input
+        composeRule.onNodeWithTag("tab_settings").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_tab_storage_backup").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_browse_root_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_workspace_root_input").assertDoesNotExist()
+
+        // 3. Settings -> Controller: Xbox turns swap A/B OFF, AYN turns swap A/B back ON
+        composeRule.onNodeWithTag("settings_tab_controller").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("button_layout_xbox").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            runCatching {
+                composeRule.onNodeWithTag("settings_swap_ab_signals_switch").assertIsOff()
+                true
+            }.getOrDefault(false)
+        }
+        composeRule.onNodeWithTag("button_layout_ayn").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            runCatching {
+                composeRule.onNodeWithTag("settings_swap_ab_signals_switch").assertIsOn()
                 true
             }.getOrDefault(false)
         }

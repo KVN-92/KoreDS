@@ -93,6 +93,36 @@ object KoreWorkspaceManager {
     fun updatesDirForRoot(workspaceRootPath: String): File =
         File(workspaceRootPath.trim(), UPDATES_DIR_NAME)
 
+    fun formatStorageVolumeLabel(path: String): String {
+        val clean = path.trim()
+        return when {
+            clean.startsWith("/storage/emulated") || clean.startsWith("/sdcard") -> "Internal Storage"
+            clean.startsWith("/storage/") -> "SD Card"
+            else -> "Device Storage"
+        }
+    }
+
+    fun formatFriendlyFolder(path: String, fallbackName: String = DEFAULT_ROOT_FOLDER_NAME): Pair<String, String> {
+        val clean = path.trim()
+        if (clean.isEmpty()) return fallbackName to "Not Selected"
+        val volume = formatStorageVolumeLabel(clean)
+        val trimmed = clean.trimEnd('/', '\\')
+        val rawName = File(trimmed).name
+        val name = when {
+            rawName.isBlank() -> fallbackName
+            clean.startsWith("/storage/") && rawName == trimmed.removePrefix("/storage/").substringBefore('/') -> fallbackName
+            else -> rawName
+        }
+        return name to volume
+    }
+
+    fun formatFriendlyFolderBadge(path: String, fallbackName: String = DEFAULT_ROOT_FOLDER_NAME): String {
+        val clean = path.trim()
+        if (clean.isEmpty()) return "Not Selected"
+        val (name, volume) = formatFriendlyFolder(clean, fallbackName)
+        return "$name · $volume"
+    }
+
     /**
      * Resolves the target ROM directory for a console inside [romsRootPath], preferring the exact
      * ES-DE folder name (e.g., `n3ds`, `dreamcast`, `megadrive`) while respecting an existing

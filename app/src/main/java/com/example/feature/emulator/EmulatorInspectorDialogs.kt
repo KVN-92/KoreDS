@@ -244,12 +244,12 @@ fun EmulatorInspectorDialog(
                                     }
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "Config: ${ra.configFilePath ?: "Not readable (Scoped Storage)"}",
+                                        text = "Config: ${if (ra.configFilePath != null) "Detected" else "Not readable (Scoped Storage)"}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = TextSecondary
                                     )
                                     Text(
-                                        text = "Cores Dir: ${ra.coreDirectoryPath ?: "Private /data/data (use playlists/config/manual)"}",
+                                        text = "Cores: ${if (ra.coreDirectoryPath != null) "Detected" else "Managed via RetroArch"}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = TextSecondary
                                     )
@@ -270,7 +270,7 @@ fun EmulatorInspectorDialog(
                     }
                     if (inventory.detectedCores.isEmpty()) {
                         item(key = "no_ra_cores") {
-                            InspectorEmptyCard("No downloaded RetroArch core metadata found yet in retroarch.cfg, cores/, playlists/, config/, or info/.")
+                            InspectorEmptyCard("No downloaded RetroArch core metadata found yet. Download cores inside RetroArch or browse a core file directly.")
                         }
                     } else {
                         items(inventory.detectedCores, key = { "insp_core_${it.coreFileName}" }) { core ->

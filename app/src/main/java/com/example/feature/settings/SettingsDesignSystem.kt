@@ -319,7 +319,7 @@ fun <T> SettingsTopPillsBar(
     ) {
         if (showShoulderBadges) {
             SettingsShoulderCapBadge(
-                label = "LB",
+                label = "L1",
                 enabled = canStepLeft,
                 accentColor = accentColor,
                 onClick = {
@@ -397,7 +397,7 @@ fun <T> SettingsTopPillsBar(
 
         if (showShoulderBadges) {
             SettingsShoulderCapBadge(
-                label = "RB",
+                label = "R1",
                 enabled = canStepRight,
                 accentColor = accentColor,
                 onClick = {

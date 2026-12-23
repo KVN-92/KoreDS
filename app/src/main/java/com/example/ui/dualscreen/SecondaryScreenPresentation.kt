@@ -46,6 +46,7 @@ class SecondaryScreenPresentation(
     private val immersiveMode: Boolean = true,
     private val onForwardKeyEvent: ((KeyEvent, (KeyEvent) -> Boolean) -> Boolean)? = null,
     private val onForwardMotionEvent: ((MotionEvent) -> Boolean)? = null,
+    private val onSecondaryNonTextTouchUp: (() -> Unit)? = null,
     private val content: @Composable () -> Unit
 ) : Presentation(outerContext, display) {
 
@@ -88,6 +89,14 @@ class SecondaryScreenPresentation(
             return true
         }
         return super.dispatchGenericMotionEvent(event)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val handled = super.dispatchTouchEvent(ev)
+        if (ev.actionMasked == MotionEvent.ACTION_UP && !allowFocus) {
+            onSecondaryNonTextTouchUp?.invoke()
+        }
+        return handled
     }
 
     fun dispatchSyntheticKeyEvent(event: KeyEvent): Boolean {
@@ -167,6 +176,7 @@ class DualScreenController(
     private val onManualSleepChanged: (Boolean) -> Unit = {},
     private val onForwardKeyEvent: ((KeyEvent, (KeyEvent) -> Boolean) -> Boolean)? = null,
     private val onForwardMotionEvent: ((MotionEvent) -> Boolean)? = null,
+    private val onSecondaryNonTextTouchUp: (() -> Unit)? = null,
     private val secondaryContent: @Composable () -> Unit,
     private val overlayContent: @Composable () -> Unit = secondaryContent
 ) {
@@ -487,6 +497,7 @@ class DualScreenController(
                 immersiveMode = immersiveMode,
                 onForwardKeyEvent = onForwardKeyEvent,
                 onForwardMotionEvent = onForwardMotionEvent,
+                onSecondaryNonTextTouchUp = onSecondaryNonTextTouchUp,
                 content = secondaryContent
             ).also { it.show() }
         }

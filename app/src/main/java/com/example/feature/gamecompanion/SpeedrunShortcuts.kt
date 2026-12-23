@@ -355,8 +355,8 @@ object SpeedrunShortcutConflictChecker {
         KeyEvent.KEYCODE_BUTTON_X -> "Tap Primary Action / Hold Swap Screens (X)"
         KeyEvent.KEYCODE_BUTTON_START -> "Tap Quick Settings / Hold Game Actions (Start)"
         KeyEvent.KEYCODE_BUTTON_SELECT -> "Surprise Me Randomizer (Select)"
-        KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1 -> "Cycle Top Navigation Tabs (L1 / R1)"
-        KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2 -> "A-Z Jump / Filter / Page Flip (L2 / R2)"
+        KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1 -> "Sub-Tabs / Filters / A–Z Jump (L1 / R1)"
+        KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2 -> "Switch Top-Level Pages (L2 / R2)"
         KeyEvent.KEYCODE_DPAD_UP,
         KeyEvent.KEYCODE_DPAD_DOWN,
         KeyEvent.KEYCODE_DPAD_LEFT,

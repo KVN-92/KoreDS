@@ -37,7 +37,7 @@ data class PortableNonSecretSettings(
     val uiSoundsEnabled: Boolean = true,
     val landscapeTopBarMode: String = LandscapeTopBarMode.AUTO.name,
     val immersiveMode: Boolean = true,
-    val swapPhysicalAbSignals: Boolean = false,
+    val swapPhysicalAbSignals: Boolean = true,
     val showAppsPage: Boolean = true,
     val showCloudPage: Boolean = true,
     val showTrophiesPage: Boolean = true,

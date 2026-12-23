@@ -1,7 +1,5 @@
 package com.example.feature.home
 
-import android.app.ActivityManager
-import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -454,22 +452,30 @@ internal fun DeviceVitalsWidgetBody(
     telemetry: HardwareTelemetrySnapshot,
     size: HomeWidgetSize
 ) {
-    val context = LocalContext.current
-    val ramMetrics = remember(telemetry.batteryPercent, telemetry.storageFreeBytes) {
-        readRamUsageSnapshot(context)
-    }
-
     val batteryColor = when {
         telemetry.batteryPercent in 1..12 && !telemetry.isCharging -> AlertCrimson
         telemetry.batteryPercent in 13..20 && !telemetry.isCharging -> KoreAmber
         telemetry.isCharging -> CloudEmerald
         else -> CloudEmerald
     }
+    val tempVal = telemetry.effectiveTempCelsius
     val tempColor = when {
-        telemetry.batteryTempCelsius >= 42f -> AlertCrimson
-        telemetry.batteryTempCelsius >= 38f -> KoreAmber
+        tempVal == null -> TextMuted
+        telemetry.isSocTemp && tempVal >= 80f -> AlertCrimson
+        telemetry.isSocTemp && tempVal >= 68f -> KoreAmber
+        !telemetry.isSocTemp && tempVal >= 42f -> AlertCrimson
+        !telemetry.isSocTemp && tempVal >= 38f -> KoreAmber
         else -> SoftcoreSky
     }
+    val tempLabel = if (telemetry.isSocTemp) "SoC Temp" else "Temp"
+    val tempValue = tempVal?.let { String.format(Locale.US, "%.1f°C", it) } ?: "—"
+    val cpuText = telemetry.cpuMaxGhz?.let { String.format(Locale.US, "%.2f GHz", it) } ?: "—"
+    val gpuText = telemetry.gpuMhz?.let { "$it MHz" } ?: "—"
+    val pwrText = telemetry.powerWatts?.let { watts ->
+        if (watts > 0.05f) String.format(Locale.US, "+%.1f W", watts)
+        else String.format(Locale.US, "%.1f W", watts)
+    } ?: "—"
+
     val storageFreeGb = telemetry.storageFreeBytes / (1024f * 1024f * 1024f)
     val storageTotalGb = telemetry.storageTotalBytes / (1024f * 1024f * 1024f)
 
@@ -515,8 +521,8 @@ internal fun DeviceVitalsWidgetBody(
             )
             VitalsStatPill(
                 icon = Icons.Default.Thermostat,
-                label = "Temp",
-                value = String.format(Locale.US, "%.1f°C", telemetry.batteryTempCelsius),
+                label = tempLabel,
+                value = tempValue,
                 accent = tempColor,
                 modifier = Modifier
                     .weight(1f)
@@ -525,12 +531,28 @@ internal fun DeviceVitalsWidgetBody(
         }
 
         if (size != HomeWidgetSize.SMALL) {
+            // Compact 3-chip live telemetry strip: CPU GHz · GPU MHz · Power W
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home_vitals_telemetry_row"),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                VitalsMiniMetricChip(label = "CPU", value = cpuText, accent = LocalKoreOsTheme.current.accent, modifier = Modifier.weight(1f))
+                VitalsMiniMetricChip(label = "GPU", value = gpuText, accent = SoftcoreSky, modifier = Modifier.weight(1f))
+                VitalsMiniMetricChip(label = "PWR", value = pwrText, accent = HardcoreGold, modifier = Modifier.weight(1f))
+            }
+
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 VitalsProgressBarRow(
                     icon = Icons.Default.Memory,
                     label = "RAM",
-                    detail = String.format(Locale.US, "%.1f / %.1f GB", ramMetrics.usedGb, ramMetrics.totalGb),
-                    fraction = ramMetrics.usedFraction,
+                    detail = if (telemetry.ramTotalGb > 0f) {
+                        String.format(Locale.US, "%.1f / %.1f GB", telemetry.ramUsedGb, telemetry.ramTotalGb)
+                    } else {
+                        "—"
+                    },
+                    fraction = telemetry.ramUsedFraction,
                     accent = LuminousIndigo
                 )
                 VitalsProgressBarRow(
@@ -545,6 +567,43 @@ internal fun DeviceVitalsWidgetBody(
                     accent = LocalKoreOsTheme.current.accent
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun VitalsMiniMetricChip(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = accent.copy(alpha = 0.11f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = TextMuted,
+                maxLines = 1
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -634,29 +693,6 @@ private fun VitalsProgressBarRow(
             height = 6.dp
         )
     }
-}
-
-private data class RamUsageSnapshot(
-    val usedGb: Float,
-    val totalGb: Float,
-    val usedFraction: Float
-)
-
-private fun readRamUsageSnapshot(context: Context): RamUsageSnapshot {
-    return runCatching {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            ?: return RamUsageSnapshot(0f, 0f, 0f)
-        val info = ActivityManager.MemoryInfo()
-        am.getMemoryInfo(info)
-        val total = info.totalMem.coerceAtLeast(1L)
-        val used = (total - info.availMem).coerceAtLeast(0L)
-        val gbDiv = 1024f * 1024f * 1024f
-        RamUsageSnapshot(
-            usedGb = used / gbDiv,
-            totalGb = total / gbDiv,
-            usedFraction = (used.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-        )
-    }.getOrDefault(RamUsageSnapshot(0f, 0f, 0f))
 }
 
 // ── 8. RetroAchievements ──

@@ -117,7 +117,19 @@ fun RaCompanionView(
         var apiKey by rememberSaveable { mutableStateOf("") }
         var showKey by remember { mutableStateOf(false) }
 
+        var focusedFields by remember { mutableStateOf(emptySet<String>()) }
+        LaunchedEffect(focusedFields.isNotEmpty()) {
+            if (focusedFields.isNotEmpty()) onStartTouchEditing() else onFinishTouchEditing()
+        }
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            onDispose { onFinishTouchEditing() }
+        }
+        val updateFieldFocus: (String, Boolean) -> Unit = { id, isFocused ->
+            focusedFields = if (isFocused) focusedFields + id else focusedFields - id
+        }
+
         val dismissTouchIme: () -> Unit = {
+            focusedFields = emptySet()
             keyboardController?.hide()
             focusManager.clearFocus(force = true)
             onFinishTouchEditing()
@@ -177,7 +189,7 @@ fun RaCompanionView(
                         keyboardActions = KeyboardActions(onDone = { dismissTouchIme() }),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
+                            .onFocusChanged { updateFieldFocus("user", it.isFocused) }
                             .testTag("companion_ra_user_input")
                     )
 
@@ -215,7 +227,7 @@ fun RaCompanionView(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
+                            .onFocusChanged { updateFieldFocus("key", it.isFocused) }
                             .testTag("companion_ra_key_input")
                     )
 

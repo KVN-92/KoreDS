@@ -206,8 +206,10 @@ fun RetroAchievementsScreen(
     var isSearchExpanded by remember { mutableStateOf(false) }
     val searchFocusRequester = remember { FocusRequester() }
 
+    var lastHandledSearchTick by remember { mutableIntStateOf(focusSearchRequestTick) }
     LaunchedEffect(focusSearchRequestTick) {
-        if (focusSearchRequestTick > 0) {
+        if (focusSearchRequestTick > lastHandledSearchTick) {
+            lastHandledSearchTick = focusSearchRequestTick
             isSearchExpanded = true
             onSetTextEditing(true)
         }

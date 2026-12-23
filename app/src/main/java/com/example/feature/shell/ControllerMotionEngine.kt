@@ -267,12 +267,16 @@ class ControllerMotionEngine(
         return handled
     }
 
-    fun reset() {
+    fun resetDirectionalHolds() {
         stopDirectionHold()
         stopRightStickCompanionScroll()
         stopRightStickPaging()
         digitalHeldDirection = null
         analogHeldDirection = null
+    }
+
+    fun reset() {
+        resetDirectionalHolds()
         l2AnalogPressed = false
         l2DigitalPressed = false
         l2Latched = false

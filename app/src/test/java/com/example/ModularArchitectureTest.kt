@@ -462,6 +462,36 @@ class ModularArchitectureTest {
         assertEquals(ControllerRouteDecision.Consumed, xboxB)
         assertTrue(xboxBack)
 
+        // 4b. AYN layout matches Nintendo mapping
+        val aynB = ControllerInputRouter.routeKeyEvent(
+            keyCode = KeyEvent.KEYCODE_BUTTON_B,
+            action = KeyEvent.ACTION_DOWN,
+            repeatCount = 0,
+            currentTab = KoreTab.LOCAL_LIBRARY,
+            isPadTestCapturing = false,
+            isTextEditing = false,
+            buttonLayout = FaceButtonLayout.AYN,
+            onPadTestKey = { _, _ -> },
+            onCycleTab = {},
+            onBackAction = { false }
+        )
+        assertEquals(ControllerRouteDecision.SynthesizeConfirm, aynB)
+        var aynBack = false
+        val aynA = ControllerInputRouter.routeKeyEvent(
+            keyCode = KeyEvent.KEYCODE_BUTTON_A,
+            action = KeyEvent.ACTION_DOWN,
+            repeatCount = 0,
+            currentTab = KoreTab.CLOUD_LIBRARY,
+            isPadTestCapturing = false,
+            isTextEditing = false,
+            buttonLayout = FaceButtonLayout.AYN,
+            onPadTestKey = { _, _ -> },
+            onCycleTab = {},
+            onBackAction = { aynBack = true; true }
+        )
+        assertEquals(ControllerRouteDecision.Consumed, aynA)
+        assertTrue(aynBack)
+
         // 5. Text editing bypasses L1/R1 & A/B navigation
         val editingDecision = ControllerInputRouter.routeKeyEvent(
             keyCode = KeyEvent.KEYCODE_BUTTON_L1,

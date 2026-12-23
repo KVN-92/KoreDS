@@ -32,9 +32,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -50,11 +49,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -62,16 +63,20 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.plugins.KoreTab
 import com.example.core.plugins.KoreTabDescriptor
+import com.example.data.local.FaceButtonLayout
 import com.example.system.DeviceQuickStatus
+import com.example.ui.components.KorePercentageBatteryIcon
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.HardcoreGold
 import com.example.ui.theme.LocalKoreOsTheme
 import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.accentColorForTab
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -92,6 +97,8 @@ fun KoreUnifiedSlimTopBar(
     batteryPercent: Int? = null,
     isBatteryCharging: Boolean = false,
     showSystemStatus: Boolean = true,
+    buttonLayout: FaceButtonLayout = FaceButtonLayout.NINTENDO,
+    leadingActions: (@Composable RowScope.() -> Unit)? = null,
     trailingActions: (@Composable RowScope.() -> Unit)? = null
 ) {
     val tabScrollState = rememberScrollState()
@@ -105,6 +112,9 @@ fun KoreUnifiedSlimTopBar(
         label = "top_bar_active_accent"
     )
 
+    val leftTriggerLabel = if (buttonLayout == FaceButtonLayout.XBOX) "LT" else "L2"
+    val rightTriggerLabel = if (buttonLayout == FaceButtonLayout.XBOX) "RT" else "R2"
+
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(showSystemStatus) {
         if (!showSystemStatus) return@LaunchedEffect
@@ -117,14 +127,17 @@ fun KoreUnifiedSlimTopBar(
         SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(nowMillis))
     }
 
+    val connectedBt = deviceQuickStatus.connectedBluetoothDevices.firstOrNull()
+    val resolvedBattery = batteryPercent
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0.0f to Color(0xFF080C14).copy(alpha = 0.84f),
-                        0.68f to Color(0xFF080C14).copy(alpha = 0.45f),
+                        0.0f to Color(0xFF080C14).copy(alpha = 0.86f),
+                        0.68f to Color(0xFF080C14).copy(alpha = 0.44f),
                         1.0f to Color.Transparent
                     )
                 )
@@ -134,7 +147,7 @@ fun KoreUnifiedSlimTopBar(
                     brush = Brush.horizontalGradient(
                         colors = listOf(
                             Color.White.copy(alpha = 0.04f),
-                            animatedActiveAccent.copy(alpha = 0.22f),
+                            animatedActiveAccent.copy(alpha = 0.24f),
                             Color.White.copy(alpha = 0.04f)
                         )
                     ),
@@ -145,78 +158,19 @@ fun KoreUnifiedSlimTopBar(
             }
             .testTag("kore_unified_slim_top_bar")
     ) {
-        Row(
+        Layout(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            // Top-left [LB] [Pages] [RB] cluster uses all remaining width not occupied by right-side items
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("kore_landscape_top_page_bar")
-            ) {
-                AnimatedVisibility(
-                    visible = inputMode == ShellInputMode.CONTROLLER,
-                    enter = fadeIn(tween(140)) + expandHorizontally(tween(140), expandFrom = Alignment.Start),
-                    exit = fadeOut(tween(120)) + shrinkHorizontally(tween(120), shrinkTowards = Alignment.Start)
-                ) {
-                    ShoulderCapBadge(
-                        label = "LB",
-                        accent = animatedActiveAccent,
-                        modifier = Modifier.padding(end = 2.dp)
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .horizontalScroll(tabScrollState),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        tabs.forEach { descriptor ->
-                            key(descriptor.tab) {
-                                KoreTopBarTabItem(
-                                    descriptor = descriptor,
-                                    selected = currentTab == descriptor.tab,
-                                    activeAccent = animatedActiveAccent,
-                                    reduceMotion = reduceMotion,
-                                    hasActiveDownloadsOrJobs = hasActiveDownloadsOrJobs,
-                                    onSelect = { onSelectTab(descriptor.tab) }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                AnimatedVisibility(
-                    visible = inputMode == ShellInputMode.CONTROLLER,
-                    enter = fadeIn(tween(140)) + expandHorizontally(tween(140), expandFrom = Alignment.Start),
-                    exit = fadeOut(tween(120)) + shrinkHorizontally(tween(120), shrinkTowards = Alignment.Start)
-                ) {
-                    ShoulderCapBadge(
-                        label = "RB",
-                        accent = animatedActiveAccent,
-                        modifier = Modifier.padding(start = 2.dp)
-                    )
-                }
-            }
-
-            val connectedBt = deviceQuickStatus.connectedBluetoothDevices.firstOrNull()
-            val showBattery = showSystemStatus && batteryPercent != null && batteryPercent in 0..100
-            if (pageBadgeText != null || (showSingleScreenUtilities && connectedBt != null) || showSystemStatus || trailingActions != null) {
+                .padding(horizontal = 10.dp, vertical = 2.dp),
+            content = {
+                // Slot 0: Far Top-Left actions & Library Page X/Y badge
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    if (leadingActions != null) {
+                        leadingActions()
+                    }
                     if (pageBadgeText != null) {
                         Surface(
                             color = Color(0xFF101624).copy(alpha = 0.78f),
@@ -237,28 +191,102 @@ fun KoreUnifiedSlimTopBar(
                             )
                         }
                     }
+                }
 
-                    if (showSingleScreenUtilities && connectedBt != null) {
-                        Surface(
-                            color = CloudEmerald.copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(999.dp),
-                            border = BorderStroke(1.dp, CloudEmerald.copy(alpha = 0.48f))
+                // Slot 1: Centered [L2/LT] [Pages] [R2/RT] bar
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.testTag("kore_landscape_top_page_bar")
+                ) {
+                    AnimatedVisibility(
+                        visible = inputMode == ShellInputMode.CONTROLLER,
+                        enter = fadeIn(tween(140)) + expandHorizontally(tween(140), expandFrom = Alignment.Start),
+                        exit = fadeOut(tween(120)) + shrinkHorizontally(tween(120), shrinkTowards = Alignment.Start)
+                    ) {
+                        ShoulderCapBadge(
+                            label = leftTriggerLabel,
+                            accent = animatedActiveAccent,
+                            modifier = Modifier.padding(end = 3.dp)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .horizontalScroll(tabScrollState),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Bluetooth,
-                                    contentDescription = null,
-                                    tint = CloudEmerald,
-                                    modifier = Modifier.size(11.dp)
-                                )
+                            tabs.forEach { descriptor ->
+                                key(descriptor.tab) {
+                                    val tabAccent = if (osTheme.perPageThemesEnabled) {
+                                        accentColorForTab(descriptor.tab)
+                                    } else {
+                                        animatedActiveAccent
+                                    }
+                                    KoreTopBarTabItem(
+                                        descriptor = descriptor,
+                                        selected = currentTab == descriptor.tab,
+                                        activeAccent = tabAccent,
+                                        reduceMotion = reduceMotion,
+                                        hasActiveDownloadsOrJobs = hasActiveDownloadsOrJobs,
+                                        onSelect = { onSelectTab(descriptor.tab) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = inputMode == ShellInputMode.CONTROLLER,
+                        enter = fadeIn(tween(140)) + expandHorizontally(tween(140), expandFrom = Alignment.Start),
+                        exit = fadeOut(tween(120)) + shrinkHorizontally(tween(120), shrinkTowards = Alignment.Start)
+                    ) {
+                        ShoulderCapBadge(
+                            label = rightTriggerLabel,
+                            accent = animatedActiveAccent,
+                            modifier = Modifier.padding(start = 3.dp)
+                        )
+                    }
+                }
+
+                // Slot 2: Far Top-Right bare status cluster (Wi-Fi, BT, larger Clock, percentage-fill Battery + %)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (trailingActions != null) {
+                        trailingActions()
+                    }
+                    if (showSingleScreenUtilities && deviceQuickStatus.isWifiConnected) {
+                        Icon(
+                            imageVector = Icons.Default.Wifi,
+                            contentDescription = "Wi-Fi connected",
+                            tint = TextPrimary.copy(alpha = 0.86f),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    if (showSingleScreenUtilities && connectedBt != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Bluetooth,
+                                contentDescription = "Bluetooth connected",
+                                tint = CloudEmerald,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            connectedBt.batteryPercent?.let { btPct ->
                                 Text(
-                                    text = connectedBt.batteryPercent?.let { "$it%" } ?: "BT",
+                                    text = "$btPct%",
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
                                         fontFeatureSettings = "tnum"
                                     ),
                                     color = CloudEmerald,
@@ -268,64 +296,93 @@ fun KoreUnifiedSlimTopBar(
                             }
                         }
                     }
-
                     if (showSystemStatus) {
                         Text(
                             text = clockLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.5.sp,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 fontFeatureSettings = "tnum"
                             ),
-                            color = TextPrimary.copy(alpha = 0.84f),
+                            color = TextPrimary.copy(alpha = 0.92f),
                             maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(horizontal = 2.dp)
+                            softWrap = false
                         )
                     }
-
-                    val resolvedBattery = batteryPercent
                     if (showSystemStatus && resolvedBattery != null && resolvedBattery in 0..100) {
                         val batteryAccent = when {
                             isBatteryCharging || resolvedBattery > 25 -> CloudEmerald
                             resolvedBattery in 16..25 -> HardcoreGold
                             else -> AlertCrimson
                         }
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = batteryAccent.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, batteryAccent.copy(alpha = 0.42f))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isBatteryCharging) Icons.Default.BatteryChargingFull else Icons.Default.BatteryStd,
-                                    contentDescription = null,
-                                    tint = batteryAccent,
-                                    modifier = Modifier.size(11.dp)
-                                )
-                                Text(
-                                    text = "$resolvedBattery%",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 9.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    color = batteryAccent,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
+                            KorePercentageBatteryIcon(
+                                percent = resolvedBattery,
+                                isCharging = isBatteryCharging,
+                                tint = batteryAccent,
+                                width = 24.dp,
+                                height = 13.dp
+                            )
+                            Text(
+                                text = "$resolvedBattery%",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = batteryAccent,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
-
-                    if (trailingActions != null) {
-                        trailingActions()
-                    }
                 }
+            }
+        ) { measurables, constraints ->
+            val maxW = constraints.maxWidth
+            val minGap = 8.dp.roundToPx()
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+
+            val leadingPlaceable = measurables[0].measure(loose)
+            val trailingPlaceable = measurables[2].measure(loose)
+
+            val leftOccupied = if (leadingPlaceable.width > 0) leadingPlaceable.width + minGap else 0
+            val rightOccupied = if (trailingPlaceable.width > 0) trailingPlaceable.width + minGap else 0
+            val availableCenterW = (maxW - leftOccupied - rightOccupied).coerceAtLeast(0)
+
+            val centerPlaceable = measurables[1].measure(
+                Constraints(
+                    minWidth = 0,
+                    maxWidth = availableCenterW,
+                    minHeight = 0,
+                    maxHeight = constraints.maxHeight
+                )
+            )
+
+            val barHeight = maxOf(leadingPlaceable.height, centerPlaceable.height, trailingPlaceable.height)
+                .coerceAtLeast(42.dp.roundToPx())
+
+            val idealCenterX = (maxW - centerPlaceable.width) / 2
+            val minCenterX = leftOccupied
+            val maxCenterX = (maxW - rightOccupied - centerPlaceable.width).coerceAtLeast(minCenterX)
+            val centerX = idealCenterX.coerceIn(minCenterX, maxCenterX)
+
+            layout(maxW, barHeight) {
+                leadingPlaceable.placeRelative(
+                    x = 0,
+                    y = (barHeight - leadingPlaceable.height) / 2
+                )
+                centerPlaceable.placeRelative(
+                    x = centerX,
+                    y = (barHeight - centerPlaceable.height) / 2
+                )
+                trailingPlaceable.placeRelative(
+                    x = (maxW - trailingPlaceable.width).coerceAtLeast(0),
+                    y = (barHeight - trailingPlaceable.height) / 2
+                )
             }
         }
     }
@@ -356,60 +413,63 @@ private fun KoreTopBarTabItem(
 
     val animMs = if (reduceMotion) 0 else 180
     val horizontalPadding by animateDpAsState(
-        targetValue = if (selected) 10.dp else 4.dp,
+        targetValue = if (selected) 10.dp else 5.dp,
         animationSpec = tween(durationMillis = animMs, easing = FastOutSlowInEasing),
         label = "tab_pad_${descriptor.tab.name}"
     )
     val iconScaleState = animateFloatAsState(
-        targetValue = if (selected || reduceMotion) 1.0f else 0.82f,
+        targetValue = if (selected || reduceMotion) 1.0f else 0.86f,
         animationSpec = tween(durationMillis = animMs, easing = FastOutSlowInEasing),
         label = "tab_icon_scale_${descriptor.tab.name}"
     )
-    val glowAlphaState = animateFloatAsState(
+    val underlineAlphaState = animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
         animationSpec = tween(durationMillis = animMs, easing = FastOutSlowInEasing),
-        label = "tab_glow_alpha_${descriptor.tab.name}"
+        label = "tab_underline_alpha_${descriptor.tab.name}"
     )
-    val contentTint by animateColorAsState(
+    val iconTint by animateColorAsState(
         targetValue = if (selected) activeAccent else TextPrimary.copy(alpha = 0.50f),
         animationSpec = tween(durationMillis = if (reduceMotion) 0 else 170),
-        label = "tab_tint_${descriptor.tab.name}"
+        label = "tab_icon_tint_${descriptor.tab.name}"
     )
 
     Box(
         modifier = Modifier
             .bringIntoViewRequester(bringIntoViewRequester)
             .drawBehind {
-                val glowAlpha = glowAlphaState.value
-                if (glowAlpha > 0.01f && size.width > 2f && size.height > 2f) {
-                    val rx = (size.width * 0.68f).coerceAtLeast(34.dp.toPx())
-                    val ry = (size.height * 0.54f).coerceAtLeast(20.dp.toPx())
-                    val center = Offset(size.width * 0.5f, size.height * 0.5f)
-                    withTransform({
-                        scale(
-                            scaleX = 1f,
-                            scaleY = (ry / rx).coerceAtLeast(0.08f),
-                            pivot = center
-                        )
-                    }) {
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                0.00f to activeAccent.copy(alpha = 0.40f * glowAlpha),
-                                0.36f to activeAccent.copy(alpha = 0.22f * glowAlpha),
-                                0.72f to activeAccent.copy(alpha = 0.08f * glowAlpha),
-                                1.00f to Color.Transparent,
-                                center = center,
-                                radius = rx
+                val uAlpha = underlineAlphaState.value
+                if (uAlpha > 0.01f && size.width > 8f) {
+                    val barW = (size.width - 14.dp.toPx()).coerceAtLeast(16.dp.toPx())
+                    val barH = 2.5.dp.toPx()
+                    val left = (size.width - barW) * 0.5f
+                    val top = size.height - barH - 2.dp.toPx()
+
+                    // Soft vertical glow bloom behind active underline
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                activeAccent.copy(alpha = 0.34f * uAlpha)
                             ),
-                            radius = rx,
-                            center = center
-                        )
-                    }
+                            startY = top - 8.dp.toPx(),
+                            endY = top + barH
+                        ),
+                        topLeft = Offset(left - 2.dp.toPx(), top - 8.dp.toPx()),
+                        size = Size(barW + 4.dp.toPx(), 8.dp.toPx() + barH),
+                        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                    )
+                    // Crisp luminous underline bar
+                    drawRoundRect(
+                        color = activeAccent.copy(alpha = uAlpha),
+                        topLeft = Offset(left, top),
+                        size = Size(barW, barH),
+                        cornerRadius = CornerRadius(barH * 0.5f, barH * 0.5f)
+                    )
                 }
             }
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(8.dp))
             .heightIn(min = 42.dp)
-            .widthIn(min = 40.dp)
+            .widthIn(min = 38.dp)
             .clickable(role = Role.Tab, onClick = onSelect)
             .semantics { this.selected = selected }
             .padding(horizontal = horizontalPadding)
@@ -429,9 +489,9 @@ private fun KoreTopBarTabItem(
                             descriptor.unselectedIcon
                         },
                         contentDescription = fullLabel,
-                        tint = contentTint,
+                        tint = iconTint,
                         modifier = Modifier
-                            .size(21.dp)
+                            .size(20.dp)
                             .graphicsLayer {
                                 val s = iconScaleState.value
                                 scaleX = s
@@ -469,7 +529,7 @@ private fun KoreTopBarTabItem(
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.Bold
                         ),
-                        color = contentTint,
+                        color = TextPrimary,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Visible

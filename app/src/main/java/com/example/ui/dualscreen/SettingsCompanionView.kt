@@ -357,10 +357,10 @@ private fun ActiveControllerTesterCompanion(
                         }
                     }
 
-                    val topLabel = if (buttonLayout == FaceButtonLayout.NINTENDO) "X" else "Y"
-                    val leftLabel = if (buttonLayout == FaceButtonLayout.NINTENDO) "Y" else "X"
-                    val rightLabel = if (buttonLayout == FaceButtonLayout.NINTENDO) "A" else "B"
-                    val bottomLabel = if (buttonLayout == FaceButtonLayout.NINTENDO) "B" else "A"
+                    val topLabel = if (buttonLayout.isNintendoLike) "X" else "Y"
+                    val leftLabel = if (buttonLayout.isNintendoLike) "Y" else "X"
+                    val rightLabel = if (buttonLayout.isNintendoLike) "A" else "B"
+                    val bottomLabel = if (buttonLayout.isNintendoLike) "B" else "A"
 
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,

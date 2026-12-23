@@ -68,8 +68,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -201,22 +199,12 @@ fun UnifiedEmulatorPickerDialog(
     }
 
     var showAllKnownCores by remember { mutableStateOf(false) }
-    var showManualCoreInput by remember { mutableStateOf(false) }
-    var manualCoreDraft by remember {
-        mutableStateOf(
-            targetGame?.emulatorOverrideCoreName
-                ?: consoleOverride?.preferredRetroArchCore
-                ?: ""
-        )
-    }
     var showAllAndroidApps by remember { mutableStateOf(false) }
     var otherAppsSearch by remember { mutableStateOf("") }
 
-    var isManualCoreFocused by remember { mutableStateOf(false) }
     var isOtherAppsSearchFocused by remember { mutableStateOf(false) }
-    val isAnyTextEditing = isManualCoreFocused || isOtherAppsSearchFocused
+    val isAnyTextEditing = isOtherAppsSearchFocused
 
-    val manualCoreFocusRequester = remember { FocusRequester() }
     val otherAppsSearchFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(isAnyTextEditing) {
@@ -227,7 +215,6 @@ fun UnifiedEmulatorPickerDialog(
     }
 
     val closeImeToControllerCursor: () -> Unit = {
-        isManualCoreFocused = false
         isOtherAppsSearchFocused = false
         onSetTextEditing(false)
         keyboardController?.hide()
@@ -304,22 +291,6 @@ fun UnifiedEmulatorPickerDialog(
         else base.filter {
             it.label.contains(query, ignoreCase = true) ||
                 it.packageName.contains(query, ignoreCase = true)
-        }
-    }
-
-    val applyManualCoreDraft: () -> Unit = {
-        val clean = manualCoreDraft.trim()
-        if (clean.isNotBlank()) {
-            val normalized = EmulatorInventoryScanner.normalizeToAndroidCoreFilename(clean)
-            val matched = ConsoleCatalog.findPresetByCoreFile(normalized)
-            onSelectAssignment(
-                EmulatorAssignment(
-                    presetId = matched?.id,
-                    retroArchCoreName = normalized,
-                    retroArchPackage = selectedRetroArchPkg
-                ),
-                isMissingAlert
-            )
         }
     }
 
@@ -438,33 +409,6 @@ fun UnifiedEmulatorPickerDialog(
                     }
                 )
             )
-            add(
-                PickerCursorTarget(
-                    key = "ra_manual_toggle",
-                    lazyIndex = controlsLazyIdx,
-                    colCount = 1,
-                    onActivateCol = {
-                        showManualCoreInput = !showManualCoreInput
-                    }
-                )
-            )
-            if (showManualCoreInput) {
-                add(
-                    PickerCursorTarget(
-                        key = "ra_manual_box",
-                        lazyIndex = controlsLazyIdx,
-                        colCount = 2,
-                        onActivateCol = { col ->
-                            if (col == 0) {
-                                runCatching { manualCoreFocusRequester.requestFocus() }
-                                keyboardController?.show()
-                            } else {
-                                applyManualCoreDraft()
-                            }
-                        }
-                    )
-                )
-            }
 
             if (showAllKnownCores) {
                 if (otherDetectedCores.isNotEmpty()) {
@@ -742,23 +686,6 @@ fun UnifiedEmulatorPickerDialog(
                         listOf(KoreConsoleTokens.ModalTop, KoreConsoleTokens.ModalBottom)
                     )
                 )
-                .onPreviewKeyEvent { keyEvent ->
-                    if (keyEvent.type == KeyEventType.KeyDown && keyEvent.nativeKeyEvent.repeatCount == 0) {
-                        when (keyEvent.nativeKeyEvent.keyCode) {
-                            KeyEvent.KEYCODE_BUTTON_L2 -> {
-                                cycleTab(-1)
-                                true
-                            }
-                            KeyEvent.KEYCODE_BUTTON_R2 -> {
-                                cycleTab(1)
-                                true
-                            }
-                            else -> false
-                        }
-                    } else {
-                        false
-                    }
-                }
                 .testTag("unified_emulator_picker_dialog")
         ) {
             Column(
@@ -875,7 +802,7 @@ fun UnifiedEmulatorPickerDialog(
 
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "LB / RB Switch Section • D-Pad Navigate • Confirm Select • Back Cancel",
+                    text = "L1 / R1 Switch Section • D-Pad Navigate • Confirm Select • Back Cancel",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextSecondary
                 )
@@ -1161,110 +1088,47 @@ fun UnifiedEmulatorPickerDialog(
                                 }
                             }
 
-                            // Expandable "Show All Known Cores" + Browse .so/.info File + Manual Fallback
+                            // Expandable "Show All Known Cores" + Browse .so/.info File
                             item(key = "expand_all_cores_controls") {
                                 val isToggleAllHighlighted = activeTargetKey == "ra_controls_top" && cursorCol == 0
                                 val isBrowseHighlighted = activeTargetKey == "ra_controls_top" && cursorCol == 1
-                                val isManualToggleHighlighted = activeTargetKey == "ra_manual_toggle"
-                                val isManualInputHighlighted = activeTargetKey == "ra_manual_box" && cursorCol == 0
-                                val isManualApplyHighlighted = activeTargetKey == "ra_manual_box" && cursorCol == 1
 
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        SettingsActionButton(
-                                            label = if (showAllKnownCores) "Hide All Cores" else "All Known Cores",
-                                            icon = if (showAllKnownCores) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                            style = SettingsActionButtonStyle.SECONDARY,
-                                            isSubFocused = isToggleAllHighlighted,
-                                            accentColor = osAccent,
-                                            onClick = {
-                                                showAllKnownCores = !showAllKnownCores
-                                                HapticHelper.performFocusTick(context, hapticsEnabled)
-                                            },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(42.dp)
-                                                .testTag("picker_toggle_all_cores_button")
-                                        )
-                                        SettingsActionButton(
-                                            label = "Browse .so/.info",
-                                            icon = Icons.Default.FolderOpen,
-                                            style = SettingsActionButtonStyle.SECONDARY,
-                                            isSubFocused = isBrowseHighlighted,
-                                            accentColor = osAccent,
-                                            onClick = {
-                                                HapticHelper.performFocusTick(context, hapticsEnabled)
-                                                runCatching {
-                                                    browseCoreFileLauncher.launch(arrayOf("*/*"))
-                                                }
-                                            },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(42.dp)
-                                                .testTag("picker_browse_core_file_button")
-                                        )
-                                    }
-
-                                    KoreConsolePill(
-                                        label = if (showManualCoreInput) "Hide Custom Core Filename" else "Enter Custom Core Filename Manually…",
-                                        selected = isManualToggleHighlighted,
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    SettingsActionButton(
+                                        label = if (showAllKnownCores) "Hide All Cores" else "All Known Cores",
+                                        icon = if (showAllKnownCores) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        style = SettingsActionButtonStyle.SECONDARY,
+                                        isSubFocused = isToggleAllHighlighted,
                                         accentColor = osAccent,
-                                        onClick = { showManualCoreInput = !showManualCoreInput },
-                                        height = 34.dp,
-                                        modifier = Modifier.testTag("picker_manual_core_toggle")
+                                        onClick = {
+                                            showAllKnownCores = !showAllKnownCores
+                                            HapticHelper.performFocusTick(context, hapticsEnabled)
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(42.dp)
+                                            .testTag("picker_toggle_all_cores_button")
                                     )
-
-                                    if (showManualCoreInput) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Surface(
-                                                shape = RoundedCornerShape(10.dp),
-                                                color = Color.Transparent,
-                                                border = if (isManualInputHighlighted && !isManualCoreFocused) {
-                                                    BorderStroke(2.dp, accent)
-                                                } else null,
-                                                modifier = Modifier.weight(1f)
-                                            ) {
-                                                OutlinedTextField(
-                                                    value = manualCoreDraft,
-                                                    onValueChange = { manualCoreDraft = it },
-                                                    label = { Text("e.g. mgba_libretro_android.so") },
-                                                    singleLine = true,
-                                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                                    keyboardActions = KeyboardActions(
-                                                        onDone = { closeImeToControllerCursor() }
-                                                    ),
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .focusRequester(manualCoreFocusRequester)
-                                                        .onFocusChanged { isManualCoreFocused = it.isFocused }
-                                                        .testTag("picker_manual_core_input")
-                                                )
+                                    SettingsActionButton(
+                                        label = "Browse .so Core File",
+                                        icon = Icons.Default.FolderOpen,
+                                        style = SettingsActionButtonStyle.SECONDARY,
+                                        isSubFocused = isBrowseHighlighted,
+                                        accentColor = osAccent,
+                                        onClick = {
+                                            HapticHelper.performFocusTick(context, hapticsEnabled)
+                                            runCatching {
+                                                browseCoreFileLauncher.launch(arrayOf("*/*"))
                                             }
-                                            Button(
-                                                onClick = applyManualCoreDraft,
-                                                shape = RoundedCornerShape(10.dp),
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = osAccent,
-                                                    contentColor = Color.Black
-                                                ),
-                                                border = if (isManualApplyHighlighted) {
-                                                    BorderStroke(2.dp, Color.White)
-                                                } else null,
-                                                modifier = Modifier
-                                                    .heightIn(min = 44.dp)
-                                                    .testTag("picker_manual_core_apply")
-                                            ) {
-                                                Text("Apply", fontWeight = FontWeight.Bold)
-                                            }
-                                        }
-                                    }
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(42.dp)
+                                            .testTag("picker_browse_core_file_button")
+                                    )
                                 }
                             }
 
@@ -1595,17 +1459,6 @@ private fun RetroArchVariantSelectorHeader(
                     text = "${activeInstall.variant.displayName} (${activeInstall.variant.packageName})",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            activeInstall?.configFilePath?.let { cfg ->
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "cfg: $cfg",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

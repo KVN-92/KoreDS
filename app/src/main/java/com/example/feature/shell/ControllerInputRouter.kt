@@ -202,49 +202,51 @@ object ControllerInputRouter {
 
         val isMappedBackKey = keyCode == KeyEvent.KEYCODE_BACK ||
             (keyCode == KeyEvent.KEYCODE_BUTTON_B && buttonLayout == FaceButtonLayout.XBOX) ||
-            (keyCode == KeyEvent.KEYCODE_BUTTON_A && buttonLayout == FaceButtonLayout.NINTENDO)
+            (keyCode == KeyEvent.KEYCODE_BUTTON_A && buttonLayout.isNintendoLike)
 
         val isMappedConfirmKey = keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
             keyCode == KeyEvent.KEYCODE_ENTER ||
             (keyCode == KeyEvent.KEYCODE_BUTTON_A && buttonLayout == FaceButtonLayout.XBOX) ||
-            (keyCode == KeyEvent.KEYCODE_BUTTON_B && buttonLayout == FaceButtonLayout.NINTENDO)
+            (keyCode == KeyEvent.KEYCODE_BUTTON_B && buttonLayout.isNintendoLike)
 
         val isStartKey = keyCode == KeyEvent.KEYCODE_BUTTON_START || keyCode == KeyEvent.KEYCODE_MENU
         val shortcutsActive = !isQuickBladeOpen &&
             (isEmulatorManagerOpen || isGameGridOpen || isPageActionShortcutsEnabled || isSettingsTabOpen)
 
-        // L2 / R2 triggers are active only in Game Grids and Emulator Manager (disabled in Settings & Quick Blade)
-        val isTriggerContextActive = !isQuickBladeOpen && (isEmulatorManagerOpen || isGameGridOpen)
+        // L2 / R2 triggers now switch top-level pages globally (except during text editing or Quick Blade / WhatsNew)
+        val isTriggerContextActive = !isQuickBladeOpen
 
-        // 2. Always consume UP events for mapped back/confirm, Tap-vs-Hold shortcuts, trigger latches, and locked DPAD keys
-        if (!isTextEditing && action == KeyEvent.ACTION_UP) {
+        // 2. ALWAYS release held D-pad & L2/R2 latches on ACTION_UP even if lock/text-editing flipped mid-hold
+        if (action == KeyEvent.ACTION_UP) {
             if (keyCode == KeyEvent.KEYCODE_BUTTON_L2 || keyCode == KeyEvent.KEYCODE_BUTTON_R2) {
-                if (isTriggerContextActive && onTriggerKey != null) {
+                if (onTriggerKey != null) {
                     onTriggerKey(keyCode == KeyEvent.KEYCODE_BUTTON_L2, false)
-                    return ControllerRouteDecision.Consumed
-                } else if (isTriggerContextActive) {
+                }
+                if (!isTextEditing && isTriggerContextActive) {
                     return ControllerRouteDecision.Consumed
                 }
             }
-            if (isStartKey && onButtonStartUp != null) {
-                onButtonStartUp()
-                return ControllerRouteDecision.Consumed
+            val dpadDir = keyCodeToNavDirection(keyCode)
+            if (dpadDir != null) {
+                onGridDpadUp(dpadDir)
+                if (!isTextEditing && isGridNavLocked) {
+                    return ControllerRouteDecision.Consumed
+                }
             }
-            if (keyCode == KeyEvent.KEYCODE_BUTTON_X && onButtonXUp != null) {
-                onButtonXUp()
-                return ControllerRouteDecision.Consumed
-            }
-            if (keyCode == KeyEvent.KEYCODE_BUTTON_Y && onButtonYUp != null) {
-                onButtonYUp()
-                return ControllerRouteDecision.Consumed
-            }
-            if (isMappedBackKey || isMappedConfirmKey) {
-                return ControllerRouteDecision.Consumed
-            }
-            if (isGridNavLocked) {
-                val dpadDir = keyCodeToNavDirection(keyCode)
-                if (dpadDir != null) {
-                    onGridDpadUp(dpadDir)
+            if (!isTextEditing) {
+                if (isStartKey && onButtonStartUp != null) {
+                    onButtonStartUp()
+                    return ControllerRouteDecision.Consumed
+                }
+                if (keyCode == KeyEvent.KEYCODE_BUTTON_X && onButtonXUp != null) {
+                    onButtonXUp()
+                    return ControllerRouteDecision.Consumed
+                }
+                if (keyCode == KeyEvent.KEYCODE_BUTTON_Y && onButtonYUp != null) {
+                    onButtonYUp()
+                    return ControllerRouteDecision.Consumed
+                }
+                if (isMappedBackKey || isMappedConfirmKey) {
                     return ControllerRouteDecision.Consumed
                 }
             }
@@ -305,13 +307,13 @@ object ControllerInputRouter {
                         onBackAction()
                         ControllerRouteDecision.Consumed
                     } else {
-                        // Nintendo layout: physical East = Confirm
+                        // Nintendo / AYN layout: physical East = Confirm
                         ControllerRouteDecision.SynthesizeConfirm
                     }
                 }
                 KeyEvent.KEYCODE_BUTTON_A -> {
-                    return if (buttonLayout == FaceButtonLayout.NINTENDO) {
-                        // Nintendo layout: physical South = Back
+                    return if (buttonLayout.isNintendoLike) {
+                        // Nintendo / AYN layout: physical South = Back
                         onBackAction()
                         ControllerRouteDecision.Consumed
                     } else {

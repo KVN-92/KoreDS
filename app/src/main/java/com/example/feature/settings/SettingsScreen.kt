@@ -120,6 +120,7 @@ fun SettingsScreen(
     adaptiveLayout: KoreAdaptiveLayout,
     onSelectCategory: (SettingsCategory) -> Unit = {},
     onFocusZoneChanged: (SettingsFocusZone) -> Unit = {},
+    onSetPerPageThemesEnabled: (Boolean) -> Unit = {},
     onSetOsThemeAccent: (com.example.data.local.OsThemeAccent) -> Unit = {},
     onSetAtmosphericBackdropEnabled: (Boolean) -> Unit = {},
     onSetReduceMotion: (Boolean) -> Unit = {},
@@ -362,6 +363,7 @@ fun SettingsScreen(
                         )
                     )
                 }
+                add(SettingsRowSpec("per_page_themes", SettingsRowBehavior.Toggle({ settings.perPageThemesEnabled }, onSetPerPageThemesEnabled)))
                 val osAccents = com.example.data.local.OsThemeAccent.entries
                 add(
                     SettingsRowSpec(
@@ -488,7 +490,7 @@ fun SettingsScreen(
             }
 
             SettingsCategory.CONTROLLER -> {
-                val buttonLayouts = listOf(FaceButtonLayout.NINTENDO, FaceButtonLayout.XBOX)
+                val buttonLayouts = listOf(FaceButtonLayout.NINTENDO, FaceButtonLayout.AYN, FaceButtonLayout.XBOX)
                 add(
                     SettingsRowSpec(
                         "button_layout",
@@ -550,17 +552,14 @@ fun SettingsScreen(
             }
 
             SettingsCategory.STORAGE_BACKUP -> {
-                add(SettingsRowSpec("workspace_root_input", SettingsRowBehavior.TextField))
                 add(SettingsRowSpec("browse_workspace_root", SettingsRowBehavior.ActionGroup()))
                 add(SettingsRowSpec("create_esde_folders", SettingsRowBehavior.ActionGroup(subActionCount = 3)))
                 add(SettingsRowSpec("use_custom_roms", SettingsRowBehavior.Toggle({ useCustomRomsInput }, handleToggleCustomRoms)))
                 if (useCustomRomsInput) {
-                    add(SettingsRowSpec("custom_roms_input", SettingsRowBehavior.TextField))
                     add(SettingsRowSpec("browse_custom_roms", SettingsRowBehavior.ActionGroup()))
                 }
                 add(SettingsRowSpec("use_secondary_roms", SettingsRowBehavior.Toggle({ useSecondaryRomsInput }, handleToggleSecondaryRoms)))
                 if (useSecondaryRomsInput) {
-                    add(SettingsRowSpec("secondary_roms_input", SettingsRowBehavior.TextField))
                     add(
                         SettingsRowSpec(
                             "browse_secondary_roms",
@@ -570,7 +569,6 @@ fun SettingsScreen(
                 }
                 add(SettingsRowSpec("use_custom_media", SettingsRowBehavior.Toggle({ useCustomMediaInput }, handleToggleCustomMedia)))
                 if (useCustomMediaInput) {
-                    add(SettingsRowSpec("custom_media_input", SettingsRowBehavior.TextField))
                     add(SettingsRowSpec("browse_custom_media", SettingsRowBehavior.ActionGroup()))
                 }
                 add(SettingsRowSpec("save_and_scan", SettingsRowBehavior.ActionGroup()))
@@ -750,6 +748,7 @@ fun SettingsScreen(
             settings = settings,
             isDualScreenModeActive = isDualScreenModeActive,
             supportedRefreshRatesLabel = supportedRefreshRatesLabel,
+            onSetPerPageThemesEnabled = onSetPerPageThemesEnabled,
             onSetOsThemeAccent = onSetOsThemeAccent,
             onSetAtmosphericBackdropEnabled = onSetAtmosphericBackdropEnabled,
             onSetReduceMotion = onSetReduceMotion,

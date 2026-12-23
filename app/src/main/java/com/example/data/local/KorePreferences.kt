@@ -25,7 +25,11 @@ enum class DisplayMode {
 
 enum class FaceButtonLayout {
     NINTENDO,
-    XBOX
+    AYN,
+    XBOX;
+
+    val isNintendoLike: Boolean
+        get() = this == NINTENDO || this == AYN
 }
 
 enum class RommAuthMode {
@@ -93,7 +97,7 @@ data class UserSettings(
     val uiSoundsEnabled: Boolean = true,
     val landscapeTopBarMode: LandscapeTopBarMode = LandscapeTopBarMode.AUTO,
     val immersiveMode: Boolean = true,
-    val swapPhysicalAbSignals: Boolean = false,
+    val swapPhysicalAbSignals: Boolean = true,
     val showAppsPage: Boolean = true,
     val showCloudPage: Boolean = true,
     val showTrophiesPage: Boolean = true,
@@ -115,7 +119,8 @@ data class UserSettings(
     val homeHubConfigJson: String = "",
     val osThemeAccent: OsThemeAccent = OsThemeAccent.CYAN,
     val atmosphericBackdropEnabled: Boolean = true,
-    val reduceMotion: Boolean = false
+    val reduceMotion: Boolean = false,
+    val perPageThemesEnabled: Boolean = true
 ) {
     val effectiveRomsPath: String
         get() = if (useCustomRomsPath && rootRomsPath.isNotBlank()) {
@@ -232,6 +237,7 @@ class KorePreferences(private val context: Context) {
         val OS_THEME_ACCENT = stringPreferencesKey("os_theme_accent")
         val ATMOSPHERIC_BACKDROP_ENABLED = booleanPreferencesKey("atmospheric_backdrop_enabled")
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
+        val PER_PAGE_THEMES_ENABLED = booleanPreferencesKey("per_page_themes_enabled")
     }
 
     private fun defaultWorkspaceRootPath(): String {
@@ -250,6 +256,8 @@ class KorePreferences(private val context: Context) {
 
     val settingsFlow: Flow<UserSettings> = context.koreDataStore.data.map { prefs ->
         val layoutRaw = prefs[Keys.BUTTON_LAYOUT] ?: FaceButtonLayout.NINTENDO.name
+        val resolvedButtonLayout = runCatching { FaceButtonLayout.valueOf(layoutRaw) }
+            .getOrDefault(FaceButtonLayout.NINTENDO)
         val authModeRaw = prefs[Keys.ROMM_AUTH_MODE] ?: RommAuthMode.OAUTH.name
         val densityRaw = prefs[Keys.GRID_DENSITY] ?: GridDensity.COZY.name
         val legacySplit = prefs[Keys.LEGACY_SPLIT_SIMULATOR] ?: false
@@ -279,8 +287,7 @@ class KorePreferences(private val context: Context) {
 
         UserSettings(
             rootRomsPath = resolvedRomsPath,
-            buttonLayout = runCatching { FaceButtonLayout.valueOf(layoutRaw) }
-                .getOrDefault(FaceButtonLayout.NINTENDO),
+            buttonLayout = resolvedButtonLayout,
             focusHapticsEnabled = prefs[Keys.FOCUS_HAPTICS] ?: true,
             rommBaseUrl = prefs[Keys.ROMM_BASE_URL] ?: "",
             rommAuthMode = runCatching { RommAuthMode.valueOf(authModeRaw) }
@@ -322,7 +329,7 @@ class KorePreferences(private val context: Context) {
                 )
             }.getOrDefault(LandscapeTopBarMode.AUTO),
             immersiveMode = prefs[Keys.IMMERSIVE_MODE] ?: true,
-            swapPhysicalAbSignals = prefs[Keys.SWAP_PHYSICAL_AB_SIGNALS] ?: false,
+            swapPhysicalAbSignals = prefs[Keys.SWAP_PHYSICAL_AB_SIGNALS] ?: resolvedButtonLayout.isNintendoLike,
             showAppsPage = prefs[Keys.SHOW_APPS_PAGE] ?: true,
             showCloudPage = prefs[Keys.SHOW_CLOUD_PAGE] ?: true,
             showTrophiesPage = prefs[Keys.SHOW_TROPHIES_PAGE] ?: true,
@@ -346,7 +353,8 @@ class KorePreferences(private val context: Context) {
                 OsThemeAccent.valueOf(prefs[Keys.OS_THEME_ACCENT] ?: OsThemeAccent.CYAN.name)
             }.getOrDefault(OsThemeAccent.CYAN),
             atmosphericBackdropEnabled = prefs[Keys.ATMOSPHERIC_BACKDROP_ENABLED] ?: true,
-            reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false
+            reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
+            perPageThemesEnabled = prefs[Keys.PER_PAGE_THEMES_ENABLED] ?: true
         )
     }
 
@@ -382,7 +390,10 @@ class KorePreferences(private val context: Context) {
     }
 
     suspend fun setButtonLayout(layout: FaceButtonLayout) {
-        context.koreDataStore.edit { it[Keys.BUTTON_LAYOUT] = layout.name }
+        context.koreDataStore.edit { prefs ->
+            prefs[Keys.BUTTON_LAYOUT] = layout.name
+            prefs[Keys.SWAP_PHYSICAL_AB_SIGNALS] = layout.isNintendoLike
+        }
     }
 
     suspend fun setFocusHaptics(enabled: Boolean) {
@@ -523,6 +534,10 @@ class KorePreferences(private val context: Context) {
         context.koreDataStore.edit { it[Keys.REDUCE_MOTION] = enabled }
     }
 
+    suspend fun setPerPageThemesEnabled(enabled: Boolean) {
+        context.koreDataStore.edit { it[Keys.PER_PAGE_THEMES_ENABLED] = enabled }
+    }
+
     suspend fun applyRestoredNonSecretSettings(
         displayMode: DisplayMode,
         swapScreens: Boolean,
@@ -541,7 +556,7 @@ class KorePreferences(private val context: Context) {
         uiSoundsEnabled: Boolean,
         landscapeTopBarMode: LandscapeTopBarMode = LandscapeTopBarMode.AUTO,
         immersiveMode: Boolean = true,
-        swapPhysicalAbSignals: Boolean = false,
+        swapPhysicalAbSignals: Boolean = true,
         showAppsPage: Boolean = true,
         showCloudPage: Boolean = true,
         showTrophiesPage: Boolean = true,

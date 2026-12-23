@@ -154,7 +154,8 @@ internal fun ColumnScope.GamePosterGrid(
     onBatchSetHidden: (Set<String>, Boolean) -> Unit = { _, _ -> },
     onBatchAddToCollection: (Set<String>, String) -> Unit = { _, _ -> },
     onOpenCollectionsManager: () -> Unit = {},
-    onCornerOverlapChanged: (bottomLeft: Boolean, bottomRight: Boolean) -> Unit = { _, _ -> }
+    onCornerOverlapChanged: (bottomLeft: Boolean, bottomRight: Boolean) -> Unit = { _, _ -> },
+    onSetTextEditing: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val system = selectedConsoleSlug?.let { ConsoleCatalog.getBySlug(it) }
@@ -190,10 +191,7 @@ internal fun ColumnScope.GamePosterGrid(
         else -> "Games"
     }
     val headerSubtitle = when {
-        selectedConsoleSlug != null -> {
-            val esdeFolder = ConsoleCatalog.esdeFolderNameFor(selectedConsoleSlug)
-            "${activeConsoleGames.size} Games • /$esdeFolder/"
-        }
+        selectedConsoleSlug != null -> "${activeConsoleGames.size} Games"
         activeShelf is LibraryShelf.Favorites -> "${activeConsoleGames.size} Favorited Titles"
         activeShelf is LibraryShelf.ContinuePlaying -> "${activeConsoleGames.size} Recently Played Titles"
         shelfCollection != null -> "${activeConsoleGames.size} Titles in Collection"
@@ -223,8 +221,10 @@ internal fun ColumnScope.GamePosterGrid(
         selectedGameIds = emptySet()
     }
 
+    var lastHandledSearchTick by remember { mutableIntStateOf(focusSearchRequestTick) }
     LaunchedEffect(focusSearchRequestTick) {
-        if (focusSearchRequestTick > 0) {
+        if (focusSearchRequestTick > lastHandledSearchTick) {
+            lastHandledSearchTick = focusSearchRequestTick
             isConsoleSearchExpanded = true
         }
     }
@@ -464,6 +464,7 @@ internal fun ColumnScope.GamePosterGrid(
         },
         focusRequester = consoleSearchFocusRequester,
         inputTestTag = "console_search_input",
+        onTextEditingChanged = onSetTextEditing,
         accentColor = osAccent,
         showVoiceButton = !isDualCompanionVisible,
         isVoiceListening = voiceSearchState is VoiceSearchState.Listening,
@@ -582,10 +583,8 @@ internal fun ColumnScope.GamePosterGrid(
                     text = when {
                         system?.isVirtualAndroid == true ->
                             "Tap 'Curate Android Games' to select installed titles to showcase in KoreDS."
-                        selectedConsoleSlug != null -> {
-                            val esdeName = ConsoleCatalog.esdeFolderNameFor(selectedConsoleSlug)
-                            "Drop ${system?.extensions?.joinToString(", ") { ".$it" }.orEmpty()} files into your /$esdeName/ folder or download them from your RomM server in Cloud Library."
-                        }
+                        selectedConsoleSlug != null ->
+                            "Add ${system?.extensions?.joinToString(", ") { ".$it" }.orEmpty()} files to your $headerTitle folder or download them from Cloud Library."
                         activeShelf is LibraryShelf.Favorites ->
                             "Press Y on any highlighted game poster to toggle it as a Favorite."
                         activeShelf is LibraryShelf.ContinuePlaying ->

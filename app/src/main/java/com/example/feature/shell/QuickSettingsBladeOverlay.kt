@@ -47,8 +47,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Brightness6
@@ -84,6 +82,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -100,10 +100,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.FaceButtonLayout
 import com.example.service.CompanionMediaState
 import com.example.service.CompanionNotificationItem
 import com.example.system.DeviceQuickStatus
+import com.example.system.HardwareTelemetrySnapshot
 import com.example.system.SystemPermissionState
+import com.example.ui.components.KorePercentageBatteryIcon
+import com.example.ui.components.koreConsoleFocusHalo
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.CloudEmerald
@@ -336,7 +340,9 @@ fun QuickSettingsBladeOverlay(
     onClearAllNotifications: () -> Unit,
     modifier: Modifier = Modifier,
     isBatteryCharging: Boolean = false,
-    uiSoundsEnabled: Boolean = true
+    uiSoundsEnabled: Boolean = true,
+    telemetry: HardwareTelemetrySnapshot = HardwareTelemetrySnapshot(),
+    buttonLayout: FaceButtonLayout = FaceButtonLayout.NINTENDO
 ) {
     val context = LocalContext.current
     val isControllerMode = inputMode == ShellInputMode.CONTROLLER
@@ -688,7 +694,7 @@ fun QuickSettingsBladeOverlay(
             )
         }
 
-        // 4. Floating Obsidian Console Quick Settings Blade
+        // 4. Flush Right-Edge Docked Obsidian Glass Quick Settings Blade
         AnimatedVisibility(
             visible = isOpen,
             enter = slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(180)),
@@ -696,37 +702,72 @@ fun QuickSettingsBladeOverlay(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
-                .statusBarsPadding()
-                .padding(top = 8.dp, bottom = 8.dp, end = 8.dp)
         ) {
-            val bladeShape = RoundedCornerShape(22.dp)
+            val bladeShape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp)
             Surface(
                 shape = bladeShape,
                 color = Color.Transparent,
-                border = BorderStroke(
-                    width = 1.dp,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.16f),
-                            osAccent.copy(alpha = 0.28f),
-                            Color.White.copy(alpha = 0.06f)
-                        )
-                    )
-                ),
-                shadowElevation = 18.dp,
+                border = null,
+                shadowElevation = 24.dp,
                 modifier = Modifier
                     .width(bladeWidth)
                     .fillMaxHeight()
+                    .clip(bladeShape)
                     .background(
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                Color(0xFF121826),
-                                Color(0xFF0A0D14)
+                                Color(0xFF101624).copy(alpha = 0.96f),
+                                Color(0xFF070A12).copy(alpha = 0.98f)
                             )
-                        ),
-                        shape = bladeShape
+                        )
                     )
-                    .clip(bladeShape)
+                    .drawWithContent {
+                        // Subtle page-accent radial ambient glow behind header
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    osAccent.copy(alpha = 0.16f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.35f, 0f),
+                                radius = size.width * 0.95f
+                            ),
+                            radius = size.width * 0.95f,
+                            center = Offset(size.width * 0.35f, 0f)
+                        )
+
+                        drawContent()
+
+                        // Inward translucent accent bloom ONLY along the left sliding edge
+                        val bloomW = 14.dp.toPx()
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    osAccent.copy(alpha = 0.24f),
+                                    Color.Transparent
+                                ),
+                                startX = 0f,
+                                endX = bloomW
+                            ),
+                            topLeft = Offset.Zero,
+                            size = Size(bloomW, size.height)
+                        )
+                        // Crisp vertical luminous highlight strictly on the left sliding edge
+                        val edgeW = 1.5.dp.toPx()
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.42f),
+                                    osAccent.copy(alpha = 0.95f),
+                                    osAccent.copy(alpha = 0.36f)
+                                ),
+                                startY = 0f,
+                                endY = size.height
+                            ),
+                            topLeft = Offset.Zero,
+                            size = Size(edgeW, size.height)
+                        )
+                    }
                     .pointerInput(Unit) {
                         var rightDrag = 0f
                         detectHorizontalDragGestures(
@@ -745,10 +786,11 @@ fun QuickSettingsBladeOverlay(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Single-Line Modern Header: Clock + Date | Status Pills + Close
+                    // Single-Line Modern Header: Clock + Date | Bare Status Icons + Close
                     val btDevice = deviceQuickStatus.connectedBluetoothDevices.firstOrNull()
                     val batteryAccent = when {
                         isBatteryCharging || batteryPercent > 25 -> CloudEmerald
@@ -768,7 +810,8 @@ fun QuickSettingsBladeOverlay(
                                 text = clockLabel,
                                 style = MaterialTheme.typography.titleLarge.copy(
                                     fontWeight = FontWeight.Bold,
-                                    letterSpacing = (-0.3).sp
+                                    letterSpacing = (-0.3).sp,
+                                    fontFeatureSettings = "tnum"
                                 ),
                                 color = TextPrimary,
                                 maxLines = 1,
@@ -784,65 +827,54 @@ fun QuickSettingsBladeOverlay(
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             if (btDevice != null) {
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = osAccent.copy(alpha = 0.14f),
-                                    border = BorderStroke(1.dp, osAccent.copy(alpha = 0.35f)),
-                                    modifier = Modifier.widthIn(max = 104.dp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    modifier = Modifier.widthIn(max = 82.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Bluetooth,
-                                            contentDescription = null,
-                                            tint = osAccent,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                        Text(
-                                            text = btDevice.batteryPercent?.let { "$it%" } ?: btDevice.name,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = osAccent,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Default.Bluetooth,
+                                        contentDescription = null,
+                                        tint = osAccent,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = btDevice.batteryPercent?.let { "$it%" } ?: btDevice.name,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = osAccent,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
 
-                            // Battery Pill
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = batteryAccent.copy(alpha = 0.14f),
-                                border = BorderStroke(1.dp, batteryAccent.copy(alpha = 0.38f))
+                            // Bare Percentage-Fill Battery Icon + % (no pill)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (isBatteryCharging) {
-                                            Icons.Default.BatteryChargingFull
-                                        } else {
-                                            Icons.Default.BatteryStd
-                                        },
-                                        contentDescription = null,
-                                        tint = batteryAccent,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text(
-                                        text = "$batteryPercent%",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = batteryAccent,
-                                        maxLines = 1
-                                    )
-                                }
+                                KorePercentageBatteryIcon(
+                                    percent = batteryPercent,
+                                    isCharging = isBatteryCharging,
+                                    tint = batteryAccent,
+                                    width = 22.dp,
+                                    height = 12.dp
+                                )
+                                Text(
+                                    text = "$batteryPercent%",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = batteryAccent,
+                                    maxLines = 1
+                                )
                             }
 
                             // Circular Close Button
@@ -867,6 +899,15 @@ fun QuickSettingsBladeOverlay(
                         }
                     }
 
+                    // Compact Live Hardware Vitals Strip
+                    BladeLiveVitalsStrip(
+                        telemetry = telemetry,
+                        accent = osAccent,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("quick_blade_vitals_strip")
+                    )
+
                     HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
 
                     // Scrollable Control Stack
@@ -875,7 +916,7 @@ fun QuickSettingsBladeOverlay(
                             .fillMaxWidth()
                             .weight(1f)
                             .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         // Brightness Capsule Fill Slider (with inline Unlock pill when missing permission)
                         val brightnessLevel = deviceQuickStatus.brightnessLevel.coerceIn(10, 255)
@@ -1521,12 +1562,94 @@ fun QuickSettingsBladeOverlay(
                         BladeControllerFooter(
                             activeTarget = activeTarget,
                             canWriteSettings = permissionState.canWriteSystemSettings,
-                            isMediaMuted = deviceQuickStatus.isMediaMuted
+                            isMediaMuted = deviceQuickStatus.isMediaMuted,
+                            buttonLayout = buttonLayout
                         )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun BladeLiveVitalsStrip(
+    telemetry: HardwareTelemetrySnapshot,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val tempVal = telemetry.effectiveTempCelsius
+    val tempColor = when {
+        tempVal == null -> TextMuted
+        telemetry.isSocTemp && tempVal >= 80f -> AlertCrimson
+        telemetry.isSocTemp && tempVal >= 68f -> HardcoreGold
+        !telemetry.isSocTemp && tempVal >= 42f -> AlertCrimson
+        !telemetry.isSocTemp && tempVal >= 38f -> HardcoreGold
+        else -> CloudEmerald
+    }
+    val tempText = tempVal?.let { "${it.roundToInt()}°C" } ?: "—"
+    val cpuText = telemetry.cpuMaxGhz?.let { String.format(Locale.US, "%.2fGHz", it) } ?: "—"
+    val gpuText = telemetry.gpuMhz?.let { "${it}MHz" } ?: "—"
+    val pwrText = telemetry.powerWatts?.let { watts ->
+        if (watts > 0.05f) String.format(Locale.US, "+%.1fW", watts)
+        else String.format(Locale.US, "%.1fW", watts)
+    } ?: "—"
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = Color.White.copy(alpha = 0.045f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.07f)),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BladeVitalChip(label = if (telemetry.isSocTemp) "SOC" else "TEMP", value = tempText, valueColor = tempColor, modifier = Modifier.weight(1f))
+            BladeVitalChip(label = "CPU", value = cpuText, valueColor = accent, modifier = Modifier.weight(1f))
+            BladeVitalChip(label = "GPU", value = gpuText, valueColor = SoftcoreSky, modifier = Modifier.weight(1f))
+            BladeVitalChip(label = "PWR", value = pwrText, valueColor = HardcoreGold, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun BladeVitalChip(
+    label: String,
+    value: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(1.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 8.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.5.sp
+            ),
+            color = TextMuted,
+            maxLines = 1
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = "tnum"
+            ),
+            color = valueColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -1570,25 +1693,25 @@ private fun BladeCapsuleSlider(
     var trackWidthPx by remember { mutableIntStateOf(1) }
     val currentOnFractionChange by rememberUpdatedState(onFractionChange)
     val effectiveAccent = if (isDimmed) TextMuted else accent
-    val shape = RoundedCornerShape(14.dp)
-
-    val borderColor by animateColorAsState(
-        targetValue = when {
-            showFocusRing -> accent
-            !enabled -> HardcoreGold.copy(alpha = 0.30f)
-            else -> Color.White.copy(alpha = 0.09f)
-        },
-        animationSpec = tween(durationMillis = 140),
-        label = "blade_slider_border"
-    )
+    val shape = RoundedCornerShape(16.dp)
 
     Surface(
         shape = shape,
-        color = Color.White.copy(alpha = 0.055f),
-        border = BorderStroke(if (showFocusRing) 1.5.dp else 1.dp, borderColor),
+        color = Color(0xFF0D1220).copy(alpha = 0.88f),
+        border = null,
         modifier = modifier
             .fillMaxWidth()
-            .height(50.dp)
+            .height(54.dp)
+            .koreConsoleFocusHalo(
+                focused = showFocusRing,
+                shape = shape,
+                accentColor = effectiveAccent,
+                borderWidth = 2.dp,
+                focusedScale = 1.015f,
+                restingBorderColor = if (!enabled) HardcoreGold.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.08f),
+                restingBorderWidth = 1.dp,
+                enableShimmer = false
+            )
             .clip(shape)
             .onSizeChanged { trackWidthPx = it.width.coerceAtLeast(1) }
             .pointerInput(enabled) {
@@ -1609,27 +1732,47 @@ private fun BladeCapsuleSlider(
             }
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Animated horizontal progress fill + crisp edge cap
+            // Sleek rounded inset progress track with glowing fill & vertical thumb nub
             Canvas(modifier = Modifier.fillMaxSize()) {
+                val inset = 2.dp.toPx()
+                val trackRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.03f),
+                    topLeft = Offset(inset, inset),
+                    size = Size((size.width - inset * 2).coerceAtLeast(0f), (size.height - inset * 2).coerceAtLeast(0f)),
+                    cornerRadius = trackRadius
+                )
                 val fillW = (size.width * animatedFraction).coerceIn(0f, size.width)
-                if (fillW > 1f) {
-                    drawRect(
+                if (fillW > 4f) {
+                    drawRoundRect(
                         brush = Brush.horizontalGradient(
                             colors = listOf(
-                                effectiveAccent.copy(alpha = if (isDimmed) 0.14f else 0.24f),
-                                effectiveAccent.copy(alpha = if (isDimmed) 0.22f else 0.42f)
+                                effectiveAccent.copy(alpha = if (isDimmed) 0.14f else 0.22f),
+                                effectiveAccent.copy(alpha = if (isDimmed) 0.22f else 0.44f)
                             ),
                             startX = 0f,
                             endX = fillW
                         ),
                         topLeft = Offset.Zero,
-                        size = Size(fillW, size.height)
+                        size = Size(fillW, size.height),
+                        cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx())
                     )
-                    val capW = 2.dp.toPx()
-                    drawRect(
-                        color = effectiveAccent.copy(alpha = if (isDimmed) 0.55f else 0.92f),
-                        topLeft = Offset((fillW - capW).coerceAtLeast(0f), 0f),
-                        size = Size(capW, size.height)
+                    // Glowing vertical thumb nub at fill frontier
+                    val nubW = 4.dp.toPx()
+                    val nubH = size.height * 0.46f
+                    val nubX = (fillW - nubW - 5.dp.toPx()).coerceIn(4.dp.toPx(), (size.width - nubW - 4.dp.toPx()).coerceAtLeast(4.dp.toPx()))
+                    val nubY = (size.height - nubH) * 0.5f
+                    drawRoundRect(
+                        color = effectiveAccent.copy(alpha = 0.35f),
+                        topLeft = Offset(nubX - 2.dp.toPx(), nubY - 2.dp.toPx()),
+                        size = Size(nubW + 4.dp.toPx(), nubH + 4.dp.toPx()),
+                        cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                    )
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = if (isDimmed) 0.55f else 0.96f),
+                        topLeft = Offset(nubX, nubY),
+                        size = Size(nubW, nubH),
+                        cornerRadius = CornerRadius(nubW * 0.5f, nubW * 0.5f)
                     )
                 }
             }
@@ -1638,15 +1781,15 @@ private fun BladeCapsuleSlider(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 8.dp),
+                    .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 val iconBoxModifier = Modifier
                     .size(34.dp)
                     .clip(CircleShape)
                     .background(
-                        color = if (isDimmed) Color.White.copy(alpha = 0.08f) else accent.copy(alpha = 0.18f),
+                        color = if (isDimmed) Color.White.copy(alpha = 0.08f) else accent.copy(alpha = 0.20f),
                         shape = CircleShape
                     )
                     .let { base ->
@@ -1704,25 +1847,28 @@ private fun BladeCapsuleSlider(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        modifier = Modifier.padding(end = 4.dp)
+                        modifier = Modifier.padding(end = 6.dp)
                     ) {
                         if (showFocusRing && isFocused && enabled) {
                             Text(
                                 text = "‹",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = effectiveAccent.copy(alpha = 0.85f)
+                                color = effectiveAccent.copy(alpha = 0.90f)
                             )
                         }
                         Text(
                             text = valueText,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
                             color = if (isDimmed) TextSecondary else TextPrimary
                         )
                         if (showFocusRing && isFocused && enabled) {
                             Text(
                                 text = "›",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = effectiveAccent.copy(alpha = 0.85f)
+                                color = effectiveAccent.copy(alpha = 0.90f)
                             )
                         }
                     }
@@ -1744,36 +1890,59 @@ private fun BladeQuickToggleTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bgColor by animateColorAsState(
+    val topBg by animateColorAsState(
         targetValue = when {
-            showFocusRing -> accent.copy(alpha = 0.24f)
-            isActive -> accent.copy(alpha = 0.17f)
-            else -> Color.White.copy(alpha = 0.045f)
+            showFocusRing -> accent.copy(alpha = 0.28f)
+            isActive -> accent.copy(alpha = 0.18f)
+            else -> Color(0xFF171E2E).copy(alpha = 0.72f)
         },
         animationSpec = tween(durationMillis = 150),
-        label = "blade_tile_bg"
+        label = "blade_tile_top_bg"
     )
-    val borderColor by animateColorAsState(
+    val bottomBg by animateColorAsState(
         targetValue = when {
-            showFocusRing -> accent
-            isActive -> accent.copy(alpha = 0.58f)
-            else -> Color.White.copy(alpha = 0.09f)
+            showFocusRing -> accent.copy(alpha = 0.14f)
+            isActive -> accent.copy(alpha = 0.08f)
+            else -> Color(0xFF0E131F).copy(alpha = 0.85f)
         },
         animationSpec = tween(durationMillis = 150),
-        label = "blade_tile_border"
+        label = "blade_tile_bot_bg"
     )
+    val tileShape = RoundedCornerShape(14.dp)
 
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = bgColor,
-        border = BorderStroke(if (showFocusRing) 1.5.dp else 1.dp, borderColor),
-        modifier = modifier.heightIn(min = 54.dp)
+    Box(
+        modifier = modifier
+            .heightIn(min = 56.dp)
+            .koreConsoleFocusHalo(
+                focused = showFocusRing,
+                shape = tileShape,
+                accentColor = accent,
+                borderWidth = 1.8.dp,
+                focusedScale = 1.02f,
+                restingBorderColor = if (isActive) accent.copy(alpha = 0.36f) else Color.White.copy(alpha = 0.08f),
+                restingBorderWidth = 1.dp,
+                enableShimmer = false
+            )
+            .clip(tileShape)
+            .background(Brush.verticalGradient(listOf(topBg, bottomBg)))
+            .clickable(role = Role.Button, onClick = onClick)
     ) {
+        // Left active indicator bar
+        if (isActive) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(vertical = 10.dp)
+                    .width(3.dp)
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
+                    .background(accent)
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(start = 12.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -1781,7 +1950,7 @@ private fun BladeQuickToggleTile(
                 modifier = Modifier
                     .size(30.dp)
                     .background(
-                        color = if (isActive || showFocusRing) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f),
+                        color = if (isActive || showFocusRing) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.07f),
                         shape = CircleShape
                     ),
                 contentAlignment = Alignment.Center
@@ -1797,28 +1966,15 @@ private fun BladeQuickToggleTile(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(1.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = if (isActive || isFocused) FontWeight.Bold else FontWeight.SemiBold
-                        ),
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (isActive) {
-                        Box(
-                            modifier = Modifier
-                                .size(5.dp)
-                                .background(accent, CircleShape)
-                        )
-                    }
-                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (isActive || isFocused) FontWeight.Bold else FontWeight.SemiBold
+                    ),
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
@@ -1835,60 +1991,79 @@ private fun BladeQuickToggleTile(
 private fun BladeControllerFooter(
     activeTarget: BladeFocusTarget?,
     canWriteSettings: Boolean,
-    isMediaMuted: Boolean
+    isMediaMuted: Boolean,
+    buttonLayout: FaceButtonLayout = FaceButtonLayout.NINTENDO
 ) {
+    // Physical printed keycaps: Nintendo/AYN auto-swaps signals so A=Confirm, B=Close; Xbox also displays A=Confirm, B=Close
+    val confirmKey = "A"
+    val closeKey = "B"
     val hints: List<Pair<String, String>> = when (activeTarget) {
         BladeFocusTarget.Brightness -> if (canWriteSettings) {
-            listOf("◄ ►" to "Adjust", "B" to "Close")
+            listOf("◄►" to "Adjust", closeKey to "Close")
         } else {
-            listOf("A" to "Unlock", "B" to "Close")
+            listOf(confirmKey to "Unlock", closeKey to "Close")
         }
         BladeFocusTarget.Volume -> listOf(
-            "◄ ►" to "Adjust",
-            "A" to if (isMediaMuted) "Unmute" else "Mute",
-            "B" to "Close"
+            "◄►" to "Adjust",
+            confirmKey to if (isMediaMuted) "Unmute" else "Mute",
+            closeKey to "Close"
         )
         BladeFocusTarget.MediaPlayPause -> listOf(
-            "◄ ►" to "Skip",
-            "A" to "Play/Pause",
-            "B" to "Close"
+            "◄►" to "Skip",
+            confirmKey to "Play/Pause",
+            closeKey to "Close"
         )
-        BladeFocusTarget.UnlockNotifications -> listOf("A" to "Grant", "B" to "Close")
-        BladeFocusTarget.ClearNotifications -> listOf("A" to "Clear All", "B" to "Close")
-        is BladeFocusTarget.NotificationItem -> listOf("A" to "Dismiss", "B" to "Close")
-        else -> listOf("A" to "Toggle", "B" to "Close")
+        BladeFocusTarget.UnlockNotifications -> listOf(confirmKey to "Grant", closeKey to "Close")
+        BladeFocusTarget.ClearNotifications -> listOf(confirmKey to "Clear All", closeKey to "Close")
+        is BladeFocusTarget.NotificationItem -> listOf(confirmKey to "Dismiss", closeKey to "Close")
+        else -> listOf(confirmKey to "Toggle", closeKey to "Close")
     }
+
+    val confirmTint = if (buttonLayout.isNintendoLike) Color(0xFFFF5E7E) else CloudEmerald
+    val closeTint = if (buttonLayout.isNintendoLike) HardcoreGold else AlertCrimson
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            .padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically
     ) {
         hints.forEach { (key, label) ->
+            val isSingleLetter = key.length == 1
+            val keyAccent = when (key) {
+                confirmKey -> confirmTint
+                closeKey -> closeTint
+                else -> Color.White.copy(alpha = 0.72f)
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(5.dp),
-                    color = Color.White.copy(alpha = 0.11f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+                    shape = if (isSingleLetter) CircleShape else RoundedCornerShape(999.dp),
+                    color = keyAccent.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, keyAccent.copy(alpha = 0.50f)),
+                    modifier = if (isSingleLetter) Modifier.size(19.dp) else Modifier
                 ) {
-                    Text(
-                        text = key,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = TextPrimary,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = if (isSingleLetter) Modifier else Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = key,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            ),
+                            color = if (isSingleLetter) keyAccent else TextPrimary,
+                            maxLines = 1
+                        )
+                    }
                 }
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                     color = TextSecondary,
                     maxLines = 1
                 )
@@ -1908,3 +2083,4 @@ private fun formatCurrentDate(): String {
         SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date())
     }.getOrDefault("")
 }
+

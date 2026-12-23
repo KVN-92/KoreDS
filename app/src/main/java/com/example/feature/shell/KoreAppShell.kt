@@ -513,23 +513,34 @@ fun PrimaryDisplayHost(
                                 .height(6.dp)
                                 .background(MaterialTheme.colorScheme.outline)
                         )
-                        CompanionDeckHost(
-                            shellViewModel = shellViewModel,
-                            libraryViewModel = libraryViewModel,
-                            cloudViewModel = cloudViewModel,
-                            raViewModel = raViewModel,
-                            settingsViewModel = settingsViewModel,
-                            gameCompanionViewModel = gameCompanionViewModel,
-                            homeHubViewModel = homeHubViewModel,
-                            onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
-                            onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
-                            getSecondaryDisplayId = getSecondaryDisplayId,
-                            onReturnToKoreDs = onReturnToKoreDs,
-                            allowRuntimePermissionLaunchers = true,
+                        val portraitCompanionModalHost = remember { TopScreenModalHostState() }
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(0.43f)
-                        )
+                        ) {
+                            CompositionLocalProvider(LocalTopScreenModalHost provides portraitCompanionModalHost) {
+                                CompanionDeckHost(
+                                    shellViewModel = shellViewModel,
+                                    libraryViewModel = libraryViewModel,
+                                    cloudViewModel = cloudViewModel,
+                                    raViewModel = raViewModel,
+                                    settingsViewModel = settingsViewModel,
+                                    gameCompanionViewModel = gameCompanionViewModel,
+                                    homeHubViewModel = homeHubViewModel,
+                                    onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
+                                    onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
+                                    getSecondaryDisplayId = getSecondaryDisplayId,
+                                    onReturnToKoreDs = onReturnToKoreDs,
+                                    allowRuntimePermissionLaunchers = true,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            TopScreenModalOverlayHost(
+                                state = portraitCompanionModalHost,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                 }
             }
@@ -605,21 +616,30 @@ fun SecondaryDisplayHost(
                 .testTag("secondary_swapped_main_host")
         )
     } else {
-        CompanionDeckHost(
-            shellViewModel = shellViewModel,
-            libraryViewModel = libraryViewModel,
-            cloudViewModel = cloudViewModel,
-            raViewModel = raViewModel,
-            settingsViewModel = settingsViewModel,
-            gameCompanionViewModel = gameCompanionViewModel,
-            homeHubViewModel = homeHubViewModel,
-            onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
-            onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
-            getSecondaryDisplayId = getSecondaryDisplayId,
-            onReturnToKoreDs = onReturnToKoreDs,
-            allowRuntimePermissionLaunchers = true,
-            modifier = Modifier.fillMaxSize()
-        )
+        val secondaryCompanionModalHost = remember { TopScreenModalHostState() }
+        Box(modifier = Modifier.fillMaxSize()) {
+            CompositionLocalProvider(LocalTopScreenModalHost provides secondaryCompanionModalHost) {
+                CompanionDeckHost(
+                    shellViewModel = shellViewModel,
+                    libraryViewModel = libraryViewModel,
+                    cloudViewModel = cloudViewModel,
+                    raViewModel = raViewModel,
+                    settingsViewModel = settingsViewModel,
+                    gameCompanionViewModel = gameCompanionViewModel,
+                    homeHubViewModel = homeHubViewModel,
+                    onPrepareSecondaryDisplay = onPrepareSecondaryDisplay,
+                    onToggleSecondaryManualSleep = onToggleSecondaryManualSleep,
+                    getSecondaryDisplayId = getSecondaryDisplayId,
+                    onReturnToKoreDs = onReturnToKoreDs,
+                    allowRuntimePermissionLaunchers = true,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            TopScreenModalOverlayHost(
+                state = secondaryCompanionModalHost,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 }
 
@@ -1149,6 +1169,12 @@ fun MainAppDeck(
                             },
                             onCornerOverlapChanged = shellViewModel::updateCornerCursorOverlap,
                             onSetTextEditing = shellViewModel::setSettingsTextEditing,
+                            onInlineModalChanged = { open ->
+                                shellViewModel.updateInlineModalHostState(
+                                    hasActiveModal = open || topScreenModalHost.hasActiveModals,
+                                    onDismissTop = { topScreenModalHost.dismissTopModal() }
+                                )
+                            },
                             modifier = Modifier.fillMaxSize()
                         )
 
@@ -1380,6 +1406,7 @@ fun MainAppDeck(
                                     adaptiveLayout = adaptiveLayout,
                                     onSelectCategory = shellViewModel::selectSettingsCategory,
                                     onFocusZoneChanged = shellViewModel::setSettingsFocusZone,
+                                    onSetPerPageThemesEnabled = settingsViewModel::setPerPageThemesEnabled,
                                     onSetOsThemeAccent = settingsViewModel::setOsThemeAccent,
                                     onSetAtmosphericBackdropEnabled = settingsViewModel::setAtmosphericBackdropEnabled,
                                     onSetReduceMotion = settingsViewModel::setReduceMotion,
@@ -1564,6 +1591,7 @@ fun MainAppDeck(
             when (shellState.currentTab) {
                 KoreTab.HOME -> Triple(
                     listOf(
+                        DynamicLegendHint("L2/R2", "Pages"),
                         DynamicLegendHint("Y", "Search / Hold Fav"),
                         DynamicLegendHint("X", "Collections$swapHint"),
                         DynamicLegendHint("START", "Blade / Hold Menu"),
@@ -1576,7 +1604,8 @@ fun MainAppDeck(
                 KoreTab.LOCAL_LIBRARY -> if (isInGameGrid) {
                     Triple(
                         listOf(
-                            DynamicLegendHint("L2/R2", "A–Z"),
+                            DynamicLegendHint("L1/R1", "A–Z"),
+                            DynamicLegendHint("L2/R2", "Pages"),
                             DynamicLegendHint("Y", "Search / Hold Fav"),
                             DynamicLegendHint("X", "Sort$swapHint"),
                             DynamicLegendHint("START", "Blade / Hold Menu"),
@@ -1588,6 +1617,8 @@ fun MainAppDeck(
                 } else {
                     Triple(
                         listOf(
+                            DynamicLegendHint("L1/R1", "Page"),
+                            DynamicLegendHint("L2/R2", "Pages"),
                             DynamicLegendHint("Y", "Search"),
                             DynamicLegendHint("X", "Scan$swapHint"),
                             DynamicLegendHint("START", "Blade"),
@@ -1600,7 +1631,8 @@ fun MainAppDeck(
 
                 KoreTab.ANDROID_APPS -> Triple(
                     listOf(
-                        DynamicLegendHint("L2/R2", "Page"),
+                        DynamicLegendHint("L1/R1", "Filter"),
+                        DynamicLegendHint("L2/R2", "Pages"),
                         DynamicLegendHint("Y", "Search / Hold Pin"),
                         DynamicLegendHint("X", "Hide$swapHint"),
                         DynamicLegendHint("START", "Blade / Hold Filter")
@@ -1612,11 +1644,15 @@ fun MainAppDeck(
                 KoreTab.CLOUD_LIBRARY -> Triple(
                     if (settings.isRommConfigured) {
                         listOf(
+                            DynamicLegendHint("L2/R2", "Pages"),
                             DynamicLegendHint("X", "Sync$swapHint"),
                             DynamicLegendHint("START", "Blade")
                         )
                     } else {
-                        listOf(DynamicLegendHint("START", "Blade"))
+                        listOf(
+                            DynamicLegendHint("L2/R2", "Pages"),
+                            DynamicLegendHint("START", "Blade")
+                        )
                     },
                     if (settings.isRommConfigured) "Select" else "Edit / Sign In",
                     if (cloudState.selectedPlatform != null) "Platforms" else null
@@ -1625,11 +1661,15 @@ fun MainAppDeck(
                 KoreTab.RETRO_ACHIEVEMENTS -> Triple(
                     if (settings.isRaConfigured) {
                         listOf(
+                            DynamicLegendHint("L2/R2", "Pages"),
                             DynamicLegendHint("X", "Sync$swapHint"),
                             DynamicLegendHint("START", "Blade")
                         )
                     } else {
-                        listOf(DynamicLegendHint("START", "Blade"))
+                        listOf(
+                            DynamicLegendHint("L2/R2", "Pages"),
+                            DynamicLegendHint("START", "Blade")
+                        )
                     },
                     if (settings.isRaConfigured) null else "Edit / Sign In",
                     null
@@ -1637,6 +1677,7 @@ fun MainAppDeck(
 
                 KoreTab.DOWNLOADS -> Triple(
                     listOf(
+                        DynamicLegendHint("L2/R2", "Pages"),
                         DynamicLegendHint("X", "Clear Done$swapHint"),
                         DynamicLegendHint("START", "Blade / Hold Scrape")
                     ),
@@ -1647,7 +1688,7 @@ fun MainAppDeck(
                 KoreTab.SETTINGS -> when {
                     shellState.showEmulatorManager -> Triple(
                         listOf(
-                            DynamicLegendHint("LB/RB", "Filter"),
+                            DynamicLegendHint("L1/R1", "Filter"),
                             DynamicLegendHint("X", "Reset$swapHint"),
                             DynamicLegendHint("Hold Y", if (isDualScreenActive) "2nd Screen" else "Inspector"),
                             DynamicLegendHint("START", "Blade / Hold Tools")
@@ -1656,24 +1697,20 @@ fun MainAppDeck(
                         "Settings"
                     )
                     shellState.settingsFocusZone == SettingsFocusZone.CATEGORY_CONTENT -> Triple(
-                        listOf(
-                            DynamicLegendHint("START", "Blade"),
-                            DynamicLegendHint(
-                                "LB/RB",
-                                if (shellState.activeSettingsCategory == SettingsCategory.GAME_COMPANION) {
-                                    "Sub-Tabs"
-                                } else {
-                                    "Pages"
-                                }
-                            )
-                        ),
+                        buildList {
+                            add(DynamicLegendHint("START", "Blade"))
+                            add(DynamicLegendHint("L2/R2", "Pages"))
+                            if (shellState.activeSettingsCategory == SettingsCategory.GAME_COMPANION) {
+                                add(DynamicLegendHint("L1/R1", "Sub-Tabs"))
+                            }
+                        },
                         "Toggle / Edit",
                         "Categories"
                     )
                     else -> Triple(
                         listOf(
                             DynamicLegendHint("START", "Blade"),
-                            DynamicLegendHint("LB/RB", "Pages")
+                            DynamicLegendHint("L2/R2", "Pages")
                         ),
                         "Enter Pane",
                         null
@@ -1723,14 +1760,19 @@ fun MainAppDeck(
                         tabs = shellState.tabs,
                         currentTab = shellState.currentTab,
                         inputMode = shellState.activeInputMode,
-                        pageBadgeText = (if (shellState.currentTab == KoreTab.ANDROID_APPS) androidAppsPageInfo else libraryConsolePageInfo)?.let { (cur, tot) -> "Page $cur / $tot" },
+                        pageBadgeText = if (shellState.currentTab == KoreTab.LOCAL_LIBRARY) {
+                            libraryConsolePageInfo?.let { (cur, tot) -> "Page $cur / $tot" }
+                        } else {
+                            null
+                        },
                         showSingleScreenUtilities = !isAnyDualCompanionVisible,
                         deviceQuickStatus = shellState.deviceQuickStatus,
                         batteryPercent = settingsState.hardwareTelemetry.batteryPercent,
                         isBatteryCharging = settingsState.hardwareTelemetry.isCharging,
+                        buttonLayout = settings.buttonLayout,
                         onSelectTab = selectTabCoordinated,
                         hasActiveDownloadsOrJobs = hasActiveDownloadsOrJobs,
-                        trailingActions = if (shellState.currentTab == KoreTab.HOME) {
+                        leadingActions = if (shellState.currentTab == KoreTab.HOME) {
                             {
                                 HomeTopBarActions(
                                     isSearchVisible = isHomeSearchBarVisible,
@@ -1786,6 +1828,8 @@ fun MainAppDeck(
                     deviceQuickStatus = shellState.deviceQuickStatus,
                     batteryPercent = settingsState.hardwareTelemetry.batteryPercent,
                     isBatteryCharging = settingsState.hardwareTelemetry.isCharging,
+                    telemetry = settingsState.hardwareTelemetry,
+                    buttonLayout = settings.buttonLayout,
                     isDualScreenActive = isDualScreenActive,
                     swapScreensActive = settings.swapPrimaryAndSecondaryScreens,
                     isSecondaryManuallySleeping = shellState.isSecondaryManuallySleeping,

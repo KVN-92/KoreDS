@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,6 +48,7 @@ import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.CloudEmerald
 import com.example.ui.theme.SlateElevated
 import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import java.io.File
 
@@ -76,6 +76,56 @@ internal fun SettingsInlineFeedbackBanner(
     }
 }
 
+@Composable
+private fun FolderPickerRow(
+    title: String,
+    badgeLabel: String,
+    buttonLabel: String,
+    buttonIcon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Default.FolderOpen,
+    isFocused: Boolean,
+    isSubFocused: Boolean = isFocused,
+    onPick: () -> Unit,
+    buttonTag: String,
+    extraContent: @Composable (() -> Unit)? = null
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = TextPrimary
+                )
+                SettingsStatusBadge(
+                    text = badgeLabel,
+                    accent = if (badgeLabel.equals("Not Selected", ignoreCase = true)) TextMuted else SettingsAccent,
+                    icon = buttonIcon
+                )
+            }
+            SettingsActionButton(
+                label = buttonLabel,
+                icon = buttonIcon,
+                style = SettingsActionButtonStyle.SECONDARY,
+                isSubFocused = isSubFocused,
+                onClick = onPick,
+                modifier = Modifier.testTag(buttonTag)
+            )
+        }
+        if (extraContent != null) {
+            extraContent()
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StorageSettingsCard(
@@ -88,11 +138,11 @@ internal fun StorageSettingsCard(
     useSecondaryRomsInput: Boolean,
     secondaryRomsInput: String,
     removableVolumes: List<String>,
-    onWorkspaceRootChange: (String) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onWorkspaceRootChange: (String) -> Unit,
     onToggleCustomRoms: (Boolean) -> Unit,
-    onCustomRomsChange: (String) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onCustomRomsChange: (String) -> Unit,
     onToggleCustomMedia: (Boolean) -> Unit,
-    onCustomMediaChange: (String) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onCustomMediaChange: (String) -> Unit,
     onToggleSecondaryRoms: (Boolean) -> Unit,
     onSecondaryRomsChange: (String) -> Unit,
     onBrowseWorkspaceRoot: () -> Unit,
@@ -104,17 +154,9 @@ internal fun StorageSettingsCard(
     onCreateMediaFolders: () -> Unit,
     onSaveAndScan: () -> Unit,
     inlineFeedback: InlineCardFeedback? = null,
-    onSetTextEditing: (Boolean) -> Unit = {}
+    @Suppress("UNUSED_PARAMETER") onSetTextEditing: (Boolean) -> Unit = {}
 ) {
     val navigator = LocalSettingsNavigator.current
-    val defaultRomsPreview = File(
-        workspaceRootInput.trim().ifBlank { "/storage/emulated/0/KoreDS" },
-        KoreWorkspaceManager.ROMS_DIR_NAME
-    ).path
-    val defaultMediaPreview = File(
-        workspaceRootInput.trim().ifBlank { "/storage/emulated/0/KoreDS" },
-        KoreWorkspaceManager.MEDIA_DIR_NAME
-    ).path
 
     SettingsCard(
         title = stringResource(R.string.settings_section_storage),
@@ -127,42 +169,21 @@ internal fun StorageSettingsCard(
             )
         }
     ) {
-        // Unified KoreDS Root Folder selector
-        SettingsRowContainer(
-            rowId = "workspace_root_input",
-            onSetTextEditing = onSetTextEditing
-        ) { _, _, focusRequester ->
-            OutlinedTextField(
-                value = workspaceRootInput,
-                onValueChange = onWorkspaceRootChange,
-                label = { Text(stringResource(R.string.settings_workspace_root_label)) },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .settingsNavigableTextField(
-                        rowId = "workspace_root_input",
-                        navigator = navigator,
-                        focusRequester = focusRequester,
-                        onSetTextEditing = onSetTextEditing
-                    )
-                    .testTag("settings_workspace_root_input")
-            )
-        }
-
+        // Unified KoreDS Root Folder picker (SAF only — zero raw directory paths)
         SideEffect {
             navigator?.registerAction("browse_workspace_root", 0, onBrowseWorkspaceRoot)
         }
         SettingsRowContainer(rowId = "browse_workspace_root") { isFocused, _, _ ->
-            SettingsActionButton(
-                label = stringResource(R.string.settings_browse_root),
-                icon = Icons.Default.FolderOpen,
-                style = SettingsActionButtonStyle.SECONDARY,
-                isSubFocused = isFocused,
-                onClick = {
+            FolderPickerRow(
+                title = stringResource(R.string.settings_workspace_root_label),
+                badgeLabel = KoreWorkspaceManager.formatFriendlyFolderBadge(workspaceRootInput),
+                buttonLabel = "Choose Folder",
+                isFocused = isFocused,
+                onPick = {
                     navigator?.focusRowById("browse_workspace_root")
                     onBrowseWorkspaceRoot()
                 },
-                modifier = Modifier.testTag("settings_browse_root_button")
+                buttonTag = "settings_browse_root_button"
             )
         }
 
@@ -185,18 +206,18 @@ internal fun StorageSettingsCard(
                     workspaceStatus.esdeMediaFoldersCount >= workspaceStatus.totalSupportedSystems
             )
             WorkspaceStatusChip(
-                label = "console_covers",
+                label = "Console Covers",
                 ready = workspaceStatus.coversDirReady
             )
             WorkspaceStatusChip(
-                label = "updates",
+                label = "Updates",
                 ready = workspaceStatus.updatesDirReady
             )
         }
 
         SettingsDivider()
 
-        // Three Dedicated ES-DE Folder Creation Buttons
+        // Three Dedicated Console Folder Creation Buttons
         SideEffect {
             navigator?.registerAction("create_esde_folders", 0, onCreateAllFolders)
             navigator?.registerAction("create_esde_folders", 1, onCreateRomFolders)
@@ -206,7 +227,7 @@ internal fun StorageSettingsCard(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SettingsSubsectionHeader(stringResource(R.string.settings_esde_create_title))
                 Text(
-                    text = "Creates missing ES-DE system folders (n3ds, nds, gba, dreamcast, megadrive, ps2…) and all 10 ES-DE media subfolders without overwriting existing files.",
+                    text = "Creates missing console folders and ES-DE media subfolders inside your workspace without overwriting existing files.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -260,7 +281,7 @@ internal fun StorageSettingsCard(
             subtitle = if (useCustomRomsInput) {
                 stringResource(R.string.settings_custom_roms_desc)
             } else {
-                "Default: $defaultRomsPreview"
+                "Using default ROMs folder in your KoreDS workspace"
             },
             checked = useCustomRomsInput,
             onCheckedChange = onToggleCustomRoms,
@@ -268,48 +289,28 @@ internal fun StorageSettingsCard(
         )
 
         if (useCustomRomsInput) {
-            SettingsRowContainer(
-                rowId = "custom_roms_input",
-                onSetTextEditing = onSetTextEditing
-            ) { _, _, focusRequester ->
-                OutlinedTextField(
-                    value = customRomsInput,
-                    onValueChange = onCustomRomsChange,
-                    label = { Text(stringResource(R.string.settings_root_path_label)) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .settingsNavigableTextField(
-                            rowId = "custom_roms_input",
-                            navigator = navigator,
-                            focusRequester = focusRequester,
-                            onSetTextEditing = onSetTextEditing
-                        )
-                        .testTag("settings_root_path_input")
-                )
-            }
             SideEffect {
                 navigator?.registerAction("browse_custom_roms", 0, onBrowseCustomRoms)
             }
             SettingsRowContainer(rowId = "browse_custom_roms") { isFocused, _, _ ->
-                SettingsActionButton(
-                    label = stringResource(R.string.settings_browse_roms),
-                    icon = Icons.Default.FolderOpen,
-                    style = SettingsActionButtonStyle.SECONDARY,
-                    isSubFocused = isFocused,
-                    onClick = {
+                FolderPickerRow(
+                    title = stringResource(R.string.settings_root_path_label),
+                    badgeLabel = KoreWorkspaceManager.formatFriendlyFolderBadge(customRomsInput),
+                    buttonLabel = "Choose Folder",
+                    isFocused = isFocused,
+                    onPick = {
                         navigator?.focusRowById("browse_custom_roms")
                         onBrowseCustomRoms()
                     },
-                    modifier = Modifier.testTag("settings_browse_roms_button")
+                    buttonTag = "settings_browse_roms_button"
                 )
             }
         }
 
-        // Optional Secondary microSD ROMs Path
+        // Optional Secondary microSD ROMs Folder
         SettingsFlatSwitchRow(
             rowId = "use_secondary_roms",
-            title = "Secondary microSD ROMs Path",
+            title = "Secondary microSD ROMs Folder",
             subtitle = "Index ROMs split across internal storage and a microSD card (safely skipped if unmounted).",
             checked = useSecondaryRomsInput,
             onCheckedChange = onToggleSecondaryRoms,
@@ -317,26 +318,6 @@ internal fun StorageSettingsCard(
         )
 
         if (useSecondaryRomsInput) {
-            SettingsRowContainer(
-                rowId = "secondary_roms_input",
-                onSetTextEditing = onSetTextEditing
-            ) { _, _, focusRequester ->
-                OutlinedTextField(
-                    value = secondaryRomsInput,
-                    onValueChange = onSecondaryRomsChange,
-                    label = { Text("Secondary ROMs Root (e.g. /storage/XXXX-XXXX/ROMs)") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .settingsNavigableTextField(
-                            rowId = "secondary_roms_input",
-                            navigator = navigator,
-                            focusRequester = focusRequester,
-                            onSetTextEditing = onSetTextEditing
-                        )
-                        .testTag("settings_secondary_roms_input")
-                )
-            }
             SideEffect {
                 navigator?.registerAction("browse_secondary_roms", 0, onBrowseSecondaryRoms)
                 removableVolumes.forEachIndexed { idx, volPath ->
@@ -347,35 +328,41 @@ internal fun StorageSettingsCard(
                 }
             }
             SettingsRowContainer(rowId = "browse_secondary_roms") { isFocused, subIdx, _ ->
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    SettingsActionButton(
-                        label = "Browse microSD",
-                        icon = Icons.Default.SdStorage,
-                        style = SettingsActionButtonStyle.SECONDARY,
-                        isSubFocused = isFocused && subIdx == 0,
-                        onClick = {
-                            navigator?.focusRowById("browse_secondary_roms")
-                            onBrowseSecondaryRoms()
-                        },
-                        modifier = Modifier.testTag("settings_browse_secondary_roms_button")
-                    )
-                    removableVolumes.forEachIndexed { idx, volPath ->
-                        val candidate = File(volPath, "ROMs").path
-                        SettingsOptionPill(
-                            label = File(volPath).name + "/ROMs",
-                            selected = secondaryRomsInput.equals(candidate, ignoreCase = true),
-                            isSubFocused = isFocused && subIdx == idx + 1,
-                            leadingIcon = Icons.Default.SdStorage,
-                            onClick = {
-                                navigator?.focusRowById("browse_secondary_roms")
-                                onSecondaryRomsChange(candidate)
+                FolderPickerRow(
+                    title = "Secondary ROMs Folder",
+                    badgeLabel = KoreWorkspaceManager.formatFriendlyFolderBadge(secondaryRomsInput),
+                    buttonLabel = "Choose Folder",
+                    buttonIcon = Icons.Default.SdStorage,
+                    isFocused = isFocused,
+                    isSubFocused = isFocused && subIdx == 0,
+                    onPick = {
+                        navigator?.focusRowById("browse_secondary_roms")
+                        onBrowseSecondaryRoms()
+                    },
+                    buttonTag = "settings_browse_secondary_roms_button",
+                    extraContent = if (removableVolumes.isNotEmpty()) {
+                        {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                removableVolumes.forEachIndexed { idx, volPath ->
+                                    val candidate = File(volPath, "ROMs").path
+                                    SettingsOptionPill(
+                                        label = "SD Card ${idx + 1}",
+                                        selected = secondaryRomsInput.equals(candidate, ignoreCase = true),
+                                        isSubFocused = isFocused && subIdx == idx + 1,
+                                        leadingIcon = Icons.Default.SdStorage,
+                                        onClick = {
+                                            navigator?.focusRowById("browse_secondary_roms")
+                                            onSecondaryRomsChange(candidate)
+                                        }
+                                    )
+                                }
                             }
-                        )
-                    }
-                }
+                        }
+                    } else null
+                )
             }
         }
 
@@ -386,7 +373,7 @@ internal fun StorageSettingsCard(
             subtitle = if (useCustomMediaInput) {
                 stringResource(R.string.settings_custom_media_desc)
             } else {
-                "Default: $defaultMediaPreview"
+                "Using default Media folder in your KoreDS workspace"
             },
             checked = useCustomMediaInput,
             onCheckedChange = onToggleCustomMedia,
@@ -394,40 +381,20 @@ internal fun StorageSettingsCard(
         )
 
         if (useCustomMediaInput) {
-            SettingsRowContainer(
-                rowId = "custom_media_input",
-                onSetTextEditing = onSetTextEditing
-            ) { _, _, focusRequester ->
-                OutlinedTextField(
-                    value = customMediaInput,
-                    onValueChange = onCustomMediaChange,
-                    label = { Text(stringResource(R.string.settings_media_path_label)) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .settingsNavigableTextField(
-                            rowId = "custom_media_input",
-                            navigator = navigator,
-                            focusRequester = focusRequester,
-                            onSetTextEditing = onSetTextEditing
-                        )
-                        .testTag("settings_media_path_input")
-                )
-            }
             SideEffect {
                 navigator?.registerAction("browse_custom_media", 0, onBrowseCustomMedia)
             }
             SettingsRowContainer(rowId = "browse_custom_media") { isFocused, _, _ ->
-                SettingsActionButton(
-                    label = stringResource(R.string.settings_browse_media),
-                    icon = Icons.Default.FolderOpen,
-                    style = SettingsActionButtonStyle.SECONDARY,
-                    isSubFocused = isFocused,
-                    onClick = {
+                FolderPickerRow(
+                    title = stringResource(R.string.settings_media_path_label),
+                    badgeLabel = KoreWorkspaceManager.formatFriendlyFolderBadge(customMediaInput),
+                    buttonLabel = "Choose Folder",
+                    isFocused = isFocused,
+                    onPick = {
                         navigator?.focusRowById("browse_custom_media")
                         onBrowseCustomMedia()
                     },
-                    modifier = Modifier.testTag("settings_browse_media_button")
+                    buttonTag = "settings_browse_media_button"
                 )
             }
         }
@@ -489,7 +456,7 @@ internal fun ScraperSettingsCard(
 
     SettingsCard(
         title = stringResource(R.string.settings_section_scraper),
-        subtitle = "4-way parallel Libretro scraper • Saves box art & title screens offline inside downloaded_media/<system>/covers & titlescreens (ES-DE standard).",
+        subtitle = "4-way parallel Libretro scraper • Saves box art & title screens offline inside your selected Media folder (ES-DE standard).",
         icon = {
             Icon(
                 Icons.Default.ImageSearch,
@@ -571,7 +538,7 @@ internal fun ScraperSettingsCard(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BackupAndConfigHubCard(
-    workspaceRootPath: String,
+    @Suppress("UNUSED_PARAMETER") workspaceRootPath: String,
     onExportFullBackup: () -> Unit,
     onPrepareFullBackupRestore: () -> Unit,
     onExportEmulatorConfig: () -> Unit,
@@ -588,7 +555,7 @@ internal fun BackupAndConfigHubCard(
 
     SettingsCard(
         title = "Backup & Portable Config Hub",
-        subtitle = "Export or restore all non-secret settings, Favorites, Custom Collections, playtime, custom titles, and emulator rules to $workspaceRootPath/koreds_backup.json (API keys & tokens are excluded).",
+        subtitle = "Export or restore all non-secret settings, Favorites, Custom Collections, playtime, custom titles, and emulator rules inside your KoreDS workspace (API keys & tokens are excluded).",
         icon = {
             Icon(
                 Icons.Default.Backup,

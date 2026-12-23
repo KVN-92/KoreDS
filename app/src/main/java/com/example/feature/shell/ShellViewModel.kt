@@ -684,14 +684,9 @@ class ShellViewModel(
         } else if (!_showEmulatorManager.value) {
             _settingsFocusZone.value = SettingsFocusZone.CATEGORY_RAIL
         }
-        if (tab != KoreTab.LOCAL_LIBRARY &&
-            tab != KoreTab.HOME &&
-            tab != KoreTab.CLOUD_LIBRARY &&
-            tab != KoreTab.RETRO_ACHIEVEMENTS &&
-            _isCompanionSearchEditing.value
-        ) {
-            _isCompanionSearchEditing.value = false
-        }
+        _isCompanionSearchEditing.value = false
+        _focusSearchRequestTick.value = 0
+        _quickActionBarRequestTick.value = 0
         if (tab != KoreTab.ANDROID_APPS && tab != KoreTab.HOME) {
             _highlightedAndroidPackage.value = null
         }
@@ -702,6 +697,12 @@ class ShellViewModel(
         if (tab == KoreTab.SETTINGS) {
             onEnteringSettings()
         }
+    }
+
+    fun clearAllTextEditing() {
+        _isSettingsTextEditing.value = false
+        _isCompanionSearchEditing.value = false
+        onUserActivityForCornerPrompts()
     }
 
     fun selectSettingsCategory(category: SettingsCategory) {
@@ -756,6 +757,8 @@ class ShellViewModel(
     }
 
     fun openEmulatorManager(initialSlug: String? = null) {
+        _focusSearchRequestTick.value = 0
+        _quickActionBarRequestTick.value = 0
         _currentTab.value = KoreTab.SETTINGS
         _activeSettingsCategory.value = SettingsCategory.EMULATORS
         _settingsFocusZone.value = SettingsFocusZone.CATEGORY_CONTENT
@@ -767,6 +770,8 @@ class ShellViewModel(
 
     fun closeEmulatorManager() {
         emulatorManagerSubBackHandler = null
+        _focusSearchRequestTick.value = 0
+        _quickActionBarRequestTick.value = 0
         _showEmulatorManager.value = false
         _activeSettingsCategory.value = SettingsCategory.EMULATORS
         _settingsFocusZone.value = SettingsFocusZone.CATEGORY_CONTENT

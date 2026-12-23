@@ -67,6 +67,7 @@ internal fun DisplayInputSettingsCard(
     settings: UserSettings,
     isDualScreenModeActive: Boolean,
     supportedRefreshRatesLabel: String,
+    onSetPerPageThemesEnabled: (Boolean) -> Unit = {},
     onSetOsThemeAccent: (OsThemeAccent) -> Unit = {},
     onSetAtmosphericBackdropEnabled: (Boolean) -> Unit = {},
     onSetReduceMotion: (Boolean) -> Unit = {},
@@ -241,6 +242,23 @@ internal fun DisplayInputSettingsCard(
         // Console OS Appearance
         SettingsSubsectionHeader("Console OS Appearance")
 
+        SettingsFlatSwitchRow(
+            rowId = "per_page_themes",
+            title = "Per-Page Colored Themes",
+            subtitle = "Gives each page its own unique colored accent across both primary and companion screens.",
+            checked = settings.perPageThemesEnabled,
+            onCheckedChange = onSetPerPageThemesEnabled,
+            switchTestTag = "settings_per_page_themes_switch",
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Default.Palette,
+                    contentDescription = null,
+                    tint = SettingsAccent,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+        )
+
         SettingsRowContainer(rowId = "os_theme_accent") { isFocused, _, _ ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -260,7 +278,7 @@ internal fun DisplayInputSettingsCard(
                             color = TextPrimary
                         )
                         Text(
-                            text = "Unifies focus halos, active tabs, switches, Quick Settings, and Companion chrome.",
+                            text = "Global accent color used when Per-Page Colored Themes is turned off.",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -574,11 +592,18 @@ internal fun ControllerAudioSettingsCard(
     ) {
         SettingsRowContainer(rowId = "button_layout") { isFocused, _, _ ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = stringResource(R.string.settings_button_layout_title),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = TextPrimary
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_button_layout_title),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "Selecting Nintendo or AYN automatically swaps physical A/B signals for Confirm and Cancel.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -592,6 +617,16 @@ internal fun ControllerAudioSettingsCard(
                             onSetButtonLayout(FaceButtonLayout.NINTENDO)
                         },
                         modifier = Modifier.testTag("button_layout_nintendo")
+                    )
+                    SettingsOptionPill(
+                        label = stringResource(R.string.settings_button_ayn),
+                        selected = settings.buttonLayout == FaceButtonLayout.AYN,
+                        isSubFocused = isFocused && settings.buttonLayout == FaceButtonLayout.AYN,
+                        onClick = {
+                            navigator?.focusRowById("button_layout")
+                            onSetButtonLayout(FaceButtonLayout.AYN)
+                        },
+                        modifier = Modifier.testTag("button_layout_ayn")
                     )
                     SettingsOptionPill(
                         label = stringResource(R.string.settings_button_xbox),
@@ -786,7 +821,7 @@ internal fun ControllerAudioSettingsCard(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             SettingsSubsectionHeader("Controller Shortcuts")
             Text(
-                text = "• LB / RB: Switch Pages & Top Pills   • L2 / R2: A–Z Jump / Android Page / Emulator Filter\n• Tap Y: Search   • Hold Y (400ms): Favorite Game / Pin App\n• Tap X: Context Action (Collections / Scan / Sort / Hide / Sync / Clear / Reset)   • Hold X: Swap Screens\n• Tap START: Quick Settings Blade   • Hold START: Game Quick Actions / Page Tools   • SELECT: Randomizer",
+                text = "• L2 / R2 (LT / RT): Switch Top-Level Pages   • L1 / R1: Sub-Tabs / Filters / A–Z Jump / Fast Scroll\n• Tap Y: Search   • Hold Y (400ms): Favorite Game / Pin App\n• Tap X: Context Action (Collections / Scan / Sort / Hide / Sync / Clear / Reset)   • Hold X: Swap Screens\n• Tap START: Quick Settings Blade   • Hold START: Game Quick Actions / Page Tools   • SELECT: Randomizer",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary
             )

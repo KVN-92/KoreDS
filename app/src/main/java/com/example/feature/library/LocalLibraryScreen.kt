@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -146,11 +147,19 @@ fun LocalLibraryScreen(
     onActivateTopShelfItem: (Int) -> Unit = {},
     onConsolePageInfoChanged: (Int, Int) -> Unit = { _, _ -> },
     onCornerOverlapChanged: (Boolean, Boolean) -> Unit = { _, _ -> },
-    onSetTextEditing: (Boolean) -> Unit = {}
+    onSetTextEditing: (Boolean) -> Unit = {},
+    onInlineModalChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     var singleGameEmulatorPicker by remember { mutableStateOf<GameEntity?>(null) }
     var pendingCoverSlug by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(singleGameEmulatorPicker != null) {
+        onInlineModalChanged(singleGameEmulatorPicker != null)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onInlineModalChanged(false) }
+    }
 
     val storagePermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -300,7 +309,8 @@ fun LocalLibraryScreen(
                         onGameFocused = onGameFocused,
                         onLaunchGame = onLaunchGame,
                         onDismissPendingPrompt = onDismissPendingPrompt,
-                        onInstallDetectedApk = onInstallDetectedApk
+                        onInstallDetectedApk = onInstallDetectedApk,
+                        onSetTextEditing = onSetTextEditing
                     )
                 } else {
                     GamePosterGrid(
@@ -350,7 +360,8 @@ fun LocalLibraryScreen(
                         onBatchSetHidden = onBatchSetHidden,
                         onBatchAddToCollection = onBatchAddToCollection,
                         onOpenCollectionsManager = onOpenCollectionsManager,
-                        onCornerOverlapChanged = onCornerOverlapChanged
+                        onCornerOverlapChanged = onCornerOverlapChanged,
+                        onSetTextEditing = onSetTextEditing
                     )
                 }
             }

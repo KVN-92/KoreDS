@@ -57,6 +57,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -197,7 +198,8 @@ internal fun ConsoleFolderGrid(
     onGameFocused: (GameEntity) -> Unit,
     onLaunchGame: (GameEntity) -> Unit,
     onDismissPendingPrompt: () -> Unit,
-    onInstallDetectedApk: (String) -> Unit
+    onInstallDetectedApk: (String) -> Unit,
+    onSetTextEditing: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val searchFocusRequester = remember { FocusRequester() }
@@ -213,6 +215,7 @@ internal fun ConsoleFolderGrid(
 
     DisposableEffect(Unit) {
         onDispose {
+            onSetTextEditing(false)
             onCornerOverlapChanged(false, false)
         }
     }
@@ -225,8 +228,10 @@ internal fun ConsoleFolderGrid(
     }
 
     // Y button / Search shortcut -> toggle expandable search bar (or trigger Voice Search in Dual-Screen mode)
+    var lastHandledSearchTick by remember { mutableIntStateOf(focusSearchRequestTick) }
     LaunchedEffect(focusSearchRequestTick) {
-        if (focusSearchRequestTick > 0) {
+        if (focusSearchRequestTick > lastHandledSearchTick) {
+            lastHandledSearchTick = focusSearchRequestTick
             if (!isDualCompanionVisible) {
                 isSearchExpanded = true
                 runCatching { searchFocusRequester.requestFocus() }
@@ -268,11 +273,15 @@ internal fun ConsoleFolderGrid(
             onToggleSearchExpanded = {
                 val next = !(isSearchExpanded || searchQuery.isNotBlank())
                 isSearchExpanded = next
-                if (!next) onSearchQueryChanged("")
+                if (!next) {
+                    onSearchQueryChanged("")
+                    onSetTextEditing(false)
+                }
             },
             onCloseSearch = {
                 isSearchExpanded = false
                 onSearchQueryChanged("")
+                onSetTextEditing(false)
             },
             voiceSearchState = voiceSearchState,
             scrapeProgress = scrapeProgress,
@@ -282,7 +291,8 @@ internal fun ConsoleFolderGrid(
             onVoiceSearchClick = onVoiceSearchClick,
             onScanFolders = onScanFolders,
             onScrapeAll = onScrapeAll,
-            onCancelScrape = onCancelScrape
+            onCancelScrape = onCancelScrape,
+            onSetTextEditing = onSetTextEditing
         )
         Spacer(modifier = Modifier.height(6.dp))
     }
@@ -828,7 +838,8 @@ private fun SingleScreenConsoleToolbar(
     onVoiceSearchClick: () -> Unit,
     onScanFolders: () -> Unit,
     onScrapeAll: () -> Unit,
-    onCancelScrape: () -> Unit
+    onCancelScrape: () -> Unit,
+    onSetTextEditing: (Boolean) -> Unit = {}
 ) {
     val isListening = voiceSearchState is VoiceSearchState.Listening
     val osAccent = com.example.ui.theme.LocalKoreOsTheme.current.accent
@@ -966,6 +977,7 @@ private fun SingleScreenConsoleToolbar(
             onClose = onCloseSearch,
             focusRequester = searchFocusRequester,
             inputTestTag = "local_search_input",
+            onTextEditingChanged = onSetTextEditing,
             showVoiceButton = true,
             isVoiceListening = isListening,
             onVoiceSearchClick = onVoiceSearchClick,

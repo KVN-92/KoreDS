@@ -129,7 +129,6 @@ fun ConsoleFolderCard(
     val active = isFocused || isHighlighted
     val cardShape = MaterialTheme.shapes.medium
     val accent = consoleAccentColor(item.system.accentColorHex)
-    val esdeFolder = ConsoleCatalog.esdeFolderNameFor(item.system.slug)
     val coverRequest = remember(item.customCoverUri) {
         item.customCoverUri?.takeIf { it.isNotBlank() }?.let { uri ->
             ImageRequest.Builder(context)
@@ -275,9 +274,9 @@ fun ConsoleFolderCard(
 
                 Column {
                     val subtitleLabel = when {
-                        item.system.isDualScreenNative -> "2X SCREEN • /$esdeFolder/"
+                        item.system.isDualScreenNative -> "2X SCREEN • ${item.system.manufacturer.uppercase(Locale.US)}"
                         item.system.isVirtualAndroid -> "ANDROID APPS"
-                        else -> "${item.system.manufacturer.uppercase(Locale.US)} • /$esdeFolder/"
+                        else -> item.system.manufacturer.uppercase(Locale.US)
                     }
                     Text(
                         text = subtitleLabel,
@@ -553,7 +552,7 @@ private fun CornerBadgePill(
 
 val CornerPromptTargetAlphaKey = SemanticsPropertyKey<Float>("CornerPromptTargetAlpha")
 
-private val LeftCornerKeyLabels = setOf("L2/R2", "SELECT", "START", "L1/R1", "LB/RB")
+private val LeftCornerKeyLabels = setOf("L2/R2", "LT/RT", "SELECT", "START", "L1/R1", "LB/RB")
 
 /**
  * Slim (28.dp) translucent frosted bottom console prompt bar.
@@ -574,14 +573,22 @@ fun FloatingCornerPromptsOverlay(
     backActionLabel: String? = null
 ) {
     val defaultConfirm = stringResource(R.string.legend_confirm)
-    val confirmKey = if (buttonLayout == FaceButtonLayout.XBOX) "A" else "A"
-    val backKey = if (buttonLayout == FaceButtonLayout.XBOX) "B" else "B"
+    val confirmKey = "A"
+    val backKey = "B"
     val osAccent = com.example.ui.theme.LocalKoreOsTheme.current.accent
 
-    val leftHints = remember(extraHints) {
-        extraHints.filter { it.keyLabel.uppercase(Locale.US) in LeftCornerKeyLabels }
+    val leftHints = remember(extraHints, buttonLayout) {
+        extraHints
+            .filter { it.keyLabel.uppercase(Locale.US) in LeftCornerKeyLabels }
+            .map { hint ->
+                if (buttonLayout == FaceButtonLayout.XBOX && hint.keyLabel.equals("L2/R2", ignoreCase = true)) {
+                    hint.copy(keyLabel = "LT/RT")
+                } else {
+                    hint
+                }
+            }
     }
-    val rightHints = remember(extraHints, confirmActionLabel, backActionLabel, defaultConfirm, confirmKey, backKey) {
+    val rightHints = remember(extraHints, confirmActionLabel, backActionLabel, defaultConfirm, confirmKey, backKey, buttonLayout) {
         buildList {
             add(
                 com.example.feature.emulator.DynamicLegendHint(
@@ -600,13 +607,14 @@ fun FloatingCornerPromptsOverlay(
             extraHints
                 .filterNot { it.keyLabel.uppercase(Locale.US) in LeftCornerKeyLabels }
                 .forEach { hint ->
-                    val mappedKey = when (buttonLayout) {
-                        FaceButtonLayout.XBOX -> when (hint.keyLabel.uppercase(Locale.US)) {
+                    val mappedKey = if (buttonLayout.isNintendoLike) {
+                        hint.keyLabel
+                    } else {
+                        when (hint.keyLabel.uppercase(Locale.US)) {
                             "X" -> "Y"
                             "Y" -> "X"
                             else -> hint.keyLabel
                         }
-                        FaceButtonLayout.NINTENDO -> hint.keyLabel
                     }
                     add(hint.copy(keyLabel = mappedKey))
                 }

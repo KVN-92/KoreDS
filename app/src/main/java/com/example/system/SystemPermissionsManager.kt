@@ -11,6 +11,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
@@ -67,7 +69,8 @@ data class DeviceQuickStatus(
     val mediaVolumePercent: Int = 50,
     val isMediaMuted: Boolean = false,
     val connectedBluetoothDevices: List<BluetoothDeviceBrief> = emptyList(),
-    val isGamingDndActive: Boolean = false
+    val isGamingDndActive: Boolean = false,
+    val isWifiConnected: Boolean = false
 )
 
 class SystemPermissionsManager(private val context: Context) {
@@ -358,13 +361,22 @@ class SystemPermissionsManager(private val context: Context) {
         }.getOrDefault(readMediaVolumePercent() to isMediaMuted())
     }
 
+    fun isWifiConnected(): Boolean = runCatching {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val activeNetwork = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(activeNetwork) ?: return false
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    }.getOrDefault(false)
+
     fun readQuickStatus(): DeviceQuickStatus {
         return DeviceQuickStatus(
             brightnessLevel = readSystemBrightness(),
             mediaVolumePercent = readMediaVolumePercent(),
             isMediaMuted = isMediaMuted(),
             connectedBluetoothDevices = readConnectedBluetoothDevices(),
-            isGamingDndActive = gamingDndEngaged
+            isGamingDndActive = gamingDndEngaged,
+            isWifiConnected = isWifiConnected()
         )
     }
 

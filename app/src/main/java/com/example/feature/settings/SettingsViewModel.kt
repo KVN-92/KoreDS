@@ -81,7 +81,9 @@ fun defaultUserSettings(): UserSettings = UserSettings(
     workspaceRootPath = "/storage/emulated/0/KoreDS",
     useCustomRomsPath = false,
     useCustomMediaPath = false,
-    customMediaPath = "/storage/emulated/0/KoreDS/downloaded_media"
+    customMediaPath = "/storage/emulated/0/KoreDS/downloaded_media",
+    swapPhysicalAbSignals = true,
+    perPageThemesEnabled = true
 )
 
 /**
@@ -616,6 +618,10 @@ class SettingsViewModel(
 
     fun setButtonLayout(layout: FaceButtonLayout) {
         viewModelScope.launch { preferences.setButtonLayout(layout) }
+    }
+
+    fun setPerPageThemesEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferences.setPerPageThemesEnabled(enabled) }
     }
 
     fun setFocusHaptics(enabled: Boolean) {

@@ -760,12 +760,15 @@ class CoreUpgradesUnitTest {
             raApiKey = ""
         )
         assertTrue("Immersion Mode must default to ON", defaults.immersiveMode)
-        assertFalse("Swap Physical A/B Signals must default to OFF", defaults.swapPhysicalAbSignals)
+        assertTrue("Swap Physical A/B Signals must default to ON for Nintendo layout", defaults.swapPhysicalAbSignals)
         assertEquals(FaceButtonLayout.NINTENDO, defaults.buttonLayout)
+        assertTrue(FaceButtonLayout.NINTENDO.isNintendoLike)
+        assertTrue(FaceButtonLayout.AYN.isNintendoLike)
+        assertFalse(FaceButtonLayout.XBOX.isNintendoLike)
         assertEquals("KVN-92/KoreDS", defaults.githubRepo)
         assertTrue("GitHub updates must be configured by default", defaults.isGitHubUpdatesConfigured)
 
-        val custom = defaults.copy(immersiveMode = false, swapPhysicalAbSignals = true)
+        val custom = defaults.copy(immersiveMode = false, swapPhysicalAbSignals = false)
         val json = FullBackupCodec.serialize(
             settings = custom,
             consoleOverrides = emptyList(),
@@ -776,35 +779,122 @@ class CoreUpgradesUnitTest {
         )
         val restored = requireNotNull(FullBackupCodec.deserialize(json))
         assertFalse(restored.settings.immersiveMode)
-        assertTrue(restored.settings.swapPhysicalAbSignals)
+        assertFalse(restored.settings.swapPhysicalAbSignals)
     }
 
     @Test
-    fun androidAppsGridMath_paginates32Per8x4PageAndCrossesPagesOnHorizontalDpadAndTriggers() {
-        assertEquals(8, AndroidAppsGridMath.COLS)
-        assertEquals(4, AndroidAppsGridMath.ROWS)
-        assertEquals(32, AndroidAppsGridMath.PAGE_SIZE)
-        assertEquals(1, AndroidAppsGridMath.pageCount(0))
-        assertEquals(1, AndroidAppsGridMath.pageCount(32))
-        assertEquals(2, AndroidAppsGridMath.pageCount(33))
-        assertEquals(2, AndroidAppsGridMath.pageCount(37))
+    fun androidAppsGridMath_builds6x3AlphabeticalSectionsAndNavigatesRail() {
+        assertEquals(6, AndroidAppsGridMath.COLS)
+        assertEquals(3, AndroidAppsGridMath.ROWS)
+        assertEquals(18, AndroidAppsGridMath.PAGE_SIZE)
+        assertEquals('#', AndroidAppsGridMath.letterForLabel("1Password"))
+        assertEquals('A', AndroidAppsGridMath.letterForLabel("alpha"))
+        assertEquals('Z', AndroidAppsGridMath.letterForLabel("Zelda"))
 
-        // 37 apps => Page 0 has 32 (indices 0..31), Page 1 has 5 (indices 32..36 -> row 0 cols 0..4)
-        // Row 0, Col 7 (index 7) + MOVE_RIGHT -> crosses onto Page 1 Row 0 Col 0 (index 32)
-        assertEquals(32, AndroidAppsGridMath.moveFocus(currentIndex = 7, totalItems = 37, event = GridNavEvent.MOVE_RIGHT))
-        // Row 0, Col 0 on Page 1 (index 32) + MOVE_LEFT -> crosses back onto Page 0 Row 0 Col 7 (index 7)
-        assertEquals(7, AndroidAppsGridMath.moveFocus(currentIndex = 32, totalItems = 37, event = GridNavEvent.MOVE_LEFT))
+        val apps = (0 until 7).map { i ->
+            com.example.data.scanner.InstalledAppInfo(packageName = "pkg.a$i", label = "App ${i + 1}")
+        } + listOf(
+            com.example.data.scanner.InstalledAppInfo(packageName = "pkg.d1", label = "Dolphin"),
+            com.example.data.scanner.InstalledAppInfo(packageName = "pkg.m1", label = "Music")
+        )
+        val sections = AndroidAppsGridMath.buildSections(apps)
+        assertEquals(listOf('A', 'D', 'M'), sections.map { it.letter })
 
-        // Row 2, Col 7 (index 23) + MOVE_RIGHT -> Page 1 only has 1 row (32..36), so lands cleanly at Col 0 of that row (32)
-        assertEquals(32, AndroidAppsGridMath.moveFocus(currentIndex = 23, totalItems = 37, event = GridNavEvent.MOVE_RIGHT))
+        // Right edge of row 0 (col 5 = index 5) enters the # A-Z rail on letter A
+        val enterRail = AndroidAppsGridMath.moveGridFocus(
+            state = com.example.feature.androidapps.AndroidAppsFocusState(appIndex = 5, isOnRail = false, railLetter = 'A'),
+            sections = sections,
+            event = GridNavEvent.MOVE_RIGHT
+        )
+        assertTrue(enterRail.isOnRail)
+        assertEquals('A', enterRail.railLetter)
 
-        // Vertical step within 8x4 page: index 2 (row 0 col 2) + MOVE_DOWN -> index 10 (row 1 col 2)
-        assertEquals(10, AndroidAppsGridMath.moveFocus(currentIndex = 2, totalItems = 37, event = GridNavEvent.MOVE_DOWN))
-        assertEquals(2, AndroidAppsGridMath.moveFocus(currentIndex = 10, totalItems = 37, event = GridNavEvent.MOVE_UP))
+        // Down on rail skips empty letters (B, C) and lands on D, live-scrolling to D's first app (index 7)
+        val railDown = AndroidAppsGridMath.moveGridFocus(enterRail, sections, GridNavEvent.MOVE_DOWN)
+        assertTrue(railDown.isOnRail)
+        assertEquals('D', railDown.railLetter)
+        assertEquals(7, railDown.appIndex)
 
-        // Trigger/page step: index 3 (page 0 slot 3) + PAGE_DOWN -> index 35 (page 1 slot 3)
-        assertEquals(35, AndroidAppsGridMath.moveFocus(currentIndex = 3, totalItems = 37, event = GridNavEvent.PAGE_DOWN))
-        assertEquals(3, AndroidAppsGridMath.moveFocus(currentIndex = 35, totalItems = 37, event = GridNavEvent.PAGE_UP))
+        // Left from rail exits onto the first app of letter D
+        val exitRail = AndroidAppsGridMath.moveGridFocus(railDown, sections, GridNavEvent.MOVE_LEFT)
+        assertFalse(exitRail.isOnRail)
+        assertEquals(7, exitRail.appIndex)
+        assertEquals('D', exitRail.railLetter)
+    }
+
+    @Test
+    fun koreWorkspaceManager_formatsFriendlyFolderBadgesWithoutRawPaths() {
+        val internal = com.example.core.storage.KoreWorkspaceManager.formatFriendlyFolderBadge("/storage/emulated/0/KoreDS")
+        assertFalse("Badge must not expose /storage/", internal.contains("/storage/"))
+        assertTrue(internal.contains("KoreDS"))
+        assertEquals("Not Selected", com.example.core.storage.KoreWorkspaceManager.formatFriendlyFolderBadge(""))
+    }
+
+    @Test
+    fun controllerInputRouter_alwaysReleasesDpadAndTriggerLatchesOnActionUp() {
+        var dpadReleased: NavDirection? = null
+        var triggerReleased: Pair<Boolean, Boolean>? = null
+
+        ControllerInputRouter.routeKeyEvent(
+            keyCode = KeyEvent.KEYCODE_DPAD_RIGHT,
+            action = KeyEvent.ACTION_UP,
+            repeatCount = 0,
+            currentTab = KoreTab.HOME,
+            isPadTestCapturing = false,
+            isTextEditing = true,
+            buttonLayout = FaceButtonLayout.AYN,
+            onPadTestKey = { _, _ -> },
+            onCycleTab = {},
+            onBackAction = { false },
+            isGridNavLocked = false,
+            onGridDpadUp = { dpadReleased = it }
+        )
+        assertEquals(NavDirection.RIGHT, dpadReleased)
+
+        ControllerInputRouter.routeKeyEvent(
+            keyCode = KeyEvent.KEYCODE_BUTTON_R2,
+            action = KeyEvent.ACTION_UP,
+            repeatCount = 0,
+            currentTab = KoreTab.HOME,
+            isPadTestCapturing = false,
+            isTextEditing = true,
+            buttonLayout = FaceButtonLayout.AYN,
+            onPadTestKey = { _, _ -> },
+            onCycleTab = {},
+            onBackAction = { false },
+            isQuickBladeOpen = true,
+            onTriggerKey = { isLeft, isDown -> triggerReleased = isLeft to isDown }
+        )
+        assertEquals(false to false, triggerReleased)
+    }
+
+    @Test
+    fun controllerMotionEngine_resetDirectionalHoldsPreservesCompositeTriggerLatch() {
+        var nowMs = 10_000L
+        var l2Count = 0
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val engine = ControllerMotionEngine(
+                scope = scope,
+                onDirectionalStep = {},
+                onTriggerL2 = { l2Count++ },
+                onTriggerR2 = {},
+                onRightStickCompanionScroll = {},
+                onRightStickPage = {},
+                clockMs = { nowMs }
+            )
+            // Digital L2 fires and calls resetDirectionalHolds() inside handleTopLevelPageSwitch
+            engine.onDigitalTrigger(isLeft = true, isDown = true)
+            assertEquals(1, l2Count)
+            engine.resetDirectionalHolds()
+
+            // Hall analog trigger arriving 6ms later must stay suppressed (single page switch)
+            nowMs += 6L
+            engine.onAxesChanged(0f, 0f, 0f, 0f, 0.85f, 0f, 0f, 0f, 0.25f, true, false, true)
+            assertEquals("resetDirectionalHolds must preserve composite L2 latch", 1, l2Count)
+        } finally {
+            scope.cancel()
+        }
     }
 
     private fun sampleGame(

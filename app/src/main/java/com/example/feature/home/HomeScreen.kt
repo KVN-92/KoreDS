@@ -344,8 +344,10 @@ fun HomeScreen(
         }
     }
 
+    var lastHandledSearchTick by remember { mutableIntStateOf(focusSearchRequestTick) }
     LaunchedEffect(focusSearchRequestTick) {
-        if (focusSearchRequestTick > 0) {
+        if (focusSearchRequestTick > lastHandledSearchTick) {
+            lastHandledSearchTick = focusSearchRequestTick
             setSearchBarVisible(true)
             onSetTextEditing(true)
             runCatching { searchFocusRequester.requestFocus() }

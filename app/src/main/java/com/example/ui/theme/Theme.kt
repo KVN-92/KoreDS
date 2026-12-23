@@ -1,5 +1,7 @@
 package com.example.ui.theme
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -7,18 +9,31 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.example.core.plugins.KoreTab
 import com.example.data.local.OsThemeAccent
+
+fun accentColorForTab(tab: KoreTab): Color = when (tab) {
+    KoreTab.HOME -> Color(0xFF00E5FF)               // Electric Cyan
+    KoreTab.LOCAL_LIBRARY -> Color(0xFF818CF8)      // Royal Indigo
+    KoreTab.ANDROID_APPS -> Color(0xFF10B981)       // Vivid Emerald
+    KoreTab.CLOUD_LIBRARY -> Color(0xFF38BDF8)      // Sky Blue
+    KoreTab.RETRO_ACHIEVEMENTS -> Color(0xFFFFB800) // Hardcore Gold
+    KoreTab.DOWNLOADS -> Color(0xFFFF7849)          // Coral / Warm Orange
+    KoreTab.SETTINGS -> Color(0xFFC084FC)           // Soft Lavender
+}
 
 @Immutable
 data class KoreOsThemeConfig(
     val accent: Color = KoreCyan,
     val accentId: OsThemeAccent = OsThemeAccent.CYAN,
     val atmosphericBackdrop: Boolean = true,
-    val reduceMotion: Boolean = false
+    val reduceMotion: Boolean = false,
+    val perPageThemesEnabled: Boolean = true
 )
 
 val LocalKoreOsTheme = staticCompositionLocalOf { KoreOsThemeConfig() }
@@ -40,10 +55,23 @@ fun KoreDSTheme(
     osAccent: OsThemeAccent = OsThemeAccent.CYAN,
     atmosphericBackdrop: Boolean = true,
     reduceMotion: Boolean = false,
+    activeTab: KoreTab? = null,
+    perPageThemesEnabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val accentColor = remember(osAccent) { Color(osAccent.colorHex) }
-    val colorScheme = remember(osAccent, accentColor) {
+    val targetAccent = remember(osAccent, activeTab, perPageThemesEnabled) {
+        if (perPageThemesEnabled && activeTab != null) {
+            accentColorForTab(activeTab)
+        } else {
+            Color(osAccent.colorHex)
+        }
+    }
+    val accentColor by animateColorAsState(
+        targetValue = targetAccent,
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 220),
+        label = "kore_os_page_accent"
+    )
+    val colorScheme = remember(accentColor) {
         darkColorScheme(
             primary = accentColor,
             onPrimary = AmoledBlack,
@@ -74,12 +102,13 @@ fun KoreDSTheme(
             onError = AmoledBlack
         )
     }
-    val osThemeConfig = remember(accentColor, osAccent, atmosphericBackdrop, reduceMotion) {
+    val osThemeConfig = remember(accentColor, osAccent, atmosphericBackdrop, reduceMotion, perPageThemesEnabled) {
         KoreOsThemeConfig(
             accent = accentColor,
             accentId = osAccent,
             atmosphericBackdrop = atmosphericBackdrop,
-            reduceMotion = reduceMotion
+            reduceMotion = reduceMotion,
+            perPageThemesEnabled = perPageThemesEnabled
         )
     }
     CompositionLocalProvider(LocalKoreOsTheme provides osThemeConfig) {

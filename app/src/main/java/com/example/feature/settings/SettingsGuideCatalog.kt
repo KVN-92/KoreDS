@@ -1,6 +1,7 @@
 package com.example.feature.settings
 
 import androidx.compose.runtime.Immutable
+import com.example.core.storage.KoreWorkspaceManager
 import com.example.data.local.DisplayMode
 import com.example.data.local.FaceButtonLayout
 import com.example.data.local.GridDensity
@@ -57,7 +58,7 @@ object SettingsGuideCatalog {
             title = "Controller & Feedback",
             categoryLabel = "CATEGORY",
             currentValue = "Gamepad • Haptics • Audio",
-            description = "Tailor face-button layout (Nintendo vs. Xbox), hardware A/B signal remapping, left analog stick deadzone, smooth accelerated scrolling, tactile vibration feedback, UI click sounds, and live gamepad testing.",
+            description = "Tailor face-button layout (Nintendo, AYN, or Xbox), hardware A/B signal remapping, left analog stick deadzone, smooth accelerated scrolling, tactile vibration feedback, UI click sounds, and live gamepad testing.",
             tip = "Press Right or Confirm to customize controller feel or launch the Controller Input Tester."
         )
 
@@ -104,11 +105,19 @@ object SettingsGuideCatalog {
         val cat = activeCategory.label.uppercase()
         return when (rowId) {
             // ── GENERAL ──
+            "per_page_themes" -> SettingGuideEntry(
+                title = "Per-Page Colored Themes",
+                categoryLabel = cat,
+                currentValue = if (settings.perPageThemesEnabled) "Enabled (Unique per page)" else "Locked to Global Accent",
+                description = "Gives every top-level page (Home, Library, Android Apps, Cloud, Trophies, Downloads, Settings) its own distinct colored accent across both primary and companion screens. Turn off to lock the whole app to the single OS Theme Accent below.",
+                tip = "Switch pages with L2 / R2 (or LT / RT) to preview each page's signature glow."
+            )
+
             "os_theme_accent" -> SettingGuideEntry(
                 title = "OS Theme Accent",
                 categoryLabel = cat,
                 currentValue = settings.osThemeAccent.label,
-                description = "Selects the global console accent color applied uniformly across focus halos, active tabs, switches, Quick Settings Blade, floating modals, and Companion Deck chrome. Semantic indicators like Hardcore Gold, Online Emerald, and Warning Crimson remain dedicated.",
+                description = "Selects the global console accent color applied when Per-Page Colored Themes is turned off. Semantic indicators like Hardcore Gold, Online Emerald, and Warning Crimson remain dedicated.",
                 tip = "Press Left/Right with a controller to audition accents live across the entire launcher."
             )
 
@@ -211,7 +220,7 @@ object SettingsGuideCatalog {
                 title = "Show Cloud (RomM) Page",
                 categoryLabel = cat,
                 currentValue = if (settings.showCloudPage) "Visible" else "Hidden",
-                description = "Shows or hides the Cloud (RomM) destination in the top pages bar. Turn this off if you play strictly from local ROM storage and want fewer tabs to step through with LB and RB.",
+                description = "Shows or hides the Cloud (RomM) destination in the top pages bar. Turn this off if you play strictly from local ROM storage and want fewer tabs to step through with L2 and R2.",
                 tip = "Hiding the Cloud tab never deletes your saved server credentials or downloaded games."
             )
 
@@ -227,7 +236,7 @@ object SettingsGuideCatalog {
                 title = "Show Downloads Page",
                 categoryLabel = cat,
                 currentValue = if (settings.showDownloadsPage) "Visible" else "Hidden",
-                description = "Shows or hides the Downloads manager tab in the top pages bar. Hide it if you only play local ROMs and want a shorter LB/RB tab rotation.",
+                description = "Shows or hides the Downloads manager tab in the top pages bar. Hide it if you only play local ROMs and want a shorter L2/R2 tab rotation.",
                 tip = "You can turn this back on anytime to check completed or queued Cloud downloads."
             )
 
@@ -395,9 +404,13 @@ object SettingsGuideCatalog {
             "button_layout" -> SettingGuideEntry(
                 title = "Face Button Layout",
                 categoryLabel = cat,
-                currentValue = if (settings.buttonLayout == FaceButtonLayout.NINTENDO) "Nintendo (A Right / B Bottom)" else "Xbox (A Bottom / B Right)",
-                description = "Matches KoreDS's Confirm/Back logic and on-screen corner shortcut prompts to your handheld's physical face-button layout so button labels always feel natural.",
-                tip = "Most retro handhelds including the AYN Thor default to Nintendo layout (Right = Confirm, Bottom = Back)."
+                currentValue = when (settings.buttonLayout) {
+                    FaceButtonLayout.NINTENDO -> "Nintendo (A Right / B Bottom)"
+                    FaceButtonLayout.AYN -> "AYN (A Right / B Bottom)"
+                    FaceButtonLayout.XBOX -> "Xbox (A Bottom / B Right)"
+                },
+                description = "Matches KoreDS's Confirm/Back logic and on-screen corner shortcut prompts to your handheld's physical face-button layout. Selecting Nintendo or AYN automatically swaps physical A/B signals for Confirm and Cancel.",
+                tip = "Use the manual Swap toggle below if a Bluetooth controller sends reversed signals."
             )
 
             "swap_ab_signals" -> SettingGuideEntry(
@@ -532,41 +545,53 @@ object SettingsGuideCatalog {
             "workspace_root_input", "browse_workspace_root" -> SettingGuideEntry(
                 title = "KoreDS Workspace Root",
                 categoryLabel = cat,
-                currentValue = settings.workspaceRootPath,
-                description = "The primary base folder on internal storage where KoreDS organizes your ROMs, scraped boxart media, portable backups, and downloaded APK updates.",
-                tip = "Press Confirm on Browse to choose a folder safely using Android's system folder picker."
+                currentValue = KoreWorkspaceManager.formatFriendlyFolderBadge(settings.workspaceRootPath),
+                description = "The primary base folder where KoreDS organizes your ROMs, scraped artwork, portable backups, and downloaded app updates.",
+                tip = "Press Confirm to choose a folder safely using Android's system folder picker."
             )
 
             "create_esde_folders" -> SettingGuideEntry(
                 title = "Generate Standard Console Folders",
                 categoryLabel = cat,
-                currentValue = "ES-DE Compatible Slugs",
-                description = "Automatically creates clean, ES-DE compatible subfolders for every supported retro console (such as nes, snes, gba, nds, n3ds, psx, psp, gc, ps2) so you can drop ROMs straight into place.",
+                currentValue = "ES-DE Compatible Layout",
+                description = "Automatically creates clean, ES-DE compatible subfolders for every supported retro console so you can drop ROMs straight into place.",
                 tip = "Safe to run anytime — existing files and folders are never overwritten."
             )
 
             "use_custom_roms", "custom_roms_input", "browse_custom_roms" -> SettingGuideEntry(
                 title = "Custom Primary ROMs Folder",
                 categoryLabel = cat,
-                currentValue = if (settings.useCustomRomsPath) settings.rootRomsPath else "Using Workspace /ROMs",
-                description = "Points KoreDS to an existing ROMs directory anywhere on your device instead of the default workspace /ROMs folder—ideal if you share one ROM library with ES-DE, Daijisho, or RetroArch.",
-                tip = "Remember to tap 'Save & Rescan Library' after changing paths."
+                currentValue = if (settings.useCustomRomsPath) {
+                    KoreWorkspaceManager.formatFriendlyFolderBadge(settings.rootRomsPath)
+                } else {
+                    "Workspace Default"
+                },
+                description = "Points KoreDS to an existing ROMs folder you choose anywhere on your device instead of the default workspace folder—ideal if you share one ROM library with ES-DE, Daijisho, or RetroArch.",
+                tip = "Remember to tap 'Save & Scan Library' after changing folders."
             )
 
             "use_secondary_roms", "secondary_roms_input", "browse_secondary_roms" -> SettingGuideEntry(
                 title = "Secondary ROMs Folder (microSD)",
                 categoryLabel = cat,
-                currentValue = if (settings.useSecondaryRomsPath) settings.secondaryRomsPath.ifBlank { "Enabled" } else "Disabled",
-                description = "Adds a second ROM root—typically on a removable microSD card—that KoreDS scans and merges seamlessly into the same console folders alongside your internal storage ROMs.",
+                currentValue = if (settings.useSecondaryRomsPath) {
+                    KoreWorkspaceManager.formatFriendlyFolderBadge(settings.secondaryRomsPath)
+                } else {
+                    "Disabled"
+                },
+                description = "Adds a second ROM folder—typically on a removable microSD card—that KoreDS scans and merges seamlessly into the same console folders alongside your internal storage ROMs.",
                 tip = "Great for storing large disc-based PS2/GameCube/PSP libraries on SD while keeping handheld ROMs internal."
             )
 
             "use_custom_media", "custom_media_input", "browse_custom_media" -> SettingGuideEntry(
                 title = "Custom Downloaded Media Folder",
                 categoryLabel = cat,
-                currentValue = if (settings.useCustomMediaPath) settings.customMediaPath else "Using Workspace /downloaded_media",
-                description = "Sets a custom directory for boxart, title screens, and system covers so you can reuse existing ES-DE scraped artwork folders without re-downloading images.",
-                tip = "Supports standard ES-DE `<console>/covers` and `<console>/screenshots` layouts."
+                currentValue = if (settings.useCustomMediaPath) {
+                    KoreWorkspaceManager.formatFriendlyFolderBadge(settings.customMediaPath)
+                } else {
+                    "Workspace Default"
+                },
+                description = "Sets a custom folder for boxart, title screens, and system covers so you can reuse existing ES-DE scraped artwork folders without re-downloading images.",
+                tip = "Supports standard ES-DE cover and screenshot folder layouts."
             )
 
             "save_and_scan" -> SettingGuideEntry(
@@ -696,7 +721,7 @@ object SettingsGuideCatalog {
                     categoryLabel = cat,
                     currentValue = "Category Defaults",
                     description = "Restores all global tweak options in this widget category back to their default values.",
-                    tip = "Use LB / RB at any time to switch between Game Companion sub-tabs."
+                    tip = "Use L1 / R1 at any time to switch between Game Companion sub-tabs."
                 )
 
                 rowId.startsWith("tweak_") -> SettingGuideEntry(
@@ -704,7 +729,7 @@ object SettingsGuideCatalog {
                     categoryLabel = cat,
                     currentValue = "Global Default",
                     description = "Fine-tune how this Game Companion widget looks and behaves across all games. Use Left/Right to cycle options, toggle switches, or step sliders.",
-                    tip = "Use LB / RB to jump between Studio, Home, Speedrun, Trophies, Notes, Apps, Guides, and Vitals."
+                    tip = "Use L1 / R1 to jump between Studio, Home, Speedrun, Trophies, Notes, Apps, Guides, and Vitals."
                 )
 
                 rowId.startsWith("speedrun_") -> SettingGuideEntry(

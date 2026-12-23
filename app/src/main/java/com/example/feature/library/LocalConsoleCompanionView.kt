@@ -246,7 +246,7 @@ fun LocalConsoleCompanionView(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "/ROMs/${sys.esdeFolderName}/",
+                                text = if (sys.isDualScreenNative) "Dual-Screen • ${sys.manufacturer}" else sys.manufacturer,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 10.5.sp

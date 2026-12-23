@@ -122,7 +122,19 @@ fun CloudCompanionView(
         var apiToken by rememberSaveable { mutableStateOf("") }
         var showSecret by remember { mutableStateOf(false) }
 
+        var focusedFields by remember { mutableStateOf(emptySet<String>()) }
+        androidx.compose.runtime.LaunchedEffect(focusedFields.isNotEmpty()) {
+            if (focusedFields.isNotEmpty()) onStartTouchEditing() else onFinishTouchEditing()
+        }
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            onDispose { onFinishTouchEditing() }
+        }
+        val updateFieldFocus: (String, Boolean) -> Unit = { id, isFocused ->
+            focusedFields = if (isFocused) focusedFields + id else focusedFields - id
+        }
+
         val dismissTouchIme: () -> Unit = {
+            focusedFields = emptySet()
             keyboardController?.hide()
             focusManager.clearFocus(force = true)
             onFinishTouchEditing()
@@ -194,7 +206,7 @@ fun CloudCompanionView(
                         keyboardActions = KeyboardActions(onDone = { dismissTouchIme() }),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
+                            .onFocusChanged { updateFieldFocus("url", it.isFocused) }
                             .testTag("companion_cloud_url_input")
                     )
 
@@ -208,7 +220,7 @@ fun CloudCompanionView(
                             keyboardActions = KeyboardActions(onDone = { dismissTouchIme() }),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
+                                .onFocusChanged { updateFieldFocus("user", it.isFocused) }
                                 .testTag("companion_cloud_user_input")
                         )
                         OutlinedTextField(
@@ -245,7 +257,7 @@ fun CloudCompanionView(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
+                                .onFocusChanged { updateFieldFocus("password", it.isFocused) }
                                 .testTag("companion_cloud_password_input")
                         )
                     } else {
@@ -283,7 +295,7 @@ fun CloudCompanionView(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .onFocusChanged { if (it.isFocused) onStartTouchEditing() }
+                                .onFocusChanged { updateFieldFocus("token", it.isFocused) }
                                 .testTag("companion_cloud_token_input")
                         )
                     }
@@ -620,7 +632,7 @@ fun CloudCompanionView(
                         ) {
                             Icon(Icons.Default.Memory, contentDescription = null, tint = romAccent, modifier = Modifier.size(14.dp))
                             Text(
-                                text = "/ROMs/${platform.mappedLocalSlug}/ • ${ConsoleCatalog.defaultPresetForConsole(platform.mappedLocalSlug)?.displayName ?: "System Intent"}",
+                                text = "${ConsoleCatalog.getBySlug(platform.mappedLocalSlug)?.displayName ?: platform.name} • ${ConsoleCatalog.defaultPresetForConsole(platform.mappedLocalSlug)?.displayName ?: "System Intent"}",
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp),
                                 color = TextSecondary,
                                 maxLines = 1,

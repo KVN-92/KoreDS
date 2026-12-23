@@ -15,10 +15,12 @@ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -62,6 +64,9 @@ import com.example.feature.thor.VirtualGamepadSink
 import com.example.system.ControllerKeyCatalog
 import com.example.system.ImmersiveModeController
 import com.example.system.RefreshRateController
+import com.example.ui.components.LocalTopScreenModalHost
+import com.example.ui.components.TopScreenModalHostState
+import com.example.ui.components.TopScreenModalOverlayHost
 import com.example.ui.dualscreen.DualScreenController
 import com.example.ui.theme.KoreDSTheme
 import com.example.util.HapticHelper
@@ -176,6 +181,7 @@ class MainActivity : ComponentActivity() {
             TapHoldButton.START -> {
                 HapticHelper.performConfirmClick(this, s.focusHapticsEnabled)
                 UiSoundEngine.play(UiSoundEffect.CONFIRM, s.uiSoundsEnabled)
+                controllerMotionEngine.reset()
                 shellViewModel.toggleQuickSettingsBlade()
             }
             TapHoldButton.SEMANTIC_Y -> {
@@ -382,8 +388,12 @@ class MainActivity : ComponentActivity() {
         if (currentFocus is EditText) return false
         if (shellViewModel.isSettingsTextEditing.value) return false
         if (shellViewModel.isCompanionSearchEditing.value) return false
+        val dialogs = shellViewModel.dialogs.value
         return libraryViewModel.missingEmulatorPrompt.value != null ||
-            shellViewModel.dialogs.value.consoleEmulatorDialogSlug != null
+            dialogs.consoleEmulatorDialogSlug != null ||
+            dialogs.quickActionGameId != null ||
+            dialogs.surpriseMeGameId != null ||
+            shellViewModel.hasInlineModalOpen.value
     }
 
     private fun isPrimaryPageNavLocked(): Boolean {
@@ -392,13 +402,12 @@ class MainActivity : ComponentActivity() {
         if (shellViewModel.isCompanionSearchEditing.value) return false
         if (isEmulatorManagerNavLocked() || isInlinePickerModalNavLocked()) return true
         if (hasActiveModal()) return false
-        val s = settingsViewModel.settings.value
         return when (shellViewModel.currentTab.value) {
             KoreTab.HOME -> true
             KoreTab.LOCAL_LIBRARY -> isLocalLibraryGridLocked()
             KoreTab.ANDROID_APPS -> true
-            KoreTab.CLOUD_LIBRARY -> !s.isRommConfigured
-            KoreTab.RETRO_ACHIEVEMENTS -> !s.isRaConfigured
+            KoreTab.CLOUD_LIBRARY -> true
+            KoreTab.RETRO_ACHIEVEMENTS -> true
             KoreTab.DOWNLOADS -> true
             KoreTab.SETTINGS -> false
         }
@@ -418,8 +427,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isEmulatorPickerTriggerActive(): Boolean {
+        val dialogs = shellViewModel.dialogs.value
         return (isEmulatorManagerNavLocked() && shellViewModel.hasInlineModalOpen.value) ||
-            isInlinePickerModalNavLocked()
+            libraryViewModel.missingEmulatorPrompt.value != null ||
+            dialogs.consoleEmulatorDialogSlug != null ||
+            (shellViewModel.currentTab.value == KoreTab.LOCAL_LIBRARY && shellViewModel.hasInlineModalOpen.value)
     }
 
     private fun isEmulatorManagerOpen(): Boolean {
@@ -449,47 +461,41 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
-    private fun handleTriggerL2() {
+    private fun handleTopLevelPageSwitch(delta: Int) {
         val s = settingsViewModel.settings.value
-        when {
-            isEmulatorPickerTriggerActive() -> {
-                HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
-                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
-                shellViewModel.emitLetterJump(-1)
-            }
-            isEmulatorManagerOpen() -> {
-                HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
-                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
-                shellViewModel.cycleEmulatorManagerFilter(-1)
-            }
-            isGameGridActive() || isAndroidAppsGridActive() -> {
-                HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
-                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
-                shellViewModel.emitLetterJump(-1)
-            }
+        if (shellViewModel.isQuickSettingsBladeOpen.value ||
+            settingsViewModel.activeWhatsNewSplash.value != null ||
+            settingsViewModel.controllerTesterState.value.isCapturing ||
+            currentFocus is EditText ||
+            shellViewModel.isSettingsTextEditing.value ||
+            shellViewModel.isCompanionSearchEditing.value
+        ) {
+            return
+        }
+        if (hasActiveModal()) {
+            HapticHelper.performBoundaryThud(this, s.focusHapticsEnabled)
+            UiSoundEngine.play(UiSoundEffect.BOUNDARY, s.uiSoundsEnabled)
+            return
+        }
+        controllerMotionEngine.resetDirectionalHolds()
+        val hitBoundary = shellViewModel.cycleTabWithBoundary(
+            delta = delta,
+            landscapeTopBarMode = s.landscapeTopBarMode,
+            onLeavingSettings = { settingsViewModel.setControllerTestCapturing(false) },
+            onEnteringSettings = { settingsViewModel.refreshHardwareTelemetry() }
+        )
+        if (hitBoundary) {
+            HapticHelper.performBoundaryThud(this, s.focusHapticsEnabled)
+            UiSoundEngine.play(UiSoundEffect.BOUNDARY, s.uiSoundsEnabled)
+        } else {
+            HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
+            UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
         }
     }
 
-    private fun handleTriggerR2() {
-        val s = settingsViewModel.settings.value
-        when {
-            isEmulatorPickerTriggerActive() -> {
-                HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
-                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
-                shellViewModel.emitLetterJump(1)
-            }
-            isEmulatorManagerOpen() -> {
-                HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
-                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
-                shellViewModel.cycleEmulatorManagerFilter(1)
-            }
-            isGameGridActive() || isAndroidAppsGridActive() -> {
-                HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
-                UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
-                shellViewModel.emitLetterJump(1)
-            }
-        }
-    }
+    private fun handleTriggerL2() = handleTopLevelPageSwitch(-1)
+
+    private fun handleTriggerR2() = handleTopLevelPageSwitch(1)
 
     @SuppressLint("RestrictedApi")
     private fun synthesizeDpadKey(direction: NavDirection) {
@@ -653,16 +659,26 @@ class MainActivity : ComponentActivity() {
             onForwardMotionEvent = { motionEvent ->
                 dispatchGenericMotionEvent(motionEvent)
             },
+            onSecondaryNonTextTouchUp = {
+                window?.decorView?.post {
+                    if (!shellViewModel.isCompanionSearchEditing.value) {
+                        window?.decorView?.requestFocus()
+                    }
+                }
+            },
             secondaryContent = {
                 CompositionLocalProvider(
                     LocalActivityResultRegistryOwner provides this@MainActivity,
                     LocalOnBackPressedDispatcherOwner provides this@MainActivity
                 ) {
                     val secondarySettings by settingsViewModel.settings.collectAsStateWithLifecycle()
+                    val secondaryTab by shellViewModel.currentTab.collectAsStateWithLifecycle()
                     KoreDSTheme(
                         osAccent = secondarySettings.osThemeAccent,
                         atmosphericBackdrop = secondarySettings.atmosphericBackdropEnabled,
-                        reduceMotion = secondarySettings.reduceMotion
+                        reduceMotion = secondarySettings.reduceMotion,
+                        activeTab = secondaryTab,
+                        perPageThemesEnabled = secondarySettings.perPageThemesEnabled
                     ) {
                         SecondaryDisplayHost(
                             shellViewModel = shellViewModel,
@@ -686,33 +702,45 @@ class MainActivity : ComponentActivity() {
                     LocalOnBackPressedDispatcherOwner provides this@MainActivity
                 ) {
                     val overlaySettings by settingsViewModel.settings.collectAsStateWithLifecycle()
+                    val overlayTab by shellViewModel.currentTab.collectAsStateWithLifecycle()
                     KoreDSTheme(
                         osAccent = overlaySettings.osThemeAccent,
                         atmosphericBackdrop = overlaySettings.atmosphericBackdropEnabled,
-                        reduceMotion = overlaySettings.reduceMotion
+                        reduceMotion = overlaySettings.reduceMotion,
+                        activeTab = overlayTab,
+                        perPageThemesEnabled = overlaySettings.perPageThemesEnabled
                     ) {
-                        CompanionDeckHost(
-                            shellViewModel = shellViewModel,
-                            libraryViewModel = libraryViewModel,
-                            cloudViewModel = cloudViewModel,
-                            raViewModel = raViewModel,
-                            settingsViewModel = settingsViewModel,
-                            gameCompanionViewModel = gameCompanionViewModel,
-                            homeHubViewModel = homeHubViewModel,
-                            onPrepareSecondaryDisplay = ::prepareSecondaryForLaunch,
-                            onToggleSecondaryManualSleep = ::toggleSecondaryManualSleep,
-                            onSetOverlayImeFocusable = { focusable ->
-                                dualScreenController?.setOverlayImeFocusable(focusable)
-                            },
-                            onSetOverlayMinimizedToPill = { minimized, alignLeft ->
-                                dualScreenController?.setOverlayMinimizedToEdgePill(minimized, alignLeft)
-                            },
-                            getSecondaryDisplayId = { dualScreenController?.getSecondaryDisplayId() },
-                            onReturnToKoreDs = { SecondaryDisplayLauncher.returnToKoreDs(this@MainActivity) },
-                            allowRuntimePermissionLaunchers = false,
-                            forceLocalGameOverlay = true,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        val overlayModalHost = remember { TopScreenModalHostState() }
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            CompositionLocalProvider(LocalTopScreenModalHost provides overlayModalHost) {
+                                CompanionDeckHost(
+                                    shellViewModel = shellViewModel,
+                                    libraryViewModel = libraryViewModel,
+                                    cloudViewModel = cloudViewModel,
+                                    raViewModel = raViewModel,
+                                    settingsViewModel = settingsViewModel,
+                                    gameCompanionViewModel = gameCompanionViewModel,
+                                    homeHubViewModel = homeHubViewModel,
+                                    onPrepareSecondaryDisplay = ::prepareSecondaryForLaunch,
+                                    onToggleSecondaryManualSleep = ::toggleSecondaryManualSleep,
+                                    onSetOverlayImeFocusable = { focusable ->
+                                        dualScreenController?.setOverlayImeFocusable(focusable)
+                                    },
+                                    onSetOverlayMinimizedToPill = { minimized, alignLeft ->
+                                        dualScreenController?.setOverlayMinimizedToEdgePill(minimized, alignLeft)
+                                    },
+                                    getSecondaryDisplayId = { dualScreenController?.getSecondaryDisplayId() },
+                                    onReturnToKoreDs = { SecondaryDisplayLauncher.returnToKoreDs(this@MainActivity) },
+                                    allowRuntimePermissionLaunchers = false,
+                                    forceLocalGameOverlay = true,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            TopScreenModalOverlayHost(
+                                state = overlayModalHost,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                 }
             }
@@ -723,6 +751,7 @@ class MainActivity : ComponentActivity() {
             val hardwareSecondary by shellViewModel.hardwareSecondaryConnected.collectAsStateWithLifecycle()
             val isCompanionSearchEditing by shellViewModel.isCompanionSearchEditing.collectAsStateWithLifecycle()
             val currentTab by shellViewModel.currentTab.collectAsStateWithLifecycle()
+            val isQuickBladeOpen by shellViewModel.isQuickSettingsBladeOpen.collectAsStateWithLifecycle()
 
             val isDualScreenActive = settings.isDualScreenModeActive(hardwareSecondary)
             val useHardwareDualScreen = isDualScreenActive && hardwareSecondary
@@ -747,6 +776,7 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(
                 currentTab,
+                isQuickBladeOpen,
                 settings.workspaceRootPath,
                 settings.effectiveRomsPath,
                 settings.effectiveMediaPath,
@@ -754,12 +784,14 @@ class MainActivity : ComponentActivity() {
             ) {
                 settingsViewModel.refreshHardwareTelemetry()
                 settingsViewModel.refreshWorkspaceStatus(settings)
-                if (currentTab == KoreTab.HOME || currentTab == KoreTab.SETTINGS || currentTab == KoreTab.DOWNLOADS) {
+                if (currentTab == KoreTab.HOME || currentTab == KoreTab.SETTINGS ||
+                    currentTab == KoreTab.DOWNLOADS || isQuickBladeOpen
+                ) {
                     if (currentTab == KoreTab.SETTINGS || currentTab == KoreTab.DOWNLOADS) {
                         settingsViewModel.refreshStorageMaintenance(settings)
                     }
                     while (true) {
-                        delay(if (currentTab == KoreTab.HOME) 4000L else 2500L)
+                        delay(if (currentTab == KoreTab.HOME && !isQuickBladeOpen) 4000L else 2500L)
                         settingsViewModel.refreshHardwareTelemetry()
                     }
                 }
@@ -768,7 +800,9 @@ class MainActivity : ComponentActivity() {
             KoreDSTheme(
                 osAccent = settings.osThemeAccent,
                 atmosphericBackdrop = settings.atmosphericBackdropEnabled,
-                reduceMotion = settings.reduceMotion
+                reduceMotion = settings.reduceMotion,
+                activeTab = currentTab,
+                perPageThemesEnabled = settings.perPageThemesEnabled
             ) {
                 PrimaryDisplayHost(
                     shellViewModel = shellViewModel,
@@ -832,6 +866,9 @@ class MainActivity : ComponentActivity() {
         if (hasFocus) {
             ImmersiveModeController.applyToWindow(window, settingsViewModel.settings.value.immersiveMode)
             dualScreenController?.reclaimSecondaryDisplay()
+        } else {
+            controllerMotionEngine.reset()
+            tapHoldTracker.cancelAll()
         }
     }
 
@@ -1110,10 +1147,10 @@ class MainActivity : ComponentActivity() {
             shellViewModel.isSettingsTextEditing.value ||
             shellViewModel.isCompanionSearchEditing.value
 
-        // Allow gamepad Back (Nintendo physical South / Xbox physical East / Android Back) to exit
+        // Allow gamepad Back (Nintendo/AYN physical South / Xbox physical East / Android Back) to exit
         // an active Settings, Login, or Search text field cleanly and restore controller cursor focus.
         val isGamepadMappedBack = resolvedKeyCode == KeyEvent.KEYCODE_BACK ||
-            (resolvedKeyCode == KeyEvent.KEYCODE_BUTTON_A && effectiveButtonLayout == FaceButtonLayout.NINTENDO) ||
+            (resolvedKeyCode == KeyEvent.KEYCODE_BUTTON_A && effectiveButtonLayout.isNintendoLike) ||
             (resolvedKeyCode == KeyEvent.KEYCODE_BUTTON_B && effectiveButtonLayout == FaceButtonLayout.XBOX)
         if (!isPadCapturing && isAnyTextEditing && isGamepadMappedBack) {
             if (action == KeyEvent.ACTION_DOWN && repeatCount == 0) {
@@ -1164,8 +1201,8 @@ class MainActivity : ComponentActivity() {
                 if (dpadDir != null) {
                     shellViewModel.onControllerDirectionalInput(s.landscapeTopBarMode)
                 } else if (
-                    resolvedKeyCode != KeyEvent.KEYCODE_BUTTON_L1 &&
-                    resolvedKeyCode != KeyEvent.KEYCODE_BUTTON_R1 &&
+                    resolvedKeyCode != KeyEvent.KEYCODE_BUTTON_L2 &&
+                    resolvedKeyCode != KeyEvent.KEYCODE_BUTTON_R2 &&
                     isRelevantGamepadKey
                 ) {
                     shellViewModel.onControllerOtherButtonInput(s.landscapeTopBarMode)
@@ -1173,12 +1210,12 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val semanticButtonForX = if (effectiveButtonLayout == FaceButtonLayout.NINTENDO) {
+        val semanticButtonForX = if (effectiveButtonLayout.isNintendoLike) {
             TapHoldButton.SEMANTIC_Y
         } else {
             TapHoldButton.SEMANTIC_X
         }
-        val semanticButtonForY = if (effectiveButtonLayout == FaceButtonLayout.NINTENDO) {
+        val semanticButtonForY = if (effectiveButtonLayout.isNintendoLike) {
             TapHoldButton.SEMANTIC_X
         } else {
             TapHoldButton.SEMANTIC_Y
@@ -1217,24 +1254,26 @@ class MainActivity : ComponentActivity() {
                             UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
                         }
                     }
-                    hasActiveModal() -> {
-                        HapticHelper.performBoundaryThud(this, s.focusHapticsEnabled)
-                        UiSoundEngine.play(UiSoundEffect.BOUNDARY, s.uiSoundsEnabled)
+                    isGameGridActive() || isAndroidAppsGridActive() -> {
+                        HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
+                        shellViewModel.emitLetterJump(delta)
+                    }
+                    !hasActiveModal() && currentTab in setOf(
+                        KoreTab.LOCAL_LIBRARY,
+                        KoreTab.CLOUD_LIBRARY,
+                        KoreTab.RETRO_ACHIEVEMENTS,
+                        KoreTab.DOWNLOADS
+                    ) -> {
+                        HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
+                        shellViewModel.emitGridNavEvent(
+                            if (delta < 0) GridNavEvent.PAGE_UP else GridNavEvent.PAGE_DOWN
+                        )
                     }
                     else -> {
-                        val hitBoundary = shellViewModel.cycleTabWithBoundary(
-                            delta = delta,
-                            landscapeTopBarMode = s.landscapeTopBarMode,
-                            onLeavingSettings = { settingsViewModel.setControllerTestCapturing(false) },
-                            onEnteringSettings = { settingsViewModel.refreshHardwareTelemetry() }
-                        )
-                        if (hitBoundary) {
-                            HapticHelper.performBoundaryThud(this, s.focusHapticsEnabled)
-                            UiSoundEngine.play(UiSoundEffect.BOUNDARY, s.uiSoundsEnabled)
-                        } else {
-                            HapticHelper.performFocusTick(this, s.focusHapticsEnabled)
-                            UiSoundEngine.play(UiSoundEffect.FOCUS_TICK, s.uiSoundsEnabled)
-                        }
+                        HapticHelper.performBoundaryThud(this, s.focusHapticsEnabled)
+                        UiSoundEngine.play(UiSoundEffect.BOUNDARY, s.uiSoundsEnabled)
                     }
                 }
             },

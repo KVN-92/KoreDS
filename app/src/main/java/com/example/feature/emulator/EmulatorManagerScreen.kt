@@ -842,7 +842,7 @@ fun EmulatorManagerScreen(
                                 text = if (allRows.isEmpty()) {
                                     "Scan your ROM folders on Home so KoreDS can show emulator assignments for your consoles."
                                 } else {
-                                    "Press L2 / R2 or tap All to view your ${allRows.size} populated console(s)."
+                                    "Press L1 / R1 or tap All to view your ${allRows.size} populated console(s)."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
